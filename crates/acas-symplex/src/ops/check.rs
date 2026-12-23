@@ -1,6 +1,7 @@
 //! Check: decides whether a relation holds. The verdict is `true`, `false`, or the
 //! relation echoed unchanged with a note
-//! — "depends on …" when it fails at some value of its variables, "could not decide" otherwise.
+//! — "undefined" when a side is undefined, "depends on …" when it fails at some value of its
+//! variables, "could not decide" otherwise.
 
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
 use acas_expr::build::{eq, sym};
@@ -19,8 +20,9 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 }
 
 /// Decides the relation `expr`: `=`, cell by cell between vectors or matrices of one shape,
-/// `≠` between numbers, and inequalities between numbers are decided; anything else is echoed
-/// with a note. Anything that is not a relation is refused.
+/// `≠` between numbers, and inequalities between numbers are decided; a side that converts to
+/// NaN echoes the relation with "undefined", anything else undecided is echoed with a note.
+/// Anything that is not a relation is refused.
 pub(crate) fn run(expr: &Expr, settings: &EvalSettings) -> EngineResponse {
     let Expr::Node(head, children) = expr else {
         return Err(not_a_relation());
@@ -42,7 +44,7 @@ pub(crate) fn run(expr: &Expr, settings: &EvalSettings) -> EngineResponse {
     match head {
         Head::Eq => check_eq(expr, lhs, rhs, &ctx, settings),
         Head::Ne => check_ne(expr, lhs, rhs, &ctx, settings),
-        Head::Lt | Head::Le | Head::Gt | Head::Ge => check_order(expr, &ctx, settings),
+        Head::Lt | Head::Le | Head::Gt | Head::Ge => check_order(expr, lhs, rhs, &ctx, settings),
         // Unreachable after the `is_relation` check above, but the match must stay exhaustive.
         _ => Err(not_a_relation()),
     }
@@ -53,7 +55,9 @@ fn not_a_relation() -> EngineError {
     EngineError::Unsupported("Check needs a relation".into())
 }
 
-/// `=`: `Ex::equals` and `Equation::is_identity` on the two sides decide; an identity
+/// `=`: a side that converts to NaN echoes the relation with "undefined"; symplex's equality
+/// succeeds on structurally identical values, NaN included, which would call `0/0 = 0/0` true.
+/// `Ex::equals` and `Equation::is_identity` on the two sides decide; an identity
 /// that fails at a sample point is echoed with "depends on …", and one they leave open is
 /// true when [`expands_to_zero`].
 fn check_eq(
@@ -65,6 +69,9 @@ fn check_eq(
 ) -> EngineResponse {
     let lhs_ex = to_ex(ctx, lhs, settings)?;
     let rhs_ex = to_ex(ctx, rhs, settings)?;
+    if is_undefined(&lhs_ex) || is_undefined(&rhs_ex) {
+        return echo(expr, "undefined");
+    }
     let difference = lhs_ex.clone() - rhs_ex.clone();
     let equal = lhs_ex.equals(&rhs_ex);
     let identity = Equation::new(lhs_ex, rhs_ex).is_identity();
@@ -82,7 +89,8 @@ fn check_eq(
 }
 
 /// `=` between two vectors or matrices of one shape: true when every pair of `cells` is, false
-/// when one pair is false, whatever the others are, and else undecided.
+/// when one pair is false, whatever the others are; else "undefined" when one pair is undefined,
+/// and else undecided.
 fn check_cells(
     expr: &Expr,
     cells: &[(&Expr, &Expr)],
@@ -90,6 +98,7 @@ fn check_cells(
     settings: &EvalSettings,
 ) -> EngineResponse {
     let mut all_true = true;
+    let mut any_undefined = false;
     for &(lhs, rhs) in cells {
         let relation = eq(lhs.clone(), rhs.clone());
         let output = match same_shape_cells(lhs, rhs) {
@@ -99,11 +108,18 @@ fn check_cells(
         match verdict_of(&output) {
             Some(true) => {}
             Some(false) => return verdict(false),
-            None => all_true = false,
+            None => {
+                all_true = false;
+                if output.note.as_deref() == Some("undefined") {
+                    any_undefined = true;
+                }
+            }
         }
     }
     if all_true {
         verdict(true)
+    } else if any_undefined {
+        echo(expr, "undefined")
     } else {
         echo(expr, "could not decide")
     }
@@ -125,8 +141,10 @@ fn expands_to_zero(expr: &Expr, difference: &Ex, ctx: &symplex::context::Context
             == Some(true)
 }
 
-/// `≠`: decided from the equality of the two sides, and only between numbers — with a
-/// free variable the relation is echoed with "could not decide".
+/// `≠`: a side that converts to NaN echoes the relation with "undefined", before the
+/// free-variable test, since `x + 0/0` is undefined whatever `x` is. Otherwise decided from the
+/// equality of the two sides, and only between numbers — with a free variable the relation is
+/// echoed with "could not decide".
 fn check_ne(
     expr: &Expr,
     lhs: &Expr,
@@ -134,11 +152,14 @@ fn check_ne(
     ctx: &symplex::context::Context,
     settings: &EvalSettings,
 ) -> EngineResponse {
+    let lhs_ex = to_ex(ctx, lhs, settings)?;
+    let rhs_ex = to_ex(ctx, rhs, settings)?;
+    if is_undefined(&lhs_ex) || is_undefined(&rhs_ex) {
+        return echo(expr, "undefined");
+    }
     if has_free_variable(expr) {
         return echo(expr, "could not decide");
     }
-    let lhs_ex = to_ex(ctx, lhs, settings)?;
-    let rhs_ex = to_ex(ctx, rhs, settings)?;
     match lhs_ex.equals(&rhs_ex) {
         Some(true) => verdict(false),
         Some(false) => verdict(true),
@@ -146,14 +167,22 @@ fn check_ne(
     }
 }
 
-/// `<`, `≤`, `>`, `≥`: only between numbers, where the whole relation is converted and
-/// simplified — symplex's boolean `True`/`False` is the verdict. Otherwise the relation is echoed
-/// with "could not decide".
+/// `<`, `≤`, `>`, `≥`: a side that converts to NaN echoes the relation with "undefined", before
+/// the free-variable test. Otherwise only between numbers, where the whole relation is converted
+/// and simplified — symplex's boolean `True`/`False` is the verdict. Otherwise the relation is
+/// echoed with "could not decide".
 fn check_order(
     expr: &Expr,
+    lhs: &Expr,
+    rhs: &Expr,
     ctx: &symplex::context::Context,
     settings: &EvalSettings,
 ) -> EngineResponse {
+    let lhs_ex = to_ex(ctx, lhs, settings)?;
+    let rhs_ex = to_ex(ctx, rhs, settings)?;
+    if is_undefined(&lhs_ex) || is_undefined(&rhs_ex) {
+        return echo(expr, "undefined");
+    }
     if has_free_variable(expr) {
         return echo(expr, "could not decide");
     }
@@ -163,6 +192,13 @@ fn check_order(
         ExprTree::BoolFalse => verdict(false),
         _ => echo(expr, "could not decide"),
     }
+}
+
+/// Whether a converted side is NaN: an undefined value (`0/0`, `inf - inf`, `x + 0/0`), which no
+/// relation decides. Conversion alone yields NaN, so no `simplify` is needed. Complex infinity
+/// (`1/0`) and `inf` are values and are not undefined.
+pub(crate) fn is_undefined(side: &Ex) -> bool {
+    side.to_tree() == ExprTree::NaN
 }
 
 /// The "depends on …" note: the relation's free variables, alphabetically, comma-separated.
