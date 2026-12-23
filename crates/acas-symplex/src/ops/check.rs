@@ -1,8 +1,7 @@
 //! Check: decides whether a relation holds. The verdict is `true`, `false`, or the relation
 //! echoed unchanged with a note — "undefined" when a side is undefined, "depends on …" when it
-//! fails at some value of its variables, "could not decide" otherwise. A side that holds a
-//! vector or matrix has no symplex tree, so a relation with a list on either side is decided
-//! from the shapes instead of a conversion that would fail on the list.
+//! fails at some value of its variables, "could not decide" otherwise. A vector or matrix has no
+//! symplex tree, so list relations are decided from the shapes.
 
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
 use acas_expr::build::{eq, sym};
@@ -24,10 +23,9 @@ pub(crate) fn capabilities() -> Vec<Capability> {
     vec![Capability::Op(OpKind::Check)]
 }
 
-/// Decides the relation `expr`: `=` between numbers or between lists (see [`check_equality`]),
-/// `≠` between numbers, with a list the negation of `=` (see [`check_ne`]), inequalities
-/// between numbers, refused when a side holds a list. A NaN side echoes [`UNDEFINED`]; anything
-/// else undecided is echoed with a note. A non-relation is refused.
+/// Decides the relation `expr` — `=` ([`check_equality`]), `≠` ([`check_ne`]), an inequality
+/// ([`check_order`]). A NaN side echoes [`UNDEFINED`]; anything else undecided is echoed with a
+/// note. A non-relation is refused.
 pub(crate) fn run(expr: &Expr, settings: &EvalSettings) -> EngineResponse {
     let Expr::Node(head, children) = expr else {
         return Err(not_a_relation());
@@ -55,18 +53,15 @@ fn not_a_relation() -> EngineError {
     EngineError::Unsupported("Check needs a relation".into())
 }
 
-/// Whether `expr` is or contains a vector or matrix node — a value with no symplex tree, so a
-/// relation holding it is decided from the shapes, never by converting the sides.
+/// Whether `expr` is or contains a vector or matrix node, a value with no symplex tree.
 fn holds_list(expr: &Expr) -> bool {
     any_node(expr, &is_matrix)
 }
 
-/// `=`: two vectors or matrices of one shape, cell by cell (see [`check_cells`]); two sides
-/// that hold no list, between numbers (see [`check_eq`]). Otherwise the shapes decide: false when
-/// both sides are vectors, both are matrices, or a vector or matrix node stands against a side
-/// that holds no list and no free variable — a free variable can still stand for a list of the
-/// node's shape. Every other case, a vector against a matrix or a side that only contains a
-/// list, echoes "could not decide".
+/// `=`: same-shape lists decide cell by cell (see [`check_cells`]), list-free sides between
+/// numbers (see [`check_eq`]). Otherwise the shapes decide: false for two vectors, two matrices,
+/// or a list node against a list-free, variable-free side (a free variable can still stand for
+/// a list); any other mix echoes "could not decide".
 fn check_equality(
     expr: &Expr,
     lhs: &Expr,
@@ -82,13 +77,15 @@ fn check_equality(
     if !lhs_list && !rhs_list {
         return check_eq(expr, lhs, rhs, ctx, settings);
     }
-    let both_vectors =
-        matches!(lhs, Expr::Node(Head::Vector, _)) && matches!(rhs, Expr::Node(Head::Vector, _));
-    let both_matrices =
-        matches!(lhs, Expr::Node(Head::Matrix, _)) && matches!(rhs, Expr::Node(Head::Matrix, _));
-    let node_against_scalar = (is_matrix(lhs) && !rhs_list && !has_free_variable(rhs))
+    // At least one side holds a list, but not two of one shape.
+    let same_kind = matches!(
+        (lhs, rhs),
+        (Expr::Node(Head::Vector, _), Expr::Node(Head::Vector, _))
+            | (Expr::Node(Head::Matrix, _), Expr::Node(Head::Matrix, _))
+    );
+    let node_against_plain = (is_matrix(lhs) && !rhs_list && !has_free_variable(rhs))
         || (is_matrix(rhs) && !lhs_list && !has_free_variable(lhs));
-    if both_vectors || both_matrices || node_against_scalar {
+    if same_kind || node_against_plain {
         verdict(false)
     } else {
         echo(expr, "could not decide")
@@ -125,9 +122,9 @@ fn check_eq(
     }
 }
 
-/// `=` between two vectors or matrices of one shape: true when every pair of `cells` is, false
-/// when one pair is false; else [`UNDEFINED`] when one pair is undefined, else undecided. Each
-/// pair goes through [`check_equality`], so a nested pair of lists follows the same rules.
+/// `=` between two lists of one shape: true when every pair of `cells` is, false when one pair
+/// is false; else [`UNDEFINED`] when one pair is undefined, else undecided. Each pair goes
+/// through [`check_equality`].
 fn check_cells(
     expr: &Expr,
     cells: &[(&Expr, &Expr)],
@@ -175,11 +172,9 @@ fn expands_to_zero(expr: &Expr, difference: &Ex, ctx: &symplex::context::Context
             == Some(true)
 }
 
-/// `≠`: with a list held on either side, the negation of the `=` verdict ([`check_equality`]
-/// on the same sides); an undecided `=` echoes the `≠` relation with the same note. Between
-/// numbers: a NaN side echoes [`UNDEFINED`] before the free-variable test, since `x + 0/0` is
-/// undefined whatever `x` is. Otherwise decided from the sides' equality — a free variable
-/// echoes "could not decide".
+/// `≠`: with a list on either side, the negation of [`check_equality`]; an undecided `=` echoes
+/// with the same note. Between numbers: a NaN side echoes [`UNDEFINED`], a free variable "could
+/// not decide"; otherwise decided from the sides' equality.
 fn check_ne(
     expr: &Expr,
     lhs: &Expr,
@@ -209,11 +204,9 @@ fn check_ne(
     }
 }
 
-/// `<`, `≤`, `>`, `≥`: refused when a side holds a list — vectors and matrices have no order,
-/// and the refusal comes before any conversion, which a list would fail. Between numbers: a
-/// NaN side echoes [`UNDEFINED`] before the free-variable test. Otherwise the whole relation is
-/// converted and simplified, and symplex's `True`/`False` is the verdict; anything else echoes
-/// "could not decide".
+/// `<`, `≤`, `>`, `≥`: refused when a side holds a list — vectors and matrices have no order.
+/// Between numbers: a NaN side echoes [`UNDEFINED`], a free variable "could not decide";
+/// otherwise symplex's `True`/`False` is the verdict, anything else echoes "could not decide".
 fn check_order(
     expr: &Expr,
     lhs: &Expr,
