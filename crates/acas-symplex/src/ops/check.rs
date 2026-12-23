@@ -1,7 +1,6 @@
-//! Check: decides whether a relation holds. The verdict is `true`, `false`, or the
-//! relation echoed unchanged with a note
-//! — "undefined" when a side is undefined, "depends on …" when it fails at some value of its
-//! variables, "could not decide" otherwise.
+//! Check: decides whether a relation holds. The verdict is `true`, `false`, or the relation
+//! echoed unchanged with a note — "undefined" when a side is undefined, "depends on …" when it
+//! fails at some value of its variables, "could not decide" otherwise.
 
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
 use acas_expr::build::{eq, sym};
@@ -14,15 +13,17 @@ use symplex::tree::ExprTree;
 use super::{any_node, same_shape_cells};
 use crate::context::{declared_context, free_names, has_free_variable, to_ex};
 
+/// The note for a relation with an undefined side.
+const UNDEFINED: &str = "undefined";
+
 /// What Check can do: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
     vec![Capability::Op(OpKind::Check)]
 }
 
 /// Decides the relation `expr`: `=`, cell by cell between vectors or matrices of one shape,
-/// `≠` between numbers, and inequalities between numbers are decided; a side that converts to
-/// NaN echoes the relation with "undefined", anything else undecided is echoed with a note.
-/// Anything that is not a relation is refused.
+/// `≠` and inequalities between numbers. A NaN side echoes [`UNDEFINED`]; anything else
+/// undecided is echoed with a note. A non-relation is refused.
 pub(crate) fn run(expr: &Expr, settings: &EvalSettings) -> EngineResponse {
     let Expr::Node(head, children) = expr else {
         return Err(not_a_relation());
@@ -55,11 +56,10 @@ fn not_a_relation() -> EngineError {
     EngineError::Unsupported("Check needs a relation".into())
 }
 
-/// `=`: a side that converts to NaN echoes the relation with "undefined"; symplex's equality
-/// succeeds on structurally identical values, NaN included, which would call `0/0 = 0/0` true.
-/// `Ex::equals` and `Equation::is_identity` on the two sides decide; an identity
-/// that fails at a sample point is echoed with "depends on …", and one they leave open is
-/// true when [`expands_to_zero`].
+/// `=`: a NaN side echoes [`UNDEFINED`] — symplex's equality holds on structurally identical
+/// values, NaN included, which would call `0/0 = 0/0` true. `Ex::equals` and
+/// `Equation::is_identity` decide; an identity that fails at a sample point echoes
+/// "depends on …", one they leave open is true when [`expands_to_zero`].
 fn check_eq(
     expr: &Expr,
     lhs: &Expr,
@@ -67,11 +67,9 @@ fn check_eq(
     ctx: &symplex::context::Context,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    let lhs_ex = to_ex(ctx, lhs, settings)?;
-    let rhs_ex = to_ex(ctx, rhs, settings)?;
-    if is_undefined(&lhs_ex) || is_undefined(&rhs_ex) {
-        return echo(expr, "undefined");
-    }
+    let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx, settings)? else {
+        return echo(expr, UNDEFINED);
+    };
     let difference = lhs_ex.clone() - rhs_ex.clone();
     let equal = lhs_ex.equals(&rhs_ex);
     let identity = Equation::new(lhs_ex, rhs_ex).is_identity();
@@ -89,8 +87,7 @@ fn check_eq(
 }
 
 /// `=` between two vectors or matrices of one shape: true when every pair of `cells` is, false
-/// when one pair is false, whatever the others are; else "undefined" when one pair is undefined,
-/// and else undecided.
+/// when one pair is false; else [`UNDEFINED`] when one pair is undefined, else undecided.
 fn check_cells(
     expr: &Expr,
     cells: &[(&Expr, &Expr)],
@@ -110,7 +107,7 @@ fn check_cells(
             Some(false) => return verdict(false),
             None => {
                 all_true = false;
-                if output.note.as_deref() == Some("undefined") {
+                if output.note.as_deref() == Some(UNDEFINED) {
                     any_undefined = true;
                 }
             }
@@ -119,7 +116,7 @@ fn check_cells(
     if all_true {
         verdict(true)
     } else if any_undefined {
-        echo(expr, "undefined")
+        echo(expr, UNDEFINED)
     } else {
         echo(expr, "could not decide")
     }
@@ -141,10 +138,9 @@ fn expands_to_zero(expr: &Expr, difference: &Ex, ctx: &symplex::context::Context
             == Some(true)
 }
 
-/// `≠`: a side that converts to NaN echoes the relation with "undefined", before the
-/// free-variable test, since `x + 0/0` is undefined whatever `x` is. Otherwise decided from the
-/// equality of the two sides, and only between numbers — with a free variable the relation is
-/// echoed with "could not decide".
+/// `≠`: a NaN side echoes [`UNDEFINED`] before the free-variable test, since `x + 0/0` is
+/// undefined whatever `x` is. Otherwise decided from the sides' equality, between numbers
+/// only — a free variable echoes "could not decide".
 fn check_ne(
     expr: &Expr,
     lhs: &Expr,
@@ -152,11 +148,9 @@ fn check_ne(
     ctx: &symplex::context::Context,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    let lhs_ex = to_ex(ctx, lhs, settings)?;
-    let rhs_ex = to_ex(ctx, rhs, settings)?;
-    if is_undefined(&lhs_ex) || is_undefined(&rhs_ex) {
-        return echo(expr, "undefined");
-    }
+    let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx, settings)? else {
+        return echo(expr, UNDEFINED);
+    };
     if has_free_variable(expr) {
         return echo(expr, "could not decide");
     }
@@ -167,10 +161,9 @@ fn check_ne(
     }
 }
 
-/// `<`, `≤`, `>`, `≥`: a side that converts to NaN echoes the relation with "undefined", before
-/// the free-variable test. Otherwise only between numbers, where the whole relation is converted
-/// and simplified — symplex's boolean `True`/`False` is the verdict. Otherwise the relation is
-/// echoed with "could not decide".
+/// `<`, `≤`, `>`, `≥`: a NaN side echoes [`UNDEFINED`] before the free-variable test. Otherwise
+/// between numbers only: the whole relation is converted and simplified, and symplex's
+/// `True`/`False` is the verdict; anything else echoes "could not decide".
 fn check_order(
     expr: &Expr,
     lhs: &Expr,
@@ -178,10 +171,8 @@ fn check_order(
     ctx: &symplex::context::Context,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    let lhs_ex = to_ex(ctx, lhs, settings)?;
-    let rhs_ex = to_ex(ctx, rhs, settings)?;
-    if is_undefined(&lhs_ex) || is_undefined(&rhs_ex) {
-        return echo(expr, "undefined");
+    if convert_sides(lhs, rhs, ctx, settings)?.is_none() {
+        return echo(expr, UNDEFINED);
     }
     if has_free_variable(expr) {
         return echo(expr, "could not decide");
@@ -194,11 +185,27 @@ fn check_order(
     }
 }
 
-/// Whether a converted side is NaN: an undefined value (`0/0`, `inf - inf`, `x + 0/0`), which no
-/// relation decides. Conversion alone yields NaN, so no `simplify` is needed. Complex infinity
-/// (`1/0`) and `inf` are values and are not undefined.
+/// Whether a converted side is NaN — an undefined value (`0/0`, `inf - inf`, `x + 0/0`) that no
+/// relation decides. Conversion alone yields NaN. Complex infinity (`1/0`) and `inf` are values,
+/// not undefined.
 pub(crate) fn is_undefined(side: &Ex) -> bool {
     side.to_tree() == ExprTree::NaN
+}
+
+/// Converts both sides of a relation; `None` when either side is NaN, so the caller echoes
+/// [`UNDEFINED`].
+fn convert_sides(
+    lhs: &Expr,
+    rhs: &Expr,
+    ctx: &symplex::context::Context,
+    settings: &EvalSettings,
+) -> Result<Option<(Ex, Ex)>, EngineError> {
+    let lhs_ex = to_ex(ctx, lhs, settings)?;
+    let rhs_ex = to_ex(ctx, rhs, settings)?;
+    if is_undefined(&lhs_ex) || is_undefined(&rhs_ex) {
+        return Ok(None);
+    }
+    Ok(Some((lhs_ex, rhs_ex)))
 }
 
 /// The "depends on …" note: the relation's free variables, alphabetically, comma-separated.
