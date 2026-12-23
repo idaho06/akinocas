@@ -57,6 +57,17 @@ fn a_shape_mismatch_is_a_math_error() {
 }
 
 #[test]
+fn a_matrix_vector_product_does_not_act_as_a_column() {
+    // `M*v` is a vector, so a one-row matrix after it does not fit.
+    let text = "[[1, 2], [3, 4]]*[1, 1]*[[1, 1]]";
+    assert!(
+        matches!(run(text), Err(EngineError::Math(_))),
+        "{text}: {:?}",
+        run(text)
+    );
+}
+
+#[test]
 fn a_matrix_result_simplifies_to_itself() {
     let once = simplify("[[1, 2], [3, 4]]^(-1)");
     assert_eq!(simplify(&once), once);
