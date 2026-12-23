@@ -7,6 +7,8 @@ mod common;
 use common::*;
 
 use acas_engine::{EngineOp, EvalSettings, FactorAmount, Precision, SimplifyOptions};
+use acas_expr::build::{add, div, eq, int, mul, neg, sym};
+use acas_expr::{Expr, parse_canonical};
 
 fn settings(precision: Precision, digits: u32) -> EvalSettings {
     EvalSettings {
@@ -257,5 +259,51 @@ fn a_negative_imaginary_decimal_prints_as_a_subtraction() {
         ("2 - sqrt(3)*i", "2 - 1.73205*i"),
     ] {
         assert_eq!(approximate(input, 6), expected, "{input}");
+    }
+}
+
+#[test]
+fn a_mixed_complex_root_keeps_its_rational_part_and_its_shape() {
+    // The roots are compared as trees: the real part is an exact rational of either sign or
+    // zero, a negative one is the negation of its magnitude, and the imaginary term is added
+    // or subtracted whole.
+    let term = |digits: &str| mul(vec![parse_canonical(digits).unwrap(), sym("i")]);
+    let conjugates = |re: Expr, im: Expr| {
+        [
+            eq(sym("x"), add(vec![re.clone(), im.clone()])),
+            eq(sym("x"), add(vec![re, neg(im)])),
+        ]
+    };
+    for (equation, expected) in [
+        (
+            "x^2 - 5x + 7 = 0",
+            conjugates(div(int(5), int(2)), term("0.866025")),
+        ),
+        (
+            "x^2 + 5x + 7 = 0",
+            conjugates(neg(div(int(5), int(2))), term("0.866025")),
+        ),
+        ("x^2 - 6x + 11 = 0", conjugates(int(3), term("1.41421"))),
+        (
+            "x^2 - 6x + 10 = 0",
+            conjugates(int(3), mul(vec![int(1), sym("i")])),
+        ),
+        (
+            "x^2 + 3 = 0",
+            [
+                eq(sym("x"), term("1.73205")),
+                eq(sym("x"), neg(term("1.73205"))),
+            ],
+        ),
+    ] {
+        let output = run(
+            EngineOp::Solve {
+                expr: typed(equation),
+                vars: vec![],
+            },
+            settings(Precision::Mixed, 6),
+        )
+        .expect("the equation solves");
+        assert_eq!(output.results, expected, "{equation}");
     }
 }
