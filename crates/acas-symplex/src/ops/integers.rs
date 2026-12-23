@@ -25,9 +25,9 @@ use num_rational::BigRational;
 use super::lists::reduce_number;
 use super::simplify::{has_symbol, rational_literal};
 
-/// The largest number of factors a `comb` call multiplies — the smaller of `k` and `n - k`
-/// for a non-negative integer `n`, `k` otherwise; a call needing more stays unevaluated.
-/// `perm` caps its `k` at the same bound.
+/// The largest number of factors a `comb` or `perm` call multiplies: for `comb`, the smaller
+/// of `k` and `n - k` when `n` is a non-negative integer, `k` otherwise; for `perm`, `k`. A
+/// call needing more stays unevaluated.
 const MAX_COMB_K: u64 = 1000;
 
 /// Replaces every evaluable integer call of `expr` by its value, walking bottom-up (children
@@ -140,8 +140,7 @@ fn eval_n_ary(
 /// `comb(n, k)` with `n` an exact rational and `k` an integer: the generalised binomial
 /// coefficient `n(n-1)…(n-k+1)/k!` for `k ≥ 0`, `0` for `k < 0`, and for a non-negative
 /// integer `n` with `k > n` also `0`, without computing anything and whatever the size of
-/// `k`; a call whose factor count — the smaller of `k` and `n - k` for a non-negative
-/// integer `n`, `k` otherwise — exceeds [`MAX_COMB_K`] gives `None`, so the call stays
+/// `k`; a call needing more factors than [`MAX_COMB_K`] gives `None`, so the call stays
 /// unevaluated. `None` for any other shape as well.
 fn eval_comb(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
     let numbers = reduce_numbers(children, settings)?;
@@ -166,7 +165,7 @@ fn eval_comb(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
     } else {
         k_int.clone()
     };
-    let steps = k_within_cap(&steps)?;
+    let steps = within_cap(&steps)?;
     Some(rational_literal(&binomial(n, steps)))
 }
 
@@ -201,7 +200,7 @@ fn eval_perm(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
     if k > n {
         return Some(int_literal(BigInt::ZERO));
     }
-    let k = k_within_cap(k)?;
+    let k = within_cap(k)?;
     // One factor per step: n·(n-1)…(n-k+1), exactly k factors.
     let mut acc = BigInt::ONE;
     for i in 0..k {
@@ -214,9 +213,9 @@ fn eval_perm(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
 
 /// A call's factor count — the step count of `comb`, the `k` of `perm` — as a `u64` when it
 /// fits and stays within [`MAX_COMB_K`]; `None` beyond the cap, so the call stays unevaluated.
-fn k_within_cap(k: &BigInt) -> Option<u64> {
-    let k = u64::try_from(k).ok()?;
-    (k <= MAX_COMB_K).then_some(k)
+fn within_cap(count: &BigInt) -> Option<u64> {
+    let count = u64::try_from(count).ok()?;
+    (count <= MAX_COMB_K).then_some(count)
 }
 
 /// The arguments of an integer call as exact numbers: no argument may have a `Sym` leaf (a
