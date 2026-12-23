@@ -19,8 +19,9 @@
 - A matrix times a vector no longer acts as a column, so `M . v . [[1,1]]` is a shape error. For
   the outer product, write the column as a matrix: `[[1],[2]] . [[1,1]]`.
 
-A `check` on a `piecewise` with vector or matrix values, a known issue of 1.1.1, says "could not
-decide" instead of showing an internal error.
+One case of a 1.1.1 known issue changes: a `check` that compares a `piecewise` with list values
+directly, as in `check(piecewise([1,2], 1=1) = [1,2])`, says "could not decide". Arithmetic on
+such a `piecewise` still shows the internal error.
 
 ## 1.1.1 — 2026-12-22
 

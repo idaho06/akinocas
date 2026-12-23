@@ -77,6 +77,13 @@ fn check_equality(
     if !lhs_list && !rhs_list {
         return check_eq(expr, lhs, rhs, ctx, settings);
     }
+    // An undefined side is no value of any shape. A side that does not convert is left to the
+    // shapes, without an error.
+    let undefined =
+        |side: &Expr| to_ex(ctx, side, settings).is_ok_and(|converted| is_undefined(&converted));
+    if (!lhs_list && undefined(lhs)) || (!rhs_list && undefined(rhs)) {
+        return echo(expr, UNDEFINED);
+    }
     // At least one side holds a list, but not two of one shape.
     let same_kind = matches!(
         (lhs, rhs),
