@@ -233,3 +233,106 @@ fn a_ragged_list_has_no_rank_and_no_nullspace() {
     assert!(run("rank([[1, 2], [3]])").is_err());
     assert!(run("nullspace([[1, 2], [3]])").is_err());
 }
+
+/// A 3×3 matrix with determinant 1.
+const UNIMODULAR: &str = "[[1, 2, 3], [0, 1, 4], [5, 6, 0]]";
+
+#[test]
+fn adjugate_is_the_transposed_matrix_of_cofactors() {
+    for (input, expected) in [
+        ("adjugate([[1, 2], [3, 4]])", "[[4, -2], [-3, 1]]"),
+        ("adjugate([[a, b], [c, d]])", "[[d, -b], [-c, a]]"),
+        (
+            "adjugate([[1, 2, 3], [0, 1, 4], [5, 6, 0]])",
+            "[[-24, 18, 5], [20, -15, -4], [-5, 4, 1]]",
+        ),
+        ("adjugate([[5]])", "[[1]]"),
+    ] {
+        assert_eq!(simplify(input), expected, "{input}");
+        assert_reads_back(input);
+    }
+}
+
+#[test]
+fn a_matrix_times_its_adjugate_is_the_determinant_times_the_identity() {
+    let m = "[[a, b], [c, d]]";
+    assert_eq!(
+        simplify(&format!("expand({m} . adjugate({m}))")),
+        simplify(&format!("expand(det({m}) * identity_matrix(2))"))
+    );
+}
+
+#[test]
+fn minor_and_cofactor_delete_one_row_and_one_column() {
+    for (call, expected) in [
+        ("minor(M, 1, 1)", "-24"),
+        ("minor(M, 1, 2)", "-20"),
+        ("minor(M, 2, 3)", "-4"),
+        ("cofactor(M, 1, 1)", "-24"),
+        ("cofactor(M, 1, 2)", "20"),
+        ("cofactor(M, 2, 3)", "4"),
+        // An index is any expression with an integer value.
+        ("minor(M, 1 + 1, 2 + 1)", "-4"),
+    ] {
+        let input = call.replace('M', UNIMODULAR);
+        assert_eq!(simplify(&input), expected, "{input}");
+    }
+    assert_eq!(simplify("minor([[a, b], [c, d]], 1, 2)"), "c");
+    assert_eq!(simplify("cofactor([[a, b], [c, d]], 1, 2)"), "-c");
+}
+
+#[test]
+fn an_index_without_a_row_or_column_leaves_the_call() {
+    for name in ["minor", "cofactor"] {
+        for indices in ["r, 1", "1, c", "3, 1", "1, 0", "1/2, 1"] {
+            let input = format!("{name}([[1, 2], [3, 4]], {indices})");
+            assert_eq!(simplify(&input), input);
+        }
+    }
+}
+
+#[test]
+fn adjugate_minor_and_cofactor_of_a_symbol_stay() {
+    for input in ["adjugate(A)", "minor(A, 1, 1)", "cofactor(A, 1, 1)"] {
+        assert_eq!(simplify(input), input);
+    }
+}
+
+#[test]
+fn a_shape_without_the_function_is_refused_by_its_own_name() {
+    for (input, message) in [
+        (
+            "adjugate([[1, 2, 3], [4, 5, 6]])",
+            "adjugate: requires a square matrix, got 2×3",
+        ),
+        (
+            "minor([[1, 2, 3], [4, 5, 6]], 1, 1)",
+            "minor: requires a square matrix, got 2×3",
+        ),
+        (
+            "cofactor([1, 2], 1, 1)",
+            "cofactor: requires a square matrix, got a vector",
+        ),
+        (
+            "minor([[5]], 1, 1)",
+            "minor: requires at least a 2×2 matrix",
+        ),
+        (
+            "cofactor([[5]], 1, 1)",
+            "cofactor: requires at least a 2×2 matrix",
+        ),
+    ] {
+        let got = simplify(input);
+        assert!(got.contains(message), "{input}: {got}");
+    }
+}
+
+#[test]
+fn a_generator_builds_the_matrix_of_cofactors() {
+    let cofactors = format!("vector(vector(cofactor({UNIMODULAR}, r, c), c, 3), r, 3)");
+    assert_eq!(simplify(&format!("det({cofactors})")), "1");
+    assert_eq!(
+        simplify("det(vector(vector(minor([[1, 2], [3, 4]], r, c), c, 2), r, 2))"),
+        "-2"
+    );
+}

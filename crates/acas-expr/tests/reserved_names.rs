@@ -3,7 +3,7 @@
 
 use acas_expr::build::*;
 use acas_expr::names::{
-    UNIMPLEMENTED_FUNCTIONS, UserNames, canonical_function, is_builtin_function,
+    UNIMPLEMENTED_FUNCTIONS, UserNames, builtin_accepts, canonical_function, is_builtin_function,
     is_unimplemented_function, reserved_bound_variable, split_character_mode,
 };
 use acas_expr::parser::ParseContext;
@@ -295,6 +295,21 @@ fn rank_and_nullspace_are_functions_in_both_modes() {
         for name in ["rank", "nullspace"] {
             assert!(is_builtin_function(name), "{name}");
             assert_eq!(parse_ok(&format!("{name}(x)"), &ctx), func(name, vec![x()]));
+        }
+    }
+}
+
+#[test]
+fn adjugate_takes_a_matrix_minor_and_cofactor_a_row_and_a_column_too() {
+    for ctx in [char_ctx(), word_ctx()] {
+        assert_eq!(parse_ok("adjugate(x)", &ctx), func("adjugate", vec![x()]));
+        for name in ["minor", "cofactor"] {
+            assert_eq!(
+                parse_ok(&format!("{name}(x,1,2)"), &ctx),
+                func(name, vec![x(), int(1), int(2)])
+            );
+            assert!(builtin_accepts(name, 3), "{name}");
+            assert!(!builtin_accepts(name, 1), "{name}");
         }
     }
 }
