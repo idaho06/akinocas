@@ -58,8 +58,11 @@ inside an expression evaluates to the list of solutions. `solve_general` (`var` 
 the integer parameter `@n1`, or the solutions in an interval; `solve` lists only the principal
 solutions of such an equation and says so in a `warning:` line. The solutions of an equation
 come in the engine's order, not sorted (`x = 3` can come before `x = -1`); only the pieces of
-an inequality are ascending. A `declare` is not a filter on `solve`: its solutions can still be
-complex or outside the declared range, so pick the admissible ones yourself. `simplify` of a
+an inequality are ascending. `solve` leaves out the solutions outside what `declare` says of the
+unknown and tells how many in a `warning:` or `note:` line; one it cannot decide stays, with a
+warning. An unknown with no declaration keeps every solution, complex ones included. When a name is
+declared or defined more than once, the last one is used by every call, also for an expression
+that refers to an older entry with `#n`. `simplify` of a
 numeric relation gives the reduced relation (`0 = 0`), not a verdict; `check` replies `true` or
 `false` with its reason. Whole-number arguments (`degree`, `order`, `digits`, `time_limit_ms`, …)
 are JSON numbers: `4`, not `\"4\"`; the expression arguments (`expr`, `lower`, `upper`, `at`, …)
