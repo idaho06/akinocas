@@ -59,6 +59,16 @@ explanation = "A quadratic can have two solutions; solve lists both."
 expected = "[x = 2, x = -2]"
 
 [[demo.steps]]
+input = "p :∈ Real (0, inf)"
+action = "append"
+explanation = "A declaration enters alone: p is positive in the entries below."
+
+[[demo.steps]]
+input = "solve(p^2 - 4, p)"
+explanation = "The same quadratic in p: solve leaves out the solution outside the declaration."
+expected = "[p = 2]"
+
+[[demo.steps]]
 input = "solve([x + y = 3, x - y = 1], [x, y])"
 explanation = "A system of equations solves for every unknown at once."
 expected = "[x = 2, y = 1]"
