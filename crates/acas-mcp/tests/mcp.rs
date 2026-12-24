@@ -868,8 +868,9 @@ fn the_instructions_say_what_the_engine_tools_reply() {
         "names the first entry of the result",
         // Whole-number arguments are JSON numbers.
         "are JSON numbers",
-        // A declaration does not filter `solve`'s solutions.
-        "not a filter on `solve`",
+        // A declaration filters `solve`'s solutions, and the last one of a name counts.
+        "leaves out the solutions outside",
+        "the last one is used",
         // Only `check` gives a verdict.
         "not a verdict",
         // `plot` numbers curves, not entries.
@@ -901,7 +902,7 @@ fn the_declare_and_plot_descriptions_carry_the_caveats() {
             .unwrap_or_else(|| panic!("no {name} description"))
             .to_owned()
     };
-    assert!(description("declare").contains("does not filter"));
+    assert!(description("declare").contains("leaves out the solutions outside"));
     assert!(description("plot").contains("curve numbers"));
 }
 
