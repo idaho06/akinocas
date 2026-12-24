@@ -196,6 +196,17 @@ fn the_aliases_are_known_function_aliases() {
     assert_eq!(canonical_function("erfc"), Some("Erfc"));
 }
 
+#[test]
+fn rref_is_a_spelling_of_row_reduce() {
+    for ctx in [char_ctx(), word_ctx()] {
+        assert_eq!(
+            parse_ok("rref([[1,2],[3,4]])", &ctx),
+            parse_ok("row_reduce([[1,2],[3,4]])", &ctx)
+        );
+    }
+    assert_eq!(canonical_function("rref"), Some("row_reduce"));
+}
+
 // ---- the table ----
 
 #[test]
