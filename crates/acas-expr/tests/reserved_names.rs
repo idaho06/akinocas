@@ -286,3 +286,15 @@ fn a_name_out_of_scope_is_not_reserved() {
         assert!(!is_unimplemented_function(name), "{name}");
     }
 }
+
+// ---- the matrix functions ----
+
+#[test]
+fn rank_and_nullspace_are_functions_in_both_modes() {
+    for ctx in [char_ctx(), word_ctx()] {
+        for name in ["rank", "nullspace"] {
+            assert!(is_builtin_function(name), "{name}");
+            assert_eq!(parse_ok(&format!("{name}(x)"), &ctx), func(name, vec![x()]));
+        }
+    }
+}
