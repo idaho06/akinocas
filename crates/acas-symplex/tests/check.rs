@@ -407,3 +407,9 @@ fn a_generic_call_of_numbers_is_decided() {
     assert_eq!(check("-", "rank([[1, 2], [2, 4]]) = 1"), "true | -");
     assert_eq!(check("-", "rank([[1, 2], [2, 4]]) = pi"), "false | -");
 }
+
+#[test]
+fn the_undecided_note_names_the_parameter() {
+    let got = check("-", "rank([[m, 1], [1, 1]]) = 2");
+    assert!(got.ends_with("the one for general m"), "{got}");
+}
