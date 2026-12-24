@@ -96,7 +96,8 @@ pub const TRANSPOSE_FUNCTION: &str = "transpose";
 pub const MATRIX_FUNCTIONS: &[&str] = &[
     // matrix
     "det", "row_reduce", "rank", "nullspace", "adjugate", "minor", "cofactor", "eigenvalues",
-    "charpoly", TRANSPOSE_FUNCTION, "trace", "dimension", "identity_matrix", "element", "cross",
+    "eigenvectors", "charpoly", TRANSPOSE_FUNCTION, "trace", "dimension", "identity_matrix",
+    "element", "cross",
 ];
 
 /// The name of the solve function: `solve(eq, x)` and `solve(eq, [x, y])` solve an equation
@@ -245,13 +246,14 @@ pub fn canonical_constant(name: &str) -> Option<&'static str> {
 }
 
 /// The input aliases of the built-in functions and the canonical function each stands for:
-/// `conjugate` is `conj`, `arg` is `phase`, `rref` is `row_reduce`, and the spellings `dif`,
-/// `product` and `erfc` are `diff`, `prod` and `Erfc`. The AST never holds an alias: the parser
-/// normalizes it to the canonical name.
+/// `conjugate` is `conj`, `arg` is `phase`, `rref` is `row_reduce`, `eigenvects` is
+/// `eigenvectors`, and the spellings `dif`, `product` and `erfc` are `diff`, `prod` and `Erfc`.
+/// The AST never holds an alias: the parser normalizes it to the canonical name.
 pub const FUNCTION_ALIASES: &[(&str, &str)] = &[
     ("conjugate", "conj"),
     ("arg", "phase"),
     ("rref", "row_reduce"),
+    ("eigenvects", "eigenvectors"),
     ("dif", "diff"),
     ("product", "prod"),
     ("erfc", "Erfc"),

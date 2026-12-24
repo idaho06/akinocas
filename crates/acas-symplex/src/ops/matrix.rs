@@ -316,12 +316,13 @@ fn eval_scaled_down(
 // ---------------------------------------------------------------- matrix functions
 
 /// A `Fn` call of the matrix and vector functions, with its children already evaluated:
-/// `det`, `row_reduce`, `rank`, `nullspace`, `adjugate`, `eigenvalues`, `charpoly` and `trace`
-/// take a vector or matrix argument (a symbol: `det(A)` stays). `minor` and `cofactor` take a
-/// matrix and two 1-based indices; `dimension`, `element`, `identity_matrix` and `cross` are
-/// evaluated when their arguments fit their form (see the evaluators below). Every other call
-/// — another name, a wrong arity, a non-list argument such as `trace(A)` — stays unchanged.
-/// (The transpose has its own head and is dispatched in [`eval`].)
+/// `det`, `row_reduce`, `rank`, `nullspace`, `adjugate`, `eigenvalues`, `eigenvectors`,
+/// `charpoly` and `trace` take a vector or matrix argument (a symbol: `det(A)` stays). `minor`
+/// and `cofactor` take a matrix and two 1-based indices; `dimension`, `element`,
+/// `identity_matrix` and `cross` are evaluated when their arguments fit their form (see the
+/// evaluators below). Every other call — another name, a wrong arity, a non-list argument such
+/// as `trace(A)` — stays unchanged. (The transpose has its own head and is dispatched in
+/// [`eval`].)
 fn eval_call(
     node: &Expr,
     name: &Name,
@@ -344,6 +345,7 @@ fn eval_call(
             eval_minor_or_cofactor(node, arg, row, col, settings, "cofactor", Matrix::cofactor)
         }
         ("eigenvalues", [arg]) if ready(arg) => eval_eigenvalues(arg, settings),
+        ("eigenvectors", [arg]) if ready(arg) => eval_eigenvectors(arg, settings),
         ("charpoly", [arg]) if ready(arg) => eval_charpoly(arg, &sym("w"), settings),
         ("charpoly", [arg, var]) if ready(arg) => eval_charpoly(arg, var, settings),
         ("trace", [arg]) if ready(arg) => eval_trace(arg, settings),
@@ -469,6 +471,27 @@ fn eval_eigenvalues(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineE
         items.extend(std::iter::repeat_n(root, multiplicity));
     }
     Ok(vector_node(items))
+}
+
+/// `eigenvectors(M)`: ONE result — a vector of `[w = λ, v]` pairs, one pair per basis vector
+/// of each eigenvalue, in the order of [`eval_eigenvalues`]: symplex's `eigenvects` reads the
+/// same spectrum, so no reordering is needed. A defective eigenvalue has fewer pairs than its
+/// multiplicity. A vector or a non-square matrix is a math error.
+fn eval_eigenvectors(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let (m, _) = square_operand(arg, settings, "eigenvectors")?;
+    let groups = m.eigenvects().map_err(math)?;
+    let w = sym("w");
+    let mut pairs = Vec::new();
+    for (value, _, basis) in groups {
+        let relation = eq(w.clone(), from_ex(&value)?);
+        for vector in &basis {
+            pairs.push(vector_node(vec![
+                relation.clone(),
+                from_matrix(vector, true)?,
+            ]));
+        }
+    }
+    Ok(vector_node(pairs))
 }
 
 /// `charpoly(M, x)`: the determinant of `M - x*I`, expanded, with `x` the variable `w` of
