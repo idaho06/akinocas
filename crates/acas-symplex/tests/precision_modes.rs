@@ -307,3 +307,15 @@ fn a_mixed_complex_root_keeps_its_rational_part_and_its_shape() {
         assert_eq!(output.results, expected, "{equation}");
     }
 }
+
+#[test]
+fn eigenvectors_are_given_in_decimals() {
+    let text = "eigenvectors([[0, 2], [1, 0]])";
+    for got in [
+        approximate(text, 6),
+        simplify_with(Precision::Approximate, text),
+    ] {
+        assert!(got.contains("1.41421"), "{got}");
+        assert!(!got.contains("sqrt"), "{got}");
+    }
+}

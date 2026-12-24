@@ -336,3 +336,123 @@ fn a_generator_builds_the_matrix_of_cofactors() {
         "-2"
     );
 }
+
+#[test]
+fn eigenvectors_pairs_each_eigenvalue_with_its_basis_vectors() {
+    for (input, expected) in [
+        (
+            "eigenvectors([[2, 0], [0, 3]])",
+            "[[w = 3, [0, 1]], [w = 2, [1, 0]]]",
+        ),
+        (
+            "eigenvectors([[0, 1], [1, 0]])",
+            "[[w = 1, [1, 1]], [w = -1, [-1, 1]]]",
+        ),
+        // A repeated eigenvalue has one pair per basis vector.
+        (
+            "eigenvectors([[2, 0], [0, 2]])",
+            "[[w = 2, [1, 0]], [w = 2, [0, 1]]]",
+        ),
+        // A defective one has fewer pairs than its multiplicity.
+        ("eigenvectors([[2, 1], [0, 2]])", "[[w = 2, [1, 0]]]"),
+    ] {
+        assert_eq!(simplify(input), expected, "{input}");
+        assert_reads_back(input);
+    }
+}
+
+/// The `(eigenvalue, vector)` texts of the pairs of `eigenvectors(matrix)`.
+fn eigenpairs(matrix: &str) -> Vec<(String, String)> {
+    use acas_expr::{Expr, Head, print_canonical};
+
+    let text = format!("eigenvectors({matrix})");
+    let output = run(&text).unwrap_or_else(|error| panic!("{text}: {error:?}"));
+    let Expr::Node(Head::Vector, pairs) = &output.results[0] else {
+        panic!("{text}: not a list: {:?}", output.results[0]);
+    };
+    pairs
+        .iter()
+        .map(|pair| {
+            let Expr::Node(Head::Vector, items) = pair else {
+                panic!("{text}: not a pair: {pair:?}");
+            };
+            let [Expr::Node(Head::Eq, sides), vector] = items.as_slice() else {
+                panic!("{text}: not an eigenvalue and a vector: {pair:?}");
+            };
+            (print_canonical(&sides[1]), print_canonical(vector))
+        })
+        .collect()
+}
+
+#[test]
+fn each_eigenvector_is_only_scaled_by_the_matrix() {
+    for matrix in [
+        "[[1, 2], [3, 4]]",
+        "[[1, 1], [1, 0]]",
+        "[[0, -1], [1, 0]]",
+        "[[a, 0], [0, b]]",
+        "[[1, 2, 0], [0, 3, 0], [2, -4, 2]]",
+    ] {
+        let pairs = eigenpairs(matrix);
+        assert!(pairs.len() >= 2, "{matrix}: {pairs:?}");
+        for (value, vector) in &pairs {
+            let residue = simplify(&format!(
+                "expand({matrix} . {vector} - ({value}) * {vector})"
+            ));
+            assert!(
+                residue == "[0, 0]" || residue == "[0, 0, 0]",
+                "{matrix}, w = {value}, v = {vector}: {residue}"
+            );
+        }
+    }
+}
+
+#[test]
+fn eigenvectors_follows_the_order_of_eigenvalues() {
+    for matrix in [
+        "[[1, 2], [3, 4]]",
+        "[[0, -1], [1, 0]]",
+        "[[1, 2, 0], [0, 3, 0], [2, -4, 2]]",
+        "[[a, 0], [0, b]]",
+    ] {
+        let listed: Vec<String> = eigenpairs(matrix)
+            .into_iter()
+            .map(|(value, _)| format!("w = {value}"))
+            .collect();
+        assert_eq!(
+            format!("[{}]", listed.join(", ")),
+            simplify(&format!("eigenvalues({matrix})")),
+            "{matrix}"
+        );
+    }
+}
+
+#[test]
+fn an_eigenvector_is_reached_with_element() {
+    assert_eq!(
+        simplify("element(element(element(eigenvectors([[2, 0], [0, 3]]), 1), 2), 2)"),
+        "1"
+    );
+}
+
+#[test]
+fn eigenvectors_of_a_symbol_stays() {
+    assert_eq!(simplify("eigenvectors(A)"), "eigenvectors(A)");
+}
+
+#[test]
+fn eigenvectors_needs_a_square_matrix() {
+    for (input, message) in [
+        (
+            "eigenvectors([[1, 2, 3], [4, 5, 6]])",
+            "eigenvectors: requires a square matrix, got 2×3",
+        ),
+        (
+            "eigenvectors([1, 2])",
+            "eigenvectors: requires a square matrix, got a vector",
+        ),
+    ] {
+        let got = simplify(input);
+        assert!(got.contains(message), "{input}: {got}");
+    }
+}

@@ -313,3 +313,18 @@ fn adjugate_takes_a_matrix_minor_and_cofactor_a_row_and_a_column_too() {
         }
     }
 }
+
+#[test]
+fn eigenvectors_is_a_function_also_spelled_eigenvects() {
+    for ctx in [char_ctx(), word_ctx()] {
+        assert_eq!(
+            parse_ok("eigenvectors(x)", &ctx),
+            func("eigenvectors", vec![x()])
+        );
+        assert_eq!(
+            parse_ok("eigenvects(x)", &ctx),
+            func("eigenvectors", vec![x()])
+        );
+    }
+    assert_eq!(canonical_function("eigenvects"), Some("eigenvectors"));
+}
