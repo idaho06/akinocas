@@ -80,6 +80,12 @@ impl Engine for SymplexEngine {
         if let Some(vars) = solve_vars(&op) {
             ops::solve::refuse_unknown_inside_generic_call(op.expr(), vars)?;
         }
+        // Read before evaluation too: a Check of such a relation has no verdict.
+        let generic_call = match &op {
+            EngineOp::Check(expr) => ops::solve::parameter_of_a_generic_call(expr)
+                .map(|(parameter, call)| (parameter.to_owned(), call.to_owned())),
+            _ => None,
+        };
         let op = evaluate_lists(op, &plan, settings)?;
         // Kept for what speaks of the relation as asked: an undecided Check echoes it, and an
         // unknown of Solve occurs in it even when evaluating it cancels the unknown.
@@ -111,7 +117,13 @@ impl Engine for SymplexEngine {
                 interval,
             } => ops::solve_general::run(expr, var.as_ref(), interval.as_ref(), settings),
             EngineOp::Check(expr) => {
-                let (result, note) = match ops::check::decide(expr, settings)? {
+                let verdict = match &generic_call {
+                    Some((parameter, call)) => ops::check::Verdict::Undecided(format!(
+                        "could not decide: the value of {call} is the one for general {parameter}"
+                    )),
+                    None => ops::check::decide(expr, settings)?,
+                };
+                let (result, note) = match verdict {
                     ops::check::Verdict::True => (sym("true"), None),
                     ops::check::Verdict::False => (sym("false"), None),
                     // The relation as asked, its integer calls evaluated: what an undecided

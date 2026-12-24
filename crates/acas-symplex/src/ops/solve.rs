@@ -102,6 +102,13 @@ pub(crate) fn refuse_absent_unknown(
     )))
 }
 
+/// The first variable of `relation` held by a call of [`GENERIC_CALLS`], and that call's name:
+/// the call's value is only the one for general values of the variable. `None` when every such
+/// call is of numbers.
+pub(crate) fn parameter_of_a_generic_call(relation: &Expr) -> Option<(&str, &str)> {
+    unknown_inside_generic_call(relation, &target_vars(relation, &[]))
+}
+
 /// Refuses the equation that holds an unknown inside a call of [`GENERIC_CALLS`]: a solution
 /// for a special value of the unknown would answer a different question. `vars` names the
 /// unknowns; with none named, every free variable of `expr` is one — the constants (`pi`, `e`,

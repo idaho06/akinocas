@@ -11,6 +11,7 @@
   them, or uses one as a variable, is asked about when the session is opened.
 - `solve` and `solve_general` refuse an unknown inside `rank`, `nullspace`, `row_reduce` or
   `eigenvectors`, whose value is the one for general parameters.
+- `check` answers "could not decide" for a relation with a parameter inside one of these.
 
 ### Fixed
 
