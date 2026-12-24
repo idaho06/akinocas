@@ -638,7 +638,7 @@ fn item_mnemonics_follow_the_command_keys_then_the_label() {
     };
     assert_eq!(letters("Algebra"), "seflguxk");
     assert_eq!(letters("Calculus"), "diltsp");
-    assert_eq!(letters("Matrix"), "diter");
+    assert_eq!(letters("Matrix"), "ditevrkna");
     assert_eq!(letters("Declare"), "vfrm");
     assert_eq!(letters("Edit"), "urcopyledmvia");
     assert_eq!(letters("File"), "nopsaexrftq");
