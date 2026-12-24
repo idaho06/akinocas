@@ -88,3 +88,12 @@ fn an_integer_in_a_range_lists_its_values() {
     let range = &["x integer", "x > 0", "x < 5"];
     assert_eq!(pieces("x^2 <= 4", range), "x = 1 ; x = 2");
 }
+
+#[test]
+fn an_end_that_is_not_rational_stays_exact() {
+    let range = &["x > 0", "x < 3"];
+    assert_eq!(pieces("x^2 > 2", range), "sqrt(2) < x < 3");
+    assert_eq!(pieces("exp(x) > 2", range), "ln(2) < x < 3");
+    assert_eq!(pieces("abs(x - 2) < 1/2", range), "3/2 < x < 5/2");
+    assert_eq!(pieces("1/x > 1", range), "0 < x < 1");
+}

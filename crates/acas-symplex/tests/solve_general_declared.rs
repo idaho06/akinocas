@@ -160,3 +160,18 @@ fn a_fallback_to_the_principal_solutions_keeps_both_messages() {
         Some(format!("2 solutions outside x > 0 left out; {principal}"))
     );
 }
+
+#[test]
+fn an_integer_in_a_finite_range_leaves_out_the_other_values() {
+    let range = &["x integer", "x > 0", "x < 3"];
+    let (solutions, note, _) = solve("cos(pi*x) = 0", None, range);
+    assert!(solutions.is_empty(), "{solutions:?}");
+    assert_eq!(
+        note.as_deref(),
+        Some("No solutions in the integers with 0 < x < 3 (3 left out)")
+    );
+    assert_eq!(
+        solve("sin(pi*x) = 0", None, range),
+        plain(&["x = 1", "x = 2"])
+    );
+}

@@ -91,3 +91,12 @@ fn what_depends_on_the_value_stays_undecided() {
     assert_eq!(check("x > y", &["x > 0", "y > 0"]), "undecided");
     assert_eq!(check("x > y", &["x > 0", "y < 0"]), "true");
 }
+
+#[test]
+fn a_side_that_is_not_real_in_the_range_decides_nothing() {
+    let range = &["x > -3", "x < -1"];
+    for text in ["sqrt(x) > -1", "sqrt(x) < -1", "ln(x) < 5"] {
+        assert_eq!(check(text, range), "undecided", "{text}");
+    }
+    assert_eq!(check("ln(x) > 0", &["x > 1"]), "true");
+}
