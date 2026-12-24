@@ -4,7 +4,11 @@
 mod common;
 use common::*;
 
-use acas_engine::{EngineOp, EngineResponse, FactorAmount, SimplifyOptions};
+use acas_engine::{
+    AngleUnit, CancelToken, Engine, EngineOp, EngineResponse, EvalSettings, FactorAmount,
+    Precision, SimplifyOptions,
+};
+use acas_symplex::SymplexEngine;
 
 fn run_simplify(text: &str) -> EngineResponse {
     run_default(EngineOp::Simplify {
@@ -113,4 +117,88 @@ fn check_evaluates_the_calls() {
         let got = canonical_one(run_default(EngineOp::Check(typed(text))));
         assert_eq!(got, expected, "{text}");
     }
+}
+
+fn simplify_with(text: &str, angle_unit: AngleUnit, precision: Precision) -> String {
+    let settings = EvalSettings {
+        angle_unit,
+        precision,
+        ..EvalSettings::default()
+    };
+    let op = EngineOp::Simplify {
+        expr: typed(text),
+        options: SimplifyOptions::default(),
+    };
+    canonical_one(SymplexEngine::new().run(&request(op, settings), &CancelToken::new()))
+}
+
+#[test]
+fn degree_mode_evaluates_calls_with_an_angle_argument() {
+    let mut failures = Vec::new();
+    for (input, expected) in [
+        ("gcd(60*sin(30), 45)", "15"),
+        ("mod(asin(1), 7)", "6"),
+        ("comb(10*sin(30), 2)", "10"),
+        ("element([10, 20, 30], 4*sin(30))", "20"),
+        ("identity_matrix(4*sin(30))", "[[1, 0], [0, 1]]"),
+    ] {
+        for precision in [Precision::Exact, Precision::Mixed] {
+            let got = simplify_with(input, AngleUnit::Degree, precision);
+            if got != expected {
+                failures.push(format!(
+                    "{input} {precision:?}: expected {expected}, got {got}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn an_argument_holding_pi_is_evaluated_when_it_reduces_to_a_number() {
+    let got = simplify_with("gcd(60*sin(pi/6), 45)", AngleUnit::Radian, Precision::Exact);
+    assert_eq!(got, "15");
+}
+
+#[test]
+fn an_argument_holding_another_constant_is_evaluated_too() {
+    for (input, expected) in [("gcd(6*ln(e), 4)", "2"), ("mod(i^2, 5)", "4")] {
+        let got = simplify_with(input, AngleUnit::Radian, Precision::Exact);
+        assert_eq!(got, expected, "{input}");
+    }
+}
+
+#[test]
+fn a_call_with_an_argument_that_is_no_exact_number_stays_as_typed() {
+    for input in [
+        "gcd(2*pi, 4)",
+        "gcd(2*e, 4)",
+        "gcd(sin(10), 4)",
+        "lcm(x, 4)",
+    ] {
+        for angle_unit in [AngleUnit::Radian, AngleUnit::Degree] {
+            let got = simplify_with(input, angle_unit, Precision::Exact);
+            assert_eq!(got, input, "{angle_unit:?}");
+        }
+    }
+}
+
+#[test]
+fn degree_mode_solve_evaluates_a_call_with_an_angle_argument() {
+    let op = EngineOp::Solve {
+        expr: typed("gcd(60*sin(30), 45)*x = 30"),
+        vars: vec![],
+    };
+    let settings = EvalSettings {
+        angle_unit: AngleUnit::Degree,
+        ..EvalSettings::default()
+    };
+    let got = canonical_one(SymplexEngine::new().run(&request(op, settings), &CancelToken::new()));
+    assert_eq!(got, "x = 2");
+}
+
+#[test]
+fn a_call_holding_a_variable_is_not_evaluated_even_when_the_variable_cancels() {
+    let got = simplify_with("gcd(x/x, 4)", AngleUnit::Radian, Precision::Exact);
+    assert_eq!(got, "gcd(1, 4)");
 }
