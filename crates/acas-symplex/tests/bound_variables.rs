@@ -176,3 +176,11 @@ fn degrees_and_the_complex_domain() {
         "1"
     );
 }
+
+#[test]
+fn a_derivative_inside_the_body_is_in_the_bound_variable() {
+    assert_ignores_the_range("int(diff(abs(x)*x, x), x, -1, 1)", "2");
+    assert_ignores_the_range("int(int(abs(x), x), x, -1, 1)", "0");
+    assert_ignores_the_range("sum(diff(abs(x)*x, x), x, -2, 1)", "8");
+    assert_ignores_the_range("sum(taylor(x^2, x, 2, 1) + abs(x), x, -2, 1)", "-20");
+}
