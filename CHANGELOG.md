@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- Matrix functions `rank`, `nullspace`, `adjugate`, `minor`, `cofactor` and `eigenvectors`, and
+  `rref` as a spelling of `row_reduce`. Eigenvectors, Rank, Null space and Adjugate are in the
+  Matrix menu.
+- Their names, `rref` and `eigenvects` included, are reserved. A session that defines one of them
+  asks what to do with that entry when it is opened.
+- `solve` and `solve_general` refuse an unknown inside `rank` or `nullspace`, whose value is the
+  one for general parameters.
+
 ### Fixed
 
 - A matrix times a vector stays a vector in a longer product: `M . v . w` and `M . v . M`
