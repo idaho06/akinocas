@@ -77,7 +77,9 @@ impl Engine for SymplexEngine {
         // The refusal runs before the lists and operand passes: evaluating them replaces a
         // `rank`/`nullspace` call by its value for general parameters, which hides an unknown
         // inside the call.
-        refuse_unknown_inside_rank_or_nullspace(&op)?;
+        if let Some(vars) = solve_vars(&op) {
+            ops::solve::refuse_unknown_inside_rank_or_nullspace(op.expr(), vars)?;
+        }
         let op = evaluate_lists(op, &plan, settings)?;
         // Kept for what speaks of the relation as asked: an undecided Check echoes it, and an
         // unknown of Solve occurs in it even when evaluating it cancels the unknown.
@@ -356,17 +358,6 @@ fn refuse_absent_unknown(asked: &Expr, op: &EngineOp, plan: &OpPlan) -> Result<(
         return Ok(());
     };
     ops::solve::refuse_absent_unknown(asked, op.expr(), vars)
-}
-
-/// Refuses a solve operation whose equation holds an unknown inside a `rank` or `nullspace`
-/// call (see [`ops::solve::refuse_unknown_inside_rank_or_nullspace`]): the call's value is the
-/// one for general parameters, so the unknown cannot be solved for inside it. Any other
-/// operation is left alone.
-fn refuse_unknown_inside_rank_or_nullspace(op: &EngineOp) -> Result<(), EngineError> {
-    let Some(vars) = solve_vars(op) else {
-        return Ok(());
-    };
-    ops::solve::refuse_unknown_inside_rank_or_nullspace(op.expr(), vars)
 }
 
 /// The operation with the lists, matrices and integrals of its expressions evaluated (see

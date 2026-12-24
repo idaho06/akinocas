@@ -123,17 +123,13 @@ fn unknown_inside_rank_or_nullspace<'a>(
     expr: &'a Expr,
     unknowns: &BTreeSet<&str>,
 ) -> Option<(&'a str, &'a str)> {
-    if let Expr::Node(Head::Fn(name), args) = expr
+    if let Expr::Node(Head::Fn(name), _) = expr
         && matches!(name.as_str(), "rank" | "nullspace")
+        && let Some(unknown) = free_names(expr)
+            .into_iter()
+            .find(|free| unknowns.contains(*free))
     {
-        let held = args.iter().find_map(|arg| {
-            free_names(arg)
-                .into_iter()
-                .find(|free| unknowns.contains(*free))
-        });
-        if let Some(unknown) = held {
-            return Some((unknown, name.as_str()));
-        }
+        return Some((unknown, name.as_str()));
     }
     let Expr::Node(_, children) = expr else {
         return None;

@@ -15,7 +15,7 @@ use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{
     self, add, eq, int, matrix as matrix_node, mul, neg, pow, sym, vector as vector_node,
 };
-use acas_expr::names::CONSTANTS;
+use acas_expr::names::{CONSTANTS, MATRIX_FUNCTIONS};
 use acas_expr::{Expr, Head, Name, free_variable_names};
 use num_bigint::{BigInt, Sign};
 use symplex::context::Context;
@@ -357,14 +357,14 @@ fn eval_call(
     }
 }
 
-/// Whether `arg` is a matrix with a cell holding an unevaluated index-dependent call:
-/// `element` of a list, or `minor` or `cofactor` of a matrix. A generator's substitution can
-/// supply the missing index.
+/// Whether `arg` is a matrix with a cell that still holds a matrix function call on a list, such
+/// as `element` with a free index: cells are evaluated before the matrix, so such a call waits for
+/// a generator's substitution.
 fn holds_pending_cell(arg: &Expr) -> bool {
     let pending = |cell: &Expr| {
         cell.any(|node| {
             matches!(node, Expr::Node(Head::Fn(name), args)
-                if matches!(name.as_str(), "element" | "minor" | "cofactor")
+                if MATRIX_FUNCTIONS.contains(&name.as_str())
                     && args.first().is_some_and(is_matrix))
         })
     };
@@ -426,7 +426,7 @@ fn eval_nullspace(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineErr
 
 /// `adjugate(M)`: the transpose of the cofactor matrix of a square matrix.
 fn eval_adjugate(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let (m, _) = square_operand(arg, settings, "adjugate")?;
+    let m = square_matrix(arg, settings, "adjugate")?;
     let m = m.adjugate().map_err(math)?;
     from_matrix(&m, false)
 }
@@ -444,7 +444,8 @@ fn eval_minor_or_cofactor(
     name: &str,
     operation: fn(&Matrix, usize, usize) -> Result<Ex, SymplexError>,
 ) -> Result<Expr, EngineError> {
-    let (m, n) = square_operand(arg, settings, name)?;
+    let m = square_matrix(arg, settings, name)?;
+    let (n, _) = m.shape();
     if n < 2 {
         return Err(EngineError::Math(format!(
             "{name}: requires at least a 2×2 matrix"
@@ -464,13 +465,17 @@ fn eval_minor_or_cofactor(
 fn eval_eigenvalues(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let m = square_matrix(arg, settings, "eigenvalues")?;
     let pairs = m.eigenvals_with_multiplicity().map_err(math)?;
-    let w = sym("w");
     let mut items = Vec::new();
     for (value, multiplicity) in pairs {
-        let root = eq(w.clone(), from_ex(&value)?);
+        let root = eigen_relation(&value)?;
         items.extend(std::iter::repeat_n(root, multiplicity));
     }
     Ok(vector_node(items))
+}
+
+/// The equation `w = λ` naming the eigenvalue `value`.
+fn eigen_relation(value: &Ex) -> Result<Expr, EngineError> {
+    Ok(eq(sym("w"), from_ex(value)?))
 }
 
 /// `eigenvectors(M)`: ONE result — a vector of `[w = λ, v]` pairs, one pair per basis vector
@@ -478,12 +483,11 @@ fn eval_eigenvalues(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineE
 /// same spectrum, so no reordering is needed. A defective eigenvalue has fewer pairs than its
 /// multiplicity. A vector or a non-square matrix is a math error.
 fn eval_eigenvectors(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let (m, _) = square_operand(arg, settings, "eigenvectors")?;
+    let m = square_matrix(arg, settings, "eigenvectors")?;
     let groups = m.eigenvects().map_err(math)?;
-    let w = sym("w");
     let mut pairs = Vec::new();
     for (value, _, basis) in groups {
-        let relation = eq(w.clone(), from_ex(&value)?);
+        let relation = eigen_relation(&value)?;
         for vector in &basis {
             pairs.push(vector_node(vec![
                 relation.clone(),
@@ -513,14 +517,14 @@ fn eval_charpoly(arg: &Expr, var: &Expr, settings: &EvalSettings) -> Result<Expr
             name.as_str()
         )));
     }
-    let (m, _) = square_operand(arg, settings, "charpoly")?;
+    let m = square_matrix(arg, settings, "charpoly")?;
     let x = m.get(0, 0).context().symbol(name.as_str());
     from_ex(&m.char_poly(&x).map_err(math)?)
 }
 
-/// The matrix operand of a square-matrix function, as a symplex matrix: a vector is refused —
-/// a one-row matrix is not a square matrix as typed, and `op` names the call in the error. A
-/// rectangular matrix passes through: symplex itself or [`square_operand`] refuses it.
+/// The square matrix operand of `op`: a vector (a one-row matrix is not square as typed) or a
+/// rectangular matrix is a math error naming `op`. The shape is refused here because symplex's
+/// own error names an internal operation.
 fn square_matrix(arg: &Expr, settings: &EvalSettings, op: &str) -> Result<Matrix, EngineError> {
     let (_, m, is_vector) = matrix_arg(arg, settings)?;
     if is_vector {
@@ -528,25 +532,13 @@ fn square_matrix(arg: &Expr, settings: &EvalSettings, op: &str) -> Result<Matrix
             "{op}: requires a square matrix, got a vector"
         )));
     }
-    Ok(m)
-}
-
-/// The square matrix operand of `op` and its side length: a vector or a rectangular matrix is
-/// a math error naming `op`. The shape is refused here, not left to symplex — its own error
-/// would name an internal operation or add its own wording.
-fn square_operand(
-    arg: &Expr,
-    settings: &EvalSettings,
-    op: &str,
-) -> Result<(Matrix, usize), EngineError> {
-    let m = square_matrix(arg, settings, op)?;
     let (nrows, ncols) = m.shape();
     if nrows != ncols {
         return Err(EngineError::Math(format!(
             "{op}: requires a square matrix, got {nrows}×{ncols}"
         )));
     }
-    Ok((m, nrows))
+    Ok(m)
 }
 
 // ---------------------------------------------------------------- trace, dimension, element

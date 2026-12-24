@@ -11,6 +11,8 @@
   asks what to do with that entry when it is opened.
 - `solve` and `solve_general` refuse an unknown inside `rank` or `nullspace`, whose value is the
   one for general parameters.
+- `det`, `trace` and `eigenvalues` of a matrix that is not square say so in the same words as
+  the other square-matrix functions.
 
 ### Fixed
 
