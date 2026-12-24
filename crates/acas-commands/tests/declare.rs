@@ -287,6 +287,7 @@ fn the_engine_gets_the_declared_assumptions() {
     let mut state = with_entry("abs(x)");
     declare_via_form(&mut state, "x", "r", "p");
     run(&mut state, "nav.first");
+    run(&mut state, "entry.move_down");
     run(&mut state, "algebra.simplify");
     let request = job(run(&mut state, "form.submit"));
     assert_eq!(

@@ -36,9 +36,9 @@ fn declare(h: &mut App, domain: char, interval: char) {
     assert_eq!(h.state().mode(), Mode::Home);
 }
 
-/// Highlights `#1` and simplifies it (`S Enter`), waiting for the engine.
-fn simplify_first(h: &mut App) {
-    press(h, Key::Home);
+/// Authors `abs(x)` below everything and simplifies it (`S Enter`), waiting for the engine.
+fn simplify_abs_below(h: &mut App) {
+    author(h, "abs(x)");
     letter(h, 's');
     press(h, Key::Enter);
     settle(h);
@@ -51,11 +51,11 @@ fn a_declaration_decides_how_abs_simplifies() {
     declare(&mut h, 'r', 'p');
     assert_eq!(entries(&h), 2);
     assert_eq!(last(&h), "x :∈ Real (0, inf)");
-    simplify_first(&mut h);
+    simplify_abs_below(&mut h);
     assert_eq!(last(&h), "x");
 
     declare_again_negative(&mut h);
-    simplify_first(&mut h);
+    simplify_abs_below(&mut h);
     assert_eq!(last(&h), "-x");
 }
 
@@ -75,7 +75,7 @@ fn deleting_the_declaration_drops_it() {
     press(&mut h, Key::Delete);
     h.run_steps(3);
     assert_eq!(entries(&h), 1);
-    simplify_first(&mut h);
+    simplify_abs_below(&mut h);
     assert_eq!(last(&h), "abs(x)");
 }
 
