@@ -27,6 +27,10 @@ use crate::present::{contains_sym, present};
 use super::matrix::is_matrix;
 use super::{poly_roots, rational, same_shape_cells};
 
+/// The matrix functions that evaluate, with parameters, to their value for general parameters:
+/// their pivots are taken to be nonzero, which a special value of a parameter can break.
+const GENERIC_CALLS: [&str; 4] = ["rank", "nullspace", "row_reduce", "eigenvectors"];
+
 /// The warning of a solution list that a periodic equation leaves partial.
 const PERIODIC_WARNING: &str =
     "periodic equation: only its principal solutions are listed; try General solve";
@@ -98,18 +102,17 @@ pub(crate) fn refuse_absent_unknown(
     )))
 }
 
-/// Refuses the equation that holds an unknown inside a `rank` or `nullspace` call: with
-/// parameters such a call evaluates to its value for general parameters, so a solution for a
-/// special value of the unknown inside it would answer a different question. `vars` names the
+/// Refuses the equation that holds an unknown inside a call of [`GENERIC_CALLS`]: a solution
+/// for a special value of the unknown would answer a different question. `vars` names the
 /// unknowns; with none named, every free variable of `expr` is one — the constants (`pi`, `e`,
 /// `i`) are not. The check reads the equation as asked, before the operand evaluation that
 /// replaces the call by its value.
-pub(crate) fn refuse_unknown_inside_rank_or_nullspace(
+pub(crate) fn refuse_unknown_inside_generic_call(
     expr: &Expr,
     vars: &[Name],
 ) -> Result<(), EngineError> {
     let unknowns = target_vars(expr, vars);
-    let Some((unknown, call)) = unknown_inside_rank_or_nullspace(expr, &unknowns) else {
+    let Some((unknown, call)) = unknown_inside_generic_call(expr, &unknowns) else {
         return Ok(());
     };
     Err(EngineError::Unsupported(format!(
@@ -117,14 +120,14 @@ pub(crate) fn refuse_unknown_inside_rank_or_nullspace(
     )))
 }
 
-/// The first `rank` or `nullspace` call of `expr`, searched pre-order, whose arguments hold
-/// one of `unknowns` — the unknown and the call's name; `None` when no call holds one.
-fn unknown_inside_rank_or_nullspace<'a>(
+/// The first call of [`GENERIC_CALLS`] in `expr`, searched pre-order, whose arguments hold one
+/// of `unknowns` — the unknown and the call's name; `None` when no call holds one.
+fn unknown_inside_generic_call<'a>(
     expr: &'a Expr,
     unknowns: &BTreeSet<&str>,
 ) -> Option<(&'a str, &'a str)> {
     if let Expr::Node(Head::Fn(name), _) = expr
-        && matches!(name.as_str(), "rank" | "nullspace")
+        && GENERIC_CALLS.contains(&name.as_str())
         && let Some(unknown) = free_names(expr)
             .into_iter()
             .find(|free| unknowns.contains(*free))
@@ -136,7 +139,7 @@ fn unknown_inside_rank_or_nullspace<'a>(
     };
     children
         .iter()
-        .find_map(|child| unknown_inside_rank_or_nullspace(child, unknowns))
+        .find_map(|child| unknown_inside_generic_call(child, unknowns))
 }
 
 /// True when `expr` is a vector.

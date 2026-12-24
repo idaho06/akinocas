@@ -75,10 +75,10 @@ impl Engine for SymplexEngine {
         }
         let settings = radian.as_ref().unwrap_or(session);
         // The refusal runs before the lists and operand passes: evaluating them replaces a
-        // `rank`/`nullspace` call by its value for general parameters, which hides an unknown
+        // call such as `rank` by its value for general parameters, which hides an unknown
         // inside the call.
         if let Some(vars) = solve_vars(&op) {
-            ops::solve::refuse_unknown_inside_rank_or_nullspace(op.expr(), vars)?;
+            ops::solve::refuse_unknown_inside_generic_call(op.expr(), vars)?;
         }
         let op = evaluate_lists(op, &plan, settings)?;
         // Kept for what speaks of the relation as asked: an undecided Check echoes it, and an

@@ -26,8 +26,8 @@ pub(crate) fn eval_solve(
         return Ok(None);
     };
     // The refusal reads the equation as written: evaluating its operands replaces a
-    // `rank`/`nullspace` call by its value for general parameters.
-    super::solve::refuse_unknown_inside_rank_or_nullspace(eq, &unknowns)?;
+    // call such as `rank` by its value for general parameters.
+    super::solve::refuse_unknown_inside_generic_call(eq, &unknowns)?;
     // The call has no channel for the calculus warnings, as it has none for the solve's own.
     let evaluated = super::evaluate_operands(eq, settings, Some(&mut Vec::new()))?;
     super::solve::refuse_absent_unknown(eq, &evaluated, &unknowns)?;

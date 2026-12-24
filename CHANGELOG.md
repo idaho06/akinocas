@@ -9,8 +9,8 @@
   Matrix menu.
 - Their names, `rref` and `eigenvects` included, are reserved. A saved entry that defines one of
   them, or uses one as a variable, is asked about when the session is opened.
-- `solve` and `solve_general` refuse an unknown inside `rank` or `nullspace`, whose value is the
-  one for general parameters.
+- `solve` and `solve_general` refuse an unknown inside `rank`, `nullspace`, `row_reduce` or
+  `eigenvectors`, whose value is the one for general parameters.
 
 ### Fixed
 
