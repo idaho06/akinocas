@@ -15,6 +15,9 @@
 
 ### Fixed
 
+- The variable of a definite integral, a sum, a product, a limit or a `vector` list no longer takes
+  the range declared for its name: with `x` declared positive, `int(abs(x), x, -1, 1)` is `1`, not
+  `0`, and `sum(abs(x), x, -2, 2)` is `6`.
 - A matrix times a vector stays a vector in a longer product: `M . v . w` and `M . v . M`
   answer instead of failing with a shape error.
 - `check` compares vectors and matrices of different shapes (`[1,2] = [1,2,3]` is false), decides

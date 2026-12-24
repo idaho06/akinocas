@@ -10,6 +10,7 @@ use acas_expr::build::sym;
 use acas_expr::names::{reserved_bound_variable, reserved_variable_message};
 use acas_expr::{Expr, Head, Name};
 
+use crate::bound_names::BoundNames;
 use crate::context::{
     in_radians, interval_bound_in_radians, radian_settings, rescaled_variables, resolve_units,
     result_to_degrees, to_degrees, to_radians,
@@ -33,7 +34,10 @@ impl SymplexEngine {
 
 impl Engine for SymplexEngine {
     /// The symplex boundary of a request: definitions expand and units resolve here, in every
-    /// expression of the operation, so no operation sees them. In degree mode the angles
+    /// expression of the operation, so no operation sees them. A ranged binder's variable runs
+    /// over the limits its node gives it, so a declared range of its name is dropped here too:
+    /// the variable is renamed to a fresh name declared with the narrowed domain, and the
+    /// results are renamed back (see `bound_names`). In degree mode the angles
     /// convert once here too: every expression goes to radians (see `in_radians`), the
     /// operation runs with radian settings (see `radian_settings`) so no inner pass
     /// converts anything, and each result comes back in degrees (see `to_degrees`) —
@@ -55,110 +59,14 @@ impl Engine for SymplexEngine {
                 return Err(EngineError::Unsupported(reserved_variable_message(name)));
             }
         }
-        let session = &req.settings;
-        let mut op = resolve_units_op(op, session);
-        let plan = OpPlan::of(&op, session);
-        let radian = (session.angle_unit == AngleUnit::Degree && plan.degree_boundary)
-            .then(|| radian_settings(session));
-        // The rescaled variables are decided once per request, over all of the operation's
-        // expressions, before any conversion rewrites them.
-        let rescaled = if radian.is_some() {
-            rescaled_variables(&op_exprs(&op), session)
-        } else {
-            BTreeSet::new()
-        };
-        if radian.is_some() {
-            for expr in op.exprs_mut() {
-                *expr = in_radians(expr, &rescaled);
-            }
-            scale_interval(&mut op, &rescaled);
-        }
-        let settings = radian.as_ref().unwrap_or(session);
-        // The refusal runs before the lists and operand passes: evaluating them replaces a
-        // call such as `rank` by its value for general parameters, which hides an unknown
-        // inside the call.
-        if let Some(vars) = solve_vars(&op) {
-            ops::solve::refuse_unknown_inside_generic_call(op.expr(), vars)?;
-        }
-        // Read before evaluation too: a Check of such a relation has no verdict.
-        let generic_call = match &op {
-            EngineOp::Check(expr) => ops::solve::parameter_of_a_generic_call(expr)
-                .map(|(parameter, call)| (parameter.to_owned(), call.to_owned())),
-            _ => None,
-        };
-        let op = evaluate_lists(op, &plan, settings)?;
-        // Kept for what speaks of the relation as asked: an undecided Check echoes it, and an
-        // unknown of Solve occurs in it even when evaluating it cancels the unknown.
-        let asked = op.expr().clone();
-        let mut warnings = Vec::new();
-        let op = evaluate_operands(op, &plan, settings, &mut warnings)?;
-        let op = evaluate_integers(op, &plan, settings);
-        refuse_absent_unknown(&asked, &op, &plan)?;
-        let mut output = match &op {
-            EngineOp::Simplify { expr, options } => {
-                evaluate_deferred(ops::simplify::run(expr, options, settings)?, settings)
-            }
-            EngineOp::Expand { expr, vars } => ops::expand::run(expr, vars, settings),
-            EngineOp::Factor { expr, amount, vars } => {
-                ops::factor::run(expr, *amount, vars, settings)
-            }
-            EngineOp::Approximate { expr, digits } => {
-                match ops::approximate::run(expr, *digits, settings) {
-                    Err(error @ (EngineError::Unsupported(_) | EngineError::Math(_))) => {
-                        approximate_simplified(expr, *digits, settings).map_err(|_| error)
-                    }
-                    output => output,
-                }
-            }
-            EngineOp::Solve { expr, vars } => ops::solve::run(expr, &asked, vars, settings),
-            EngineOp::SolveGeneral {
-                expr,
-                var,
-                interval,
-            } => ops::solve_general::run(expr, var.as_ref(), interval.as_ref(), settings),
-            EngineOp::Check(expr) => {
-                let verdict = match &generic_call {
-                    Some((parameter, call)) => ops::check::Verdict::Undecided(format!(
-                        "could not decide: the value of {call} is the one for general {parameter}"
-                    )),
-                    None => ops::check::decide(expr, settings)?,
-                };
-                let (result, note) = match verdict {
-                    ops::check::Verdict::True => (sym("true"), None),
-                    ops::check::Verdict::False => (sym("false"), None),
-                    // The relation as asked, its integer calls evaluated: what an undecided
-                    // Check echoes.
-                    ops::check::Verdict::Undecided(note) => (
-                        ops::integers::evaluate(&asked, settings).unwrap_or(asked),
-                        Some(note),
-                    ),
-                };
-                Ok(EngineOutput {
-                    results: vec![result],
-                    note,
-                    warning: None,
-                })
-            }
-        }?;
-        if !warnings.is_empty() {
-            warnings.extend(output.warning.take());
-            output.warning = ops::simplify::joined_warnings(&warnings);
-        }
-        if let Some(radian) = &radian
-            && !is_arbitrary_constant_answer(&output.results)
-        {
-            for result in &mut output.results {
-                *result = result_to_degrees(result, &rescaled, radian);
-            }
-        }
-        let output = expand_results(output, &req.env, session)?;
-        // Check and the Approximate command (which approximates to its own digits) keep their
-        // results as they are.
-        if plan.precision_pass {
-            ops::approximate::apply_precision(output, session)
-        } else {
-            Ok(output)
-        }
+        // A ranged binder's variable runs over the limits its node gives it, so a declared
+        // range of its name says nothing about it: the variable is renamed to a fresh name
+        // declared with the narrowed domain, and the results are renamed back.
+        let mut bound_names = BoundNames::new(&op, &req.settings, &req.env);
+        let settings = bound_names.rename_op(&mut op, &req.settings);
+        let mut output = run_operation(op, &req.env, &settings)?;
+        bound_names.restore(&mut output);
+        Ok(output)
     }
 
     /// The union of all operation modules' capabilities.
@@ -173,6 +81,114 @@ impl Engine for SymplexEngine {
             ops::check::capabilities(),
         ];
         Capabilities(all.into_iter().flatten().collect())
+    }
+}
+
+/// The rest of the request boundary, under the settings the operation runs with: the units
+/// resolve, the degree-mode boundary converts every expression to radians and each result
+/// back, the plan's list, operand and integer passes run, the operation itself runs, and a
+/// successful output is expanded with `env`'s definitions again and precision-applied.
+fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineResponse {
+    let mut op = resolve_units_op(op, session);
+    let plan = OpPlan::of(&op, session);
+    let radian = (session.angle_unit == AngleUnit::Degree && plan.degree_boundary)
+        .then(|| radian_settings(session));
+    // The rescaled variables are decided once per request, over all of the operation's
+    // expressions, before any conversion rewrites them.
+    let rescaled = if radian.is_some() {
+        rescaled_variables(&op_exprs(&op), session)
+    } else {
+        BTreeSet::new()
+    };
+    if radian.is_some() {
+        for expr in op.exprs_mut() {
+            *expr = in_radians(expr, &rescaled);
+        }
+        scale_interval(&mut op, &rescaled);
+    }
+    let settings = radian.as_ref().unwrap_or(session);
+    // The refusal runs before the lists and operand passes: evaluating them replaces a
+    // call such as `rank` by its value for general parameters, which hides an unknown
+    // inside the call.
+    if let Some(vars) = solve_vars(&op) {
+        ops::solve::refuse_unknown_inside_generic_call(op.expr(), vars)?;
+    }
+    // Read before evaluation too: a Check of such a relation has no verdict.
+    let generic_call = match &op {
+        EngineOp::Check(expr) => ops::solve::parameter_of_a_generic_call(expr)
+            .map(|(parameter, call)| (parameter.to_owned(), call.to_owned())),
+        _ => None,
+    };
+    let op = evaluate_lists(op, &plan, settings)?;
+    // Kept for what speaks of the relation as asked: an undecided Check echoes it, and an
+    // unknown of Solve occurs in it even when evaluating it cancels the unknown.
+    let asked = op.expr().clone();
+    let mut warnings = Vec::new();
+    let op = evaluate_operands(op, &plan, settings, &mut warnings)?;
+    let op = evaluate_integers(op, &plan, settings);
+    refuse_absent_unknown(&asked, &op, &plan)?;
+    let mut output = match &op {
+        EngineOp::Simplify { expr, options } => {
+            evaluate_deferred(ops::simplify::run(expr, options, settings)?, settings)
+        }
+        EngineOp::Expand { expr, vars } => ops::expand::run(expr, vars, settings),
+        EngineOp::Factor { expr, amount, vars } => ops::factor::run(expr, *amount, vars, settings),
+        EngineOp::Approximate { expr, digits } => {
+            match ops::approximate::run(expr, *digits, settings) {
+                Err(error @ (EngineError::Unsupported(_) | EngineError::Math(_))) => {
+                    approximate_simplified(expr, *digits, settings).map_err(|_| error)
+                }
+                output => output,
+            }
+        }
+        EngineOp::Solve { expr, vars } => ops::solve::run(expr, &asked, vars, settings),
+        EngineOp::SolveGeneral {
+            expr,
+            var,
+            interval,
+        } => ops::solve_general::run(expr, var.as_ref(), interval.as_ref(), settings),
+        EngineOp::Check(expr) => {
+            let verdict = match &generic_call {
+                Some((parameter, call)) => ops::check::Verdict::Undecided(format!(
+                    "could not decide: the value of {call} is the one for general {parameter}"
+                )),
+                None => ops::check::decide(expr, settings)?,
+            };
+            let (result, note) = match verdict {
+                ops::check::Verdict::True => (sym("true"), None),
+                ops::check::Verdict::False => (sym("false"), None),
+                // The relation as asked, its integer calls evaluated: what an undecided
+                // Check echoes.
+                ops::check::Verdict::Undecided(note) => (
+                    ops::integers::evaluate(&asked, settings).unwrap_or(asked),
+                    Some(note),
+                ),
+            };
+            Ok(EngineOutput {
+                results: vec![result],
+                note,
+                warning: None,
+            })
+        }
+    }?;
+    if !warnings.is_empty() {
+        warnings.extend(output.warning.take());
+        output.warning = ops::simplify::joined_warnings(&warnings);
+    }
+    if let Some(radian) = &radian
+        && !is_arbitrary_constant_answer(&output.results)
+    {
+        for result in &mut output.results {
+            *result = result_to_degrees(result, &rescaled, radian);
+        }
+    }
+    let output = expand_results(output, env, session)?;
+    // Check and the Approximate command (which approximates to its own digits) keep their
+    // results as they are.
+    if plan.precision_pass {
+        ops::approximate::apply_precision(output, session)
+    } else {
+        Ok(output)
     }
 }
 
@@ -458,7 +474,7 @@ fn is_arbitrary_constant(name: &str) -> bool {
 
 /// Every expression of the operation, shared: the one it works on and, for SolveGeneral with
 /// an interval, both limits — the shared mirror of [`EngineOp::exprs_mut`].
-fn op_exprs(op: &EngineOp) -> Vec<&Expr> {
+pub(crate) fn op_exprs(op: &EngineOp) -> Vec<&Expr> {
     match op {
         EngineOp::SolveGeneral {
             expr,
