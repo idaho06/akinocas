@@ -2,6 +2,7 @@
 //! unique, parametric with the free unknowns as arbitrary constants `@1`, `@2`, …, or
 //! inconsistent — and a single equation that is an identity answers `unknown = @1`.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use acas_engine::{
@@ -95,6 +96,52 @@ pub(crate) fn refuse_absent_unknown(
     Err(EngineError::Unsupported(format!(
         "{} does not occur in the equation",
         unknown.as_str()
+    )))
+}
+
+/// Refuses the equation that holds an unknown inside a `rank` or `nullspace` call: with
+/// parameters such a call evaluates to its value for general parameters, so a solution for a
+/// special value of the unknown inside it would answer a different question. `vars` names the
+/// unknowns; with none named, every free variable of `expr` is one — the constants (`pi`, `e`,
+/// `i`) are not. The check reads the equation as asked, before the operand evaluation that
+/// replaces the call by its value.
+pub(crate) fn refuse_unknown_inside_rank_or_nullspace(
+    expr: &Expr,
+    vars: &[Name],
+) -> Result<(), EngineError> {
+    let unknowns: BTreeSet<&str> = if vars.is_empty() {
+        free_names(expr)
+    } else {
+        vars.iter().map(Name::as_str).collect()
+    };
+    // `Expr::any` takes its predicate by shared reference, so the first offending call is
+    // captured in a cell; the walk stops at it.
+    let refusal = Cell::new(None);
+    expr.any(|node| {
+        let Expr::Node(Head::Fn(name), args) = node else {
+            return false;
+        };
+        if !matches!(name.as_str(), "rank" | "nullspace") {
+            return false;
+        }
+        let held = args.iter().find_map(|arg| {
+            free_names(arg)
+                .into_iter()
+                .find(|free| unknowns.contains(*free))
+        });
+        match held {
+            Some(unknown) => {
+                refusal.set(Some((unknown.to_owned(), name.as_str().to_owned())));
+                true
+            }
+            None => false,
+        }
+    });
+    let Some((unknown, call)) = refusal.take() else {
+        return Ok(());
+    };
+    Err(EngineError::Unsupported(format!(
+        "cannot solve for {unknown} inside {call}: its value is the one for general {unknown}"
     )))
 }
 
