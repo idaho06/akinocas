@@ -569,3 +569,33 @@ fn an_unknown_outside_rank_is_solved() {
     assert_eq!(solve("x = rank([[k, 1], [1, 1]])", &["x"]), "x = 2");
     assert_eq!(solve("rank([[1, 0], [0, 1]]) * x = 4", &["x"]), "x = 2");
 }
+
+#[test]
+fn an_unknown_inside_row_reduce_or_eigenvectors_is_refused() {
+    assert_refused_inside(
+        "element(row_reduce([[k, 1], [1, 1]]), 2, 2) = 0",
+        &["k"],
+        "row_reduce",
+    );
+    assert_refused_inside(
+        "element(rref([[k, 1], [1, 1]]), 2, 2) = 0",
+        &[],
+        "row_reduce",
+    );
+    assert_refused_inside(
+        "element(element(element(eigenvectors([[k, 1], [0, 2]]), 2), 2), 1) = 1",
+        &["k"],
+        "eigenvectors",
+    );
+}
+
+#[test]
+fn an_unknown_outside_row_reduce_is_solved() {
+    assert_eq!(
+        solve(
+            "element(row_reduce([[1, 2], [3, 4]]), 1, 1) * x = 4",
+            &["x"]
+        ),
+        "x = 4"
+    );
+}
