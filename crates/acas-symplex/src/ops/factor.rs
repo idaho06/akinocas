@@ -38,8 +38,8 @@ pub(crate) fn capabilities() -> Vec<Capability> {
     ]
 }
 
-/// Factors `expr` as far as `amount`, with respect to `vars` (empty means all free variables,
-/// for all free variables. A relation is factored side by side, keeping the head the user typed.
+/// Factors `expr` as far as `amount`, with respect to `vars` (empty means
+/// all free variables). A relation is factored side by side, keeping the head the user typed.
 pub(crate) fn factor(
     expr: &Expr,
     amount: FactorAmount,

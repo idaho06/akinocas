@@ -243,7 +243,7 @@ fn integers(children: &[Expr], settings: &EvalSettings) -> Option<Vec<BigInt>> {
 }
 
 /// The floor modulo `a mod b`: the remainder carrying the sign of `b`; `a` itself when `b` is
-/// zero, where `mod_floor` panics.
+/// zero, which `mod_floor` does not accept.
 fn floor_mod(a: &BigInt, b: &BigInt) -> BigInt {
     if b.sign() == Sign::NoSign {
         return a.clone();
