@@ -73,19 +73,20 @@ pub(crate) fn solve_inequality(
     let pieces = if set.has_unevaluated() {
         None
     } else {
+        // symplex honours only the sign of a declaration, so the set is cut by the whole
+        // declared range; the uncut pieces stay when the cut is unevaluated or is not a
+        // union of intervals.
+        let uncut = || set.as_intervals();
         match Declared::of(settings, unknown).and_then(|declared| declared.interval(&ctx)) {
-            // symplex honours only the sign of a declaration, so the set is cut by the
-            // whole declared range; the uncut pieces stay when the cut is unevaluated or
-            // is not a union of intervals.
             Some(range) => {
                 let cut = set.intersection(&range).simplify();
                 if cut.has_unevaluated() {
-                    set.as_intervals()
+                    uncut()
                 } else {
-                    cut.as_intervals().or_else(|| set.as_intervals())
+                    cut.as_intervals().or_else(uncut)
                 }
             }
-            None => set.as_intervals(),
+            None => uncut(),
         }
     };
     let Some(pieces) = pieces else {

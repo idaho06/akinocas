@@ -29,6 +29,7 @@ use crate::context::{
 use crate::present::{contains_sym, present};
 
 use super::matrix::is_matrix;
+use super::simplify::joined_warnings;
 use super::{poly_roots, rational, same_shape_cells};
 
 /// The matrix functions that evaluate, with parameters, to their value for general parameters:
@@ -449,19 +450,14 @@ fn solve_system(
         .iter()
         .map(|solution| pair_solution(&unknowns, solution))
         .collect::<Result<Vec<_>, EngineError>>()?;
-    let mut keep = vec![true; solutions.len()];
-    let mut warning = None;
-    if let Some(checked) = check_solutions(&ctx, settings, &candidates) {
-        if let Some(note) = checked.note {
-            return Ok(EngineOutput {
-                results: Vec::new(),
-                note: Some(note),
-                warning: None,
-            });
+    let (keep, warning) = if let Some(checked) = check_solutions(&ctx, settings, &candidates) {
+        if let Some(answer) = checked.all_left_out() {
+            return answer;
         }
-        keep = checked.keep;
-        warning = super::simplify::joined_warnings(&checked.warnings);
-    }
+        (checked.keep, joined_warnings(&checked.warnings))
+    } else {
+        (vec![true; candidates.len()], None)
+    };
     let results = candidates
         .iter()
         .zip(&keep)
@@ -543,17 +539,14 @@ fn linear_solution(
     }
     let candidates: Vec<Vec<(&str, &Ex)>> =
         vec![values.iter().map(|(name, value)| (*name, value)).collect()];
-    let mut warning = None;
-    if let Some(checked) = check_solutions(ctx, settings, &candidates) {
-        if let Some(note) = checked.note {
-            return Ok(EngineOutput {
-                results: Vec::new(),
-                note: Some(note),
-                warning: None,
-            });
+    let warning = if let Some(checked) = check_solutions(ctx, settings, &candidates) {
+        if let Some(answer) = checked.all_left_out() {
+            return answer;
         }
-        warning = super::simplify::joined_warnings(&checked.warnings);
-    }
+        joined_warnings(&checked.warnings)
+    } else {
+        None
+    };
     let entries = values
         .iter()
         .map(|(name, value)| Ok(presented_entry(name, clean_value(ctx, value)?)))

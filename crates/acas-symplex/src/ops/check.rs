@@ -7,7 +7,7 @@
 //! negation. A vector or matrix has no symplex tree, so list relations are decided from the
 //! shapes.
 
-use acas_engine::{Capability, Domain, EngineError, EvalSettings, OpKind, VarDomain};
+use acas_engine::{Capability, EngineError, EvalSettings, OpKind};
 use acas_expr::build::eq;
 use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head};
@@ -17,7 +17,7 @@ use symplex::eq::Equation;
 use symplex::expr::{Ex, SetEx};
 use symplex::tree::ExprTree;
 
-use super::declared::Declared;
+use super::declared::{Declared, complex_for};
 use super::matrix::is_matrix;
 use super::same_shape_cells;
 use crate::context::{
@@ -217,8 +217,7 @@ fn check_ne(
         return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
     };
     if has_free_variable(expr) {
-        return Ok(decide_declared(expr, lhs, rhs, &lhs_ex, &rhs_ex, settings)
-            .unwrap_or_else(|| Verdict::Undecided("could not decide".to_owned())));
+        return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, settings));
     }
     match lhs_ex.equals(&rhs_ex) {
         Some(true) => Ok(Verdict::False),
@@ -247,8 +246,7 @@ fn check_order(
         return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
     };
     if has_free_variable(expr) {
-        return Ok(decide_declared(expr, lhs, rhs, &lhs_ex, &rhs_ex, settings)
-            .unwrap_or_else(|| Verdict::Undecided("could not decide".to_owned())));
+        return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, settings));
     }
     let simplified = to_ex(ctx, expr)?.simplify();
     match simplified.to_tree() {
@@ -260,18 +258,13 @@ fn check_order(
 
 /// What the declarations prove for a relation with a free variable: by the sign of the sides'
 /// difference `d` in the declared context, then by the declared range of the one free variable
-/// (see [`by_range`]). `None` when neither proves the relation or its negation — only a
-/// `Some(true)` answer counts, a sign query's `Some(false)` may just mean the value is not real.
-fn decide_declared(
-    expr: &Expr,
-    lhs: &Expr,
-    rhs: &Expr,
-    lhs_ex: &Ex,
-    rhs_ex: &Ex,
-    settings: &EvalSettings,
-) -> Option<Verdict> {
+/// (see [`by_range`]); "could not decide" when neither proves the relation or its negation —
+/// only a `Some(true)` answer counts, a sign query's `Some(false)` may just mean the value is
+/// not real.
+fn decide_declared(expr: &Expr, lhs_ex: &Ex, rhs_ex: &Ex, settings: &EvalSettings) -> Verdict {
+    let undecided = || Verdict::Undecided("could not decide".to_owned());
     let Expr::Node(head, _) = expr else {
-        return None;
+        return undecided();
     };
     let d = (lhs_ex.clone() - rhs_ex.clone()).simplify();
     let positive = d.is_positive() == Some(true);
@@ -291,7 +284,9 @@ fn decide_declared(
         Head::Ne if lhs_ex.equals(rhs_ex) == Some(true) => Some(Verdict::False),
         _ => None,
     };
-    by_sign.or_else(|| by_range(head, expr, lhs, rhs, settings))
+    by_sign
+        .or_else(|| by_range(expr, settings))
+        .unwrap_or_else(undecided)
 }
 
 /// The range step: with exactly one free variable, its declared range against the solution sets
@@ -301,13 +296,13 @@ fn decide_declared(
 /// negation's; `None` otherwise. An unevaluated set or an undecided set operation proves
 /// nothing, and neither does an empty intersection: where a side is not real, neither set holds
 /// the point.
-fn by_range(
-    head: &Head,
-    expr: &Expr,
-    lhs: &Expr,
-    rhs: &Expr,
-    settings: &EvalSettings,
-) -> Option<Verdict> {
+fn by_range(expr: &Expr, settings: &EvalSettings) -> Option<Verdict> {
+    let Expr::Node(head, children) = expr else {
+        return None;
+    };
+    let [lhs, rhs] = children.as_slice() else {
+        return None;
+    };
     let name = single_var(&free_names(expr))?;
     let ctx = new_context();
     declare_forced(&ctx, expr, settings, name, &[Assumption::Real]).ok()?;
@@ -315,12 +310,7 @@ fn by_range(
         Some(declared) => declared.interval(&ctx)?,
         None => {
             // `Declared::of` returns `None` for an undeclared name and a complex one alike.
-            let complex = settings.domain == Domain::Complex
-                || settings
-                    .assumptions
-                    .iter()
-                    .any(|a| a.var.as_str() == name && matches!(a.domain, VarDomain::Complex));
-            if complex {
+            if complex_for(settings, name) {
                 return None;
             }
             ctx.interval(&ctx.neg_infinity(), &ctx.infinity(), IntervalKind::Open)

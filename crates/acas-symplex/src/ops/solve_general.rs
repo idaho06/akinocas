@@ -11,9 +11,7 @@
 
 use std::cmp::Ordering;
 
-use acas_engine::{
-    Capability, Domain, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind, VarDomain,
-};
+use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
 use acas_expr::build::vector;
 use acas_expr::{Expr, Head, Name};
 use symplex::assumptions::{Assumption, Props};
@@ -27,7 +25,7 @@ use crate::context::{declare_except, declare_forced, free_names, math, new_conte
 use crate::present::contains_sym;
 
 use super::angle_scale::AngleScale;
-use super::declared::{Declared, declared_answer};
+use super::declared::{Declared, complex_for, declared_answer};
 use super::families;
 use super::solve::{
     self, Equation, equation, is_periodic, is_vector, no_solutions, solution_output,
@@ -126,7 +124,7 @@ fn attempt(
 }
 
 /// Runs the general solver on a periodic equation: the unknown declared real, or complex when
-/// [`unknown_is_complex`], whatever range the request declares for it — the declaration cuts
+/// [`complex_for`], whatever range the request declares for it — the declaration cuts
 /// the answer, not the solve (see [`run`]) — and the other names keeping theirs.
 fn attempt_as_written(
     expr: &Expr,
@@ -144,7 +142,7 @@ fn attempt_as_written(
         let simplified = equation_ast.to_ex(&ctx)?.simplify();
         Ok((ctx, simplified))
     };
-    let complex = unknown_is_complex(unknown, settings);
+    let complex = complex_for(settings, unknown);
     let (ctx, simplified) = prepare(complex)?;
     if !is_periodic(&simplified, unknown) {
         return Ok(Attempt::NotPeriodic);
@@ -185,15 +183,7 @@ fn solve_in_interval(
         IntervalKind::Closed,
         settings,
     )? {
-        Listed::Solutions(values) if values.is_empty() => no_solutions(),
-        Listed::Solutions(values) => declared_answer(
-            &window.ctx,
-            settings,
-            unknown,
-            values,
-            &[],
-            interval_results,
-        ),
+        Listed::Solutions(values) => listed_answer(&window, unknown, values, settings),
         Listed::TooMany => Err(too_many_solutions()),
         Listed::Unknown => Err(EngineError::Unsupported(
             "the solutions in this interval are not known".into(),
@@ -222,9 +212,24 @@ fn solve_in_declared(
         return Ok(None);
     }
     match list_solutions(expr, equation_ast, unknown, &window, kind, settings)? {
-        Listed::Solutions(values) if values.is_empty() => no_solutions().map(Some),
         // The window holds the range; the declaration can ask for an integer too.
-        Listed::Solutions(values) => declared_answer(
+        Listed::Solutions(values) => listed_answer(&window, unknown, values, settings).map(Some),
+        Listed::TooMany | Listed::Unknown => Ok(None),
+    }
+}
+
+/// The listed solutions of a window answered: the no-solutions note when empty, else one
+/// result per solution, cut by what the request declares for the unknown.
+fn listed_answer(
+    window: &Window,
+    unknown: &str,
+    values: Vec<Ex>,
+    settings: &EvalSettings,
+) -> EngineResponse {
+    if values.is_empty() {
+        no_solutions()
+    } else {
+        declared_answer(
             &window.ctx,
             settings,
             unknown,
@@ -232,8 +237,6 @@ fn solve_in_declared(
             &[],
             interval_results,
         )
-        .map(Some),
-        Listed::TooMany | Listed::Unknown => Ok(None),
     }
 }
 
@@ -243,8 +246,9 @@ struct Window {
     ctx: Context,
     /// The equation as `l - r`.
     equation_ex: Ex,
-    /// The window's ends.
+    /// The window's lower end.
     lo_ex: Ex,
+    /// The window's upper end.
     hi_ex: Ex,
 }
 
@@ -443,16 +447,6 @@ fn one_equation(expr: &Expr) -> Result<Equation<'_>, EngineError> {
         return Err(refused());
     }
     equation(expr).map_err(|_| refused())
-}
-
-/// Whether the unknown is complex for the request: the complex domain or the request's own
-/// declaration for it.
-fn unknown_is_complex(unknown: &str, settings: &EvalSettings) -> bool {
-    settings.domain == Domain::Complex
-        || settings
-            .assumptions
-            .iter()
-            .any(|a| a.var.as_str() == unknown && matches!(a.domain, VarDomain::Complex))
 }
 
 /// Solve's own answer for a periodic equation the general solver refuses: the periodic part

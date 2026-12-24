@@ -5,7 +5,7 @@
 //! decide stays, with a warning that says so. Values are checked in the context they were
 //! computed in, so a parameter's own declaration decides a symbolic value.
 
-use acas_engine::{EngineOutput, EngineResponse, EvalSettings, VarDomain};
+use acas_engine::{Domain, EngineOutput, EngineResponse, EvalSettings, VarDomain};
 use acas_expr::build::int;
 use acas_expr::{Expr, print_canonical};
 use symplex::base::interval::IntervalKind;
@@ -16,14 +16,13 @@ use crate::context::{from_ex, to_ex};
 
 use super::simplify::joined_warnings;
 
-/// What the request declares for one unknown: the real and integer requirements and the
-/// optional lower and upper bound, each with an open or closed end. A `Real` entry, an
-/// integer entry and any bound imply real; a `complex` entry lifts the filter altogether.
+/// What the request declares for one unknown: the integer requirement and the optional lower
+/// and upper bound, each with an open or closed end. Any entry implies real — a `Real` entry,
+/// an integer entry and any bound alike — so the realness check never skips; a `complex` entry
+/// lifts the filter altogether.
 pub(crate) struct Declared {
     /// The unknown's name, for the range text of the messages.
     name: String,
-    /// Whether the value must be real.
-    real: bool,
     /// Whether the value must be an integer.
     integer: bool,
     /// The lower bound, when one is declared.
@@ -54,7 +53,6 @@ impl Declared {
     /// it or declares it complex — no filter then. A later bound on the same side replaces
     /// an earlier one.
     pub(crate) fn of(settings: &EvalSettings, name: &str) -> Option<Declared> {
-        let mut real = false;
         let mut integer = false;
         let mut lower: Option<Bound> = None;
         let mut upper: Option<Bound> = None;
@@ -66,7 +64,8 @@ impl Declared {
             any = true;
             match &assumption.domain {
                 VarDomain::Complex => return None,
-                VarDomain::Real => real = true,
+                // Every entry implies real, so a `Real` entry records nothing.
+                VarDomain::Real => {}
                 VarDomain::Integer => integer = true,
                 VarDomain::Positive => lower = Some(Bound::at(int(0), false)),
                 VarDomain::NonNegative => lower = Some(Bound::at(int(0), true)),
@@ -83,11 +82,8 @@ impl Declared {
         if !any {
             return None;
         }
-        // An integer entry and any bound imply real, as a `Real` entry does.
-        let real = real || integer || lower.is_some() || upper.is_some();
         Some(Declared {
             name: name.to_owned(),
-            real,
             integer,
             lower,
             upper,
@@ -105,19 +101,16 @@ impl Declared {
     /// all certainly hold, `None` when any cannot be decided — never a guess.
     pub(crate) fn allows(&self, ctx: &Context, value: &Ex) -> Option<bool> {
         let mut undecided = false;
-        if self.real {
-            match value.is_real() {
-                Some(false) => return Some(false),
-                Some(true) => {}
-                None => undecided = true,
-            }
+        // Any entry implies real, so the realness check is unconditional.
+        match value.is_real() {
+            Some(false) => return Some(false),
+            Some(true) => {}
+            None => undecided = true,
         }
         // A value holding a solution family's integer parameter: its realness is decidable,
         // but no range or integer check could decide it for every value the parameter stands
         // for, so those count as undecided rather than by what the check happens to decide.
-        if holds_integer_parameter(value)
-            && (self.integer || self.lower.is_some() || self.upper.is_some())
-        {
+        if self.narrows() && holds_integer_parameter(value) {
             return None;
         }
         if self.integer {
@@ -246,6 +239,17 @@ impl Declared {
     }
 }
 
+/// Whether the name is complex for the request: the complex domain or the request's own
+/// declaration of it. [`Declared::of`] answers `None` for this and for an undeclared name
+/// alike, so a caller that must tell them apart asks here.
+pub(crate) fn complex_for(settings: &EvalSettings, name: &str) -> bool {
+    settings.domain == Domain::Complex
+        || settings
+            .assumptions
+            .iter()
+            .any(|a| a.var.as_str() == name && matches!(a.domain, VarDomain::Complex))
+}
+
 /// The words of the messages: the phrase after "outside" and "against", and the phrase
 /// after "No solutions" — a range takes "with", a named domain "in".
 struct Words {
@@ -268,74 +272,54 @@ fn declared_domains_words() -> Words {
 /// decide, a numeric read-out further than 1e-6 from the nearest integer counts as
 /// `Some(false)`; anything else stays undecided.
 fn integer_value(value: &Ex) -> Option<bool> {
-    match value.is_integer() {
-        Some(decided) => Some(decided),
-        None => match value.eval_f64() {
-            Ok(v) if (v - v.round()).abs() > 1e-6 => Some(false),
-            _ => None,
-        },
-    }
+    value.is_integer().or_else(|| match value.eval_f64() {
+        Ok(v) if (v - v.round()).abs() > 1e-6 => Some(false),
+        _ => None,
+    })
 }
+
+/// A three-valued sign query on an expression.
+type SignQuery = fn(&Ex) -> Option<bool>;
 
 /// One bound by the sign of `value - c`: `Some(false)` when the bound is certainly broken,
-/// `Some(true)` when it certainly holds, `None` otherwise. Open ends read the strict sign,
-/// closed ends the non-strict one with the strict pair as the fallback.
+/// `Some(true)` when it certainly holds, `None` otherwise. The upper bound reads the mirrored
+/// queries — `value < c` is `value - c` negative — so one form serves both ends: an open end
+/// reads the strict sign alone, a closed end the non-strict sign first, then the strict pair.
 fn sign_of_difference(value: &Ex, c: &Ex, lower: bool, closed: bool) -> Option<bool> {
     let difference = (value - c).simplify();
-    match (lower, closed) {
-        (true, false) => difference.is_positive(),
-        (false, false) => difference.is_negative(),
-        (true, true) => at_least_zero(&difference),
-        (false, true) => at_most_zero(&difference),
+    let (strict, nonstrict, opposite): (SignQuery, SignQuery, SignQuery) = if lower {
+        (Ex::is_positive, Ex::is_nonnegative, Ex::is_negative)
+    } else {
+        (Ex::is_negative, Ex::is_nonpositive, Ex::is_positive)
+    };
+    if !closed {
+        return strict(&difference);
     }
+    nonstrict(&difference).or_else(|| match (strict(&difference), opposite(&difference)) {
+        (Some(true), _) => Some(true),
+        (_, Some(true)) => Some(false),
+        _ => None,
+    })
 }
 
-/// Whether `difference >= 0`: the non-strict sign first, then the strict pair — positive
-/// holds, negative breaks; anything else is undecided.
-fn at_least_zero(difference: &Ex) -> Option<bool> {
-    match difference.is_nonnegative() {
-        Some(decided) => Some(decided),
-        None => match (difference.is_positive(), difference.is_negative()) {
-            (Some(true), _) => Some(true),
-            (_, Some(true)) => Some(false),
-            _ => None,
-        },
-    }
-}
-
-/// Whether `difference <= 0`, mirrored (see [`at_least_zero`]).
-fn at_most_zero(difference: &Ex) -> Option<bool> {
-    match difference.is_nonpositive() {
-        Some(decided) => Some(decided),
-        None => match (difference.is_negative(), difference.is_positive()) {
-            (Some(true), _) => Some(true),
-            (_, Some(true)) => Some(false),
-            _ => None,
-        },
-    }
+/// Whether a free symbol of `value` converts to a name satisfying `test`.
+fn holds_symbol(value: &Ex, test: fn(&str) -> bool) -> bool {
+    value.free_symbols().iter().any(|symbol| {
+        from_ex(symbol).is_ok_and(|expr| matches!(expr, Expr::Sym(name) if test(name.as_str())))
+    })
 }
 
 /// Whether `value` holds an arbitrary constant (`@1`, …) — a parametric solution's free
 /// unknown — so no declaration check could decide it.
 fn holds_arbitrary_constant(value: &Ex) -> bool {
-    value.free_symbols().iter().any(|symbol| {
-        from_ex(symbol).is_ok_and(|expr| {
-            matches!(expr, Expr::Sym(name)
-                if acas_expr::lexer::is_arbitrary_constant(name.as_str()))
-        })
-    })
+    holds_symbol(value, acas_expr::lexer::is_arbitrary_constant)
 }
 
 /// Whether `value` holds an integer parameter (`@n1`, …) — a solution family's parameter,
 /// which no range or integer check could decide for every value it stands for. Unlike an
 /// arbitrary constant, its realness is decidable (see [`Declared::allows`]).
 fn holds_integer_parameter(value: &Ex) -> bool {
-    value.free_symbols().iter().any(|symbol| {
-        from_ex(symbol).is_ok_and(|expr| {
-            matches!(expr, Expr::Sym(name)
-                if acas_expr::names::is_integer_parameter(name.as_str()))
-        })
-    })
+    holds_symbol(value, acas_expr::names::is_integer_parameter)
 }
 
 /// The outcome of checking the candidate solutions against the request's declarations.
@@ -346,6 +330,19 @@ pub(crate) struct Checked {
     pub(crate) note: Option<String>,
     /// The warning texts: the count left out and the values the check could not decide.
     pub(crate) warnings: Vec<String>,
+}
+
+impl Checked {
+    /// The early answer when every candidate is left out: empty results with the note.
+    pub(crate) fn all_left_out(&self) -> Option<EngineResponse> {
+        self.note.clone().map(|note| {
+            Ok(EngineOutput {
+                results: Vec::new(),
+                note: Some(note),
+                warning: None,
+            })
+        })
+    }
 }
 
 /// Checks each candidate — a list of (unknown, value) pairs — against the request's
@@ -383,7 +380,6 @@ pub(crate) fn check_solutions(
         declared[0].1.words()
     };
     let mut keep = Vec::with_capacity(candidates.len());
-    let mut left_out = 0usize;
     let mut undecided = false;
     for candidate in candidates {
         let mut stays = true;
@@ -406,13 +402,10 @@ pub(crate) fn check_solutions(
             }
         }
         keep.push(stays);
-        if stays {
-            undecided |= candidate_undecided;
-        } else {
-            left_out += 1;
-        }
+        undecided |= stays && candidate_undecided;
     }
-    let kept = keep.iter().any(|stays| *stays);
+    let left_out = keep.iter().filter(|stays| !**stays).count();
+    let kept = left_out < keep.len();
     let mut warnings = Vec::new();
     if left_out > 0 && kept {
         warnings.push(format!(
@@ -461,12 +454,8 @@ pub(crate) fn declared_answer(
         answer.warning = joined_warnings(extra);
         return Ok(answer);
     };
-    if let Some(note) = checked.note {
-        return Ok(EngineOutput {
-            results: Vec::new(),
-            note: Some(note),
-            warning: None,
-        });
+    if let Some(answer) = checked.all_left_out() {
+        return answer;
     }
     let kept: Vec<Ex> = values
         .iter()
