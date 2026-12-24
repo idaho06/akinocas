@@ -2,7 +2,6 @@
 //! unique, parametric with the free unknowns as arbitrary constants `@1`, `@2`, …, or
 //! inconsistent — and a single equation that is an identity answers `unknown = @1`.
 
-use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use acas_engine::{
@@ -109,40 +108,39 @@ pub(crate) fn refuse_unknown_inside_rank_or_nullspace(
     expr: &Expr,
     vars: &[Name],
 ) -> Result<(), EngineError> {
-    let unknowns: BTreeSet<&str> = if vars.is_empty() {
-        free_names(expr)
-    } else {
-        vars.iter().map(Name::as_str).collect()
-    };
-    // `Expr::any` takes its predicate by shared reference, so the first offending call is
-    // captured in a cell; the walk stops at it.
-    let refusal = Cell::new(None);
-    expr.any(|node| {
-        let Expr::Node(Head::Fn(name), args) = node else {
-            return false;
-        };
-        if !matches!(name.as_str(), "rank" | "nullspace") {
-            return false;
-        }
-        let held = args.iter().find_map(|arg| {
-            free_names(arg)
-                .into_iter()
-                .find(|free| unknowns.contains(*free))
-        });
-        match held {
-            Some(unknown) => {
-                refusal.set(Some((unknown.to_owned(), name.as_str().to_owned())));
-                true
-            }
-            None => false,
-        }
-    });
-    let Some((unknown, call)) = refusal.take() else {
+    let unknowns = target_vars(expr, vars);
+    let Some((unknown, call)) = unknown_inside_rank_or_nullspace(expr, &unknowns) else {
         return Ok(());
     };
     Err(EngineError::Unsupported(format!(
         "cannot solve for {unknown} inside {call}: its value is the one for general {unknown}"
     )))
+}
+
+/// The first `rank` or `nullspace` call of `expr`, searched pre-order, whose arguments hold
+/// one of `unknowns` — the unknown and the call's name; `None` when no call holds one.
+fn unknown_inside_rank_or_nullspace<'a>(
+    expr: &'a Expr,
+    unknowns: &BTreeSet<&str>,
+) -> Option<(&'a str, &'a str)> {
+    if let Expr::Node(Head::Fn(name), args) = expr
+        && matches!(name.as_str(), "rank" | "nullspace")
+    {
+        let held = args.iter().find_map(|arg| {
+            free_names(arg)
+                .into_iter()
+                .find(|free| unknowns.contains(*free))
+        });
+        if let Some(unknown) = held {
+            return Some((unknown, name.as_str()));
+        }
+    }
+    let Expr::Node(_, children) = expr else {
+        return None;
+    };
+    children
+        .iter()
+        .find_map(|child| unknown_inside_rank_or_nullspace(child, unknowns))
 }
 
 /// True when `expr` is a vector.

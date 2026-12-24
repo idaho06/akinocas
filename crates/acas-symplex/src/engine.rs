@@ -77,7 +77,7 @@ impl Engine for SymplexEngine {
         // The refusal runs before the lists and operand passes: evaluating them replaces a
         // `rank`/`nullspace` call by its value for general parameters, which hides an unknown
         // inside the call.
-        refuse_unknown_inside_rank_or_nullspace(&op, &plan)?;
+        refuse_unknown_inside_rank_or_nullspace(&op)?;
         let op = evaluate_lists(op, &plan, settings)?;
         // Kept for what speaks of the relation as asked: an undecided Check echoes it, and an
         // unknown of Solve occurs in it even when evaluating it cancels the unknown.
@@ -197,10 +197,6 @@ struct OpPlan {
     integer_pass: bool,
     /// Whether `refuse_absent_unknown` checks that the unknown occurs in the relation.
     absent_unknown_check: bool,
-    /// Whether the run refuses an unknown inside a `rank` or `nullspace` call, whose value is
-    /// the one for general parameters (see
-    /// [`ops::solve::refuse_unknown_inside_rank_or_nullspace`]).
-    generic_value_check: bool,
     /// Whether the degree-mode boundary applies: the operation runs in radian settings with
     /// rescaled variables, and its results convert back to degrees.
     degree_boundary: bool,
@@ -223,7 +219,6 @@ impl OpPlan {
                 operand_pass: OperandPass::None,
                 integer_pass: false,
                 absent_unknown_check: false,
-                generic_value_check: false,
                 degree_boundary: true,
                 precision_pass: true,
             },
@@ -232,7 +227,6 @@ impl OpPlan {
                 operand_pass: OperandPass::Matrix,
                 integer_pass: true,
                 absent_unknown_check: false,
-                generic_value_check: false,
                 degree_boundary: true,
                 precision_pass: true,
             },
@@ -241,7 +235,6 @@ impl OpPlan {
                 operand_pass: OperandPass::None,
                 integer_pass: true,
                 absent_unknown_check: false,
-                generic_value_check: false,
                 degree_boundary: false,
                 precision_pass: false,
             },
@@ -250,7 +243,6 @@ impl OpPlan {
                 operand_pass: OperandPass::Full,
                 integer_pass: true,
                 absent_unknown_check: true,
-                generic_value_check: true,
                 degree_boundary: true,
                 precision_pass: true,
             },
@@ -259,7 +251,6 @@ impl OpPlan {
                 operand_pass: OperandPass::Full,
                 integer_pass: true,
                 absent_unknown_check: false,
-                generic_value_check: false,
                 degree_boundary: true,
                 precision_pass: false,
             },
@@ -346,35 +337,34 @@ fn approximate_simplified(expr: &Expr, digits: u32, settings: &EvalSettings) -> 
     })
 }
 
+/// The unknowns a solve operation names; `None` for any other operation.
+fn solve_vars(op: &EngineOp) -> Option<&[Name]> {
+    match op {
+        EngineOp::Solve { vars, .. } => Some(vars.as_slice()),
+        EngineOp::SolveGeneral { var, .. } => Some(var.as_slice()),
+        _ => None,
+    }
+}
+
 /// Refuses the operation whose unknown `asked` does not hold, when the plan checks for it (see
 /// [`ops::solve::refuse_absent_unknown`]).
 fn refuse_absent_unknown(asked: &Expr, op: &EngineOp, plan: &OpPlan) -> Result<(), EngineError> {
     if !plan.absent_unknown_check {
         return Ok(());
     }
-    let vars = match op {
-        EngineOp::Solve { vars, .. } => vars.as_slice(),
-        EngineOp::SolveGeneral { var, .. } => var.as_slice(),
-        _ => return Ok(()),
+    let Some(vars) = solve_vars(op) else {
+        return Ok(());
     };
     ops::solve::refuse_absent_unknown(asked, op.expr(), vars)
 }
 
-/// Refuses the operation whose equation holds an unknown inside a `rank` or `nullspace` call,
-/// when the plan checks for it (see
-/// [`ops::solve::refuse_unknown_inside_rank_or_nullspace`]): the call's value is the one for
-/// general parameters, so the unknown cannot be solved for inside it.
-fn refuse_unknown_inside_rank_or_nullspace(
-    op: &EngineOp,
-    plan: &OpPlan,
-) -> Result<(), EngineError> {
-    if !plan.generic_value_check {
+/// Refuses a solve operation whose equation holds an unknown inside a `rank` or `nullspace`
+/// call (see [`ops::solve::refuse_unknown_inside_rank_or_nullspace`]): the call's value is the
+/// one for general parameters, so the unknown cannot be solved for inside it. Any other
+/// operation is left alone.
+fn refuse_unknown_inside_rank_or_nullspace(op: &EngineOp) -> Result<(), EngineError> {
+    let Some(vars) = solve_vars(op) else {
         return Ok(());
-    }
-    let vars = match op {
-        EngineOp::Solve { vars, .. } => vars.as_slice(),
-        EngineOp::SolveGeneral { var, .. } => var.as_slice(),
-        _ => return Ok(()),
     };
     ops::solve::refuse_unknown_inside_rank_or_nullspace(op.expr(), vars)
 }
