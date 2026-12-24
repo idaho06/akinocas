@@ -11,6 +11,8 @@
   are not known says "could not decide", and `<`, `>`, `<=` and `>=` refuse lists in plain words.
 - `comb(n, k)` evaluates when `k` is close to `n`, as in `comb(2000, 1999)`.
 - Saving to a bare file name syncs the directory too.
+- In degree mode, Approximate reads angles as degrees also where a value has no decimal form:
+  `(abs(sin(pi)+i)-1)/0` answers `zoo`, and a `comb` of such an angle evaluates.
 
 ### Changed
 
