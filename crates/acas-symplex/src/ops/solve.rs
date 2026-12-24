@@ -21,7 +21,7 @@ use symplex::expr::Ex;
 use symplex::polysys::{LinearSolution, linsolve, solve_system_ex};
 
 use super::angle_scale::AngleScale;
-use super::declared::{Declared, check_solutions};
+use super::declared::{Declared, check_solutions, declared_answer};
 use crate::context::{
     declare, declare_except, declare_forced, free_names, from_ex, has_free_variable, math,
     new_context, single_var, target_vars, to_ex,
@@ -36,7 +36,7 @@ use super::{poly_roots, rational, same_shape_cells};
 const GENERIC_CALLS: [&str; 4] = ["rank", "nullspace", "row_reduce", "eigenvectors"];
 
 /// The warning of a solution list that a periodic equation leaves partial.
-const PERIODIC_WARNING: &str =
+pub(crate) const PERIODIC_WARNING: &str =
     "periodic equation: only its principal solutions are listed; try General solve";
 
 /// What this operation adds to the engine's capabilities: the operation itself.
@@ -300,33 +300,11 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
         return no_solutions();
     }
     // The roots against the request's own declaration of the unknown (see [`super::declared`]).
-    let candidates: Vec<Vec<(&str, &Ex)>> =
-        roots.iter().map(|root| vec![(unknown, root)]).collect();
-    if let Some(checked) = check_solutions(&ctx, settings, &candidates) {
-        if let Some(note) = checked.note {
-            return Ok(EngineOutput {
-                results: Vec::new(),
-                note: Some(note),
-                warning: None,
-            });
-        }
-        let kept: Vec<Ex> = roots
-            .iter()
-            .zip(&checked.keep)
-            .filter(|(_, stays)| **stays)
-            .map(|(root, _)| root.clone())
-            .collect();
-        let mut output = solution_output(unknown, &kept)?;
-        let mut warnings = checked.warnings;
-        if is_periodic(&simplified, unknown) {
-            warnings.push(PERIODIC_WARNING.to_owned());
-        }
-        output.warning = super::simplify::joined_warnings(&warnings);
-        return Ok(output);
-    }
-    let mut output = solution_output(unknown, &roots)?;
-    output.warning = is_periodic(&simplified, unknown).then(|| PERIODIC_WARNING.to_owned());
-    Ok(output)
+    let extra: Vec<String> = is_periodic(&simplified, unknown)
+        .then(|| PERIODIC_WARNING.to_owned())
+        .into_iter()
+        .collect();
+    declared_answer(&ctx, settings, unknown, roots, &extra, solution_output)
 }
 
 /// The roots of `equation_ex = 0`, empty when there is no solution. `None` when symplex

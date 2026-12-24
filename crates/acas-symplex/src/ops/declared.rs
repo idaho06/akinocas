@@ -5,7 +5,7 @@
 //! decide stays, with a warning that says so. Values are checked in the context they were
 //! computed in, so a parameter's own declaration decides a symbolic value.
 
-use acas_engine::{EvalSettings, VarDomain};
+use acas_engine::{EngineOutput, EngineResponse, EvalSettings, VarDomain};
 use acas_expr::build::int;
 use acas_expr::{Expr, print_canonical};
 use symplex::base::interval::IntervalKind;
@@ -13,6 +13,8 @@ use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
 
 use crate::context::{from_ex, to_ex};
+
+use super::simplify::joined_warnings;
 
 /// What the request declares for one unknown: the real and integer requirements and the
 /// optional lower and upper bound, each with an open or closed end. A `Real` entry, an
@@ -110,6 +112,14 @@ impl Declared {
                 None => undecided = true,
             }
         }
+        // A value holding a solution family's integer parameter: its realness is decidable,
+        // but no range or integer check could decide it for every value the parameter stands
+        // for, so those count as undecided rather than by what the check happens to decide.
+        if holds_integer_parameter(value)
+            && (self.integer || self.lower.is_some() || self.upper.is_some())
+        {
+            return None;
+        }
         if self.integer {
             match integer_value(value) {
                 Some(false) => return Some(false),
@@ -134,15 +144,28 @@ impl Declared {
             Some(bound) => to_ex(ctx, &bound.value).ok(),
             None => Some(missing),
         };
-        let kind = IntervalKind::from_open_ends(
-            self.lower.as_ref().is_some_and(|bound| !bound.closed),
-            self.upper.as_ref().is_some_and(|bound| !bound.closed),
-        );
         Some(ctx.interval(
             &end(&self.lower, ctx.neg_infinity())?,
             &end(&self.upper, ctx.infinity())?,
-            kind,
+            self.kind(),
         ))
+    }
+
+    /// The window's kind: open at each end that is declared open.
+    fn kind(&self) -> IntervalKind {
+        IntervalKind::from_open_ends(
+            self.lower.as_ref().is_some_and(|bound| !bound.closed),
+            self.upper.as_ref().is_some_and(|bound| !bound.closed),
+        )
+    }
+
+    /// The declared range when both ends are declared — the bound values as declared and the
+    /// window's kind, so an open end is not a solution; `None` when an end is missing.
+    pub(crate) fn range(&self) -> Option<(Expr, Expr, IntervalKind)> {
+        let (Some(lower), Some(upper)) = (&self.lower, &self.upper) else {
+            return None;
+        };
+        Some((lower.value.clone(), upper.value.clone(), self.kind()))
     }
 
     /// The bounds check: the interval of both ends first — it decides numeric values,
@@ -303,6 +326,18 @@ fn holds_arbitrary_constant(value: &Ex) -> bool {
     })
 }
 
+/// Whether `value` holds an integer parameter (`@n1`, …) — a solution family's parameter,
+/// which no range or integer check could decide for every value it stands for. Unlike an
+/// arbitrary constant, its realness is decidable (see [`Declared::allows`]).
+fn holds_integer_parameter(value: &Ex) -> bool {
+    value.free_symbols().iter().any(|symbol| {
+        from_ex(symbol).is_ok_and(|expr| {
+            matches!(expr, Expr::Sym(name)
+                if acas_expr::names::is_integer_parameter(name.as_str()))
+        })
+    })
+}
+
 /// The outcome of checking the candidate solutions against the request's declarations.
 pub(crate) struct Checked {
     /// Which candidates stay, in the candidates' order.
@@ -404,4 +439,44 @@ pub(crate) fn check_solutions(
         note,
         warnings,
     })
+}
+
+/// The values of one unknown answered through the request's declaration of it (see
+/// [`check_solutions`]): the note when no value stays, else one result per survivor from
+/// `output`, carrying the warnings of what is left out or could not be checked, then `extra`.
+/// The values answered as they are, with only `extra` warned, when the unknown is not
+/// declared.
+pub(crate) fn declared_answer(
+    ctx: &Context,
+    settings: &EvalSettings,
+    unknown: &str,
+    values: Vec<Ex>,
+    extra: &[String],
+    output: impl FnOnce(&str, &[Ex]) -> EngineResponse,
+) -> EngineResponse {
+    let candidates: Vec<Vec<(&str, &Ex)>> =
+        values.iter().map(|value| vec![(unknown, value)]).collect();
+    let Some(checked) = check_solutions(ctx, settings, &candidates) else {
+        let mut answer = output(unknown, &values)?;
+        answer.warning = joined_warnings(extra);
+        return Ok(answer);
+    };
+    if let Some(note) = checked.note {
+        return Ok(EngineOutput {
+            results: Vec::new(),
+            note: Some(note),
+            warning: None,
+        });
+    }
+    let kept: Vec<Ex> = values
+        .iter()
+        .zip(&checked.keep)
+        .filter(|(_, stays)| **stays)
+        .map(|(value, _)| value.clone())
+        .collect();
+    let mut answer = output(unknown, &kept)?;
+    let mut warnings = checked.warnings;
+    warnings.extend_from_slice(extra);
+    answer.warning = joined_warnings(&warnings);
+    Ok(answer)
 }
