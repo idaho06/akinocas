@@ -23,10 +23,9 @@ use symplex::context::Context;
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
 
-use crate::context::{declared_context, from_ex, math, to_ex};
+use crate::context::{all_names, declared_context, from_ex, math, to_ex};
 use crate::ops::contains_empty_list;
 use crate::ops::lists::reduce_number;
-use crate::ops::simplify::has_symbol;
 
 /// The largest `n` an `identity_matrix(n)` call builds: the result has `n`² cells, so the cap
 /// keeps the built matrix modest; a larger `n` stays as typed.
@@ -683,12 +682,12 @@ fn integer_value(expr: &Expr) -> Option<BigInt> {
 }
 
 /// The integer value of an index or size argument of a vector or matrix call (`element`'s
-/// indices, `identity_matrix`'s `n`): no `Sym` leaf anywhere (a constant such as `pi`
-/// included, see [`has_symbol`]), and the argument reduces to an exact integer (see
+/// indices, `identity_matrix`'s `n`): no variable anywhere (a constant such as `pi` is none,
+/// see [`all_names`]), and the argument reduces to an exact integer (see
 /// [`reduce_number`], which reads a literal and otherwise simplifies, so `2^10` reads as
 /// 1024). `None` for anything else, so the call stays as typed.
 fn integer_arg(expr: &Expr, settings: &EvalSettings) -> Option<BigInt> {
-    if has_symbol(expr) {
+    if !all_names(expr).is_empty() {
         return None;
     }
     let value = reduce_number(expr, settings)?;

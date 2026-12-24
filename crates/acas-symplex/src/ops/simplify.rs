@@ -381,9 +381,7 @@ fn numeric_root(expr: &Expr) -> Option<BigRational> {
 }
 
 /// Whether `expr` has a `Sym` leaf (the constants `pi`, `e`, `i`, `inf`, `zoo`, `nan` included).
-/// Shared with the integer pass, which never reduces an argument that has one (see
-/// [`super::integers`]).
-pub(crate) fn has_symbol(expr: &Expr) -> bool {
+fn has_symbol(expr: &Expr) -> bool {
     expr.any(|node| matches!(node, Expr::Sym(_)))
 }
 
