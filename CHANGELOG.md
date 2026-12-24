@@ -11,6 +11,9 @@
   are not known says "could not decide", and `<`, `>`, `<=` and `>=` refuse lists in plain words.
 - `comb(n, k)` evaluates when `k` is close to `n`, as in `comb(2000, 1999)`.
 - Saving to a bare file name syncs the directory too.
+- `mod`, `gcd`, `lcm`, `comb`, `perm` and the index arguments of `element` and `identity_matrix`
+  evaluate an argument that holds a constant, as in `gcd(60*sin(pi/6), 45)`, and in degree mode
+  one with an angle, as in `gcd(60*sin(30), 45)`.
 - In degree mode, Approximate reads angles as degrees also where a value has no decimal form:
   `(abs(sin(pi)+i)-1)/0` answers `zoo`, and a `comb` of such an angle evaluates.
 
