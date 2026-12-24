@@ -433,11 +433,7 @@ fn order_mixed_terms(terms: &mut Vec<(Expr, TermClass)>) {
 
 /// Whether `expr` contains a `Sym` leaf named `name` — rule 6d's imaginary unit `i`.
 pub(crate) fn contains_sym(expr: &Expr, name: &str) -> bool {
-    match expr {
-        Expr::Sym(n) => n.as_str() == name,
-        Expr::Node(_, children) => children.iter().any(|c| contains_sym(c, name)),
-        _ => false,
-    }
+    expr.any(|node| matches!(node, Expr::Sym(n) if n.as_str() == name))
 }
 
 /// The rule 6b comparison of two monomials by `names`: higher exponent first.

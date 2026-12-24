@@ -141,37 +141,21 @@ pub(crate) fn to_radians<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a,
 /// Replaces every `deg`/`rad` leaf of `expr` by its value for the session angle unit (see
 /// [`unit_value`]). An expression with no unit leaf is borrowed unchanged.
 pub(crate) fn resolve_units<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a, Expr> {
-    if !contains_unit(expr) {
+    if !expr.any(|node| matches!(node, Expr::Sym(name) if is_angle_unit(name.as_str()))) {
         return Cow::Borrowed(expr);
     }
     Cow::Owned(with_unit_values(expr, settings))
 }
 
-/// Whether `expr` has a `deg` or `rad` leaf anywhere.
-fn contains_unit(expr: &Expr) -> bool {
-    match expr {
-        Expr::Sym(name) => is_angle_unit(name.as_str()),
-        Expr::Node(_, children) => children.iter().any(contains_unit),
-        _ => false,
-    }
-}
-
 /// Rebuilds `expr` bottom-up with every angle unit leaf replaced by its value for the
 /// session angle unit.
 fn with_unit_values(expr: &Expr, settings: &EvalSettings) -> Expr {
-    match expr {
+    expr.map_bottom_up(|node| match node {
         Expr::Sym(name) if is_angle_unit(name.as_str()) => {
             unit_value(name.as_str(), settings.angle_unit)
         }
-        Expr::Node(head, children) => Expr::Node(
-            head.clone(),
-            children
-                .iter()
-                .map(|child| with_unit_values(child, settings))
-                .collect(),
-        ),
-        leaf => leaf.clone(),
-    }
+        other => other,
+    })
 }
 
 /// The value of the angle unit `name` for the angle mode: the mode's own unit is 1, the
@@ -185,15 +169,12 @@ fn unit_value(name: &str, angle_unit: AngleUnit) -> Expr {
     }
 }
 
-/// Converts `expr` to a symplex value in `ctx`: the angles go to radians (see
-/// [`to_radians`]), then the tree conversion (`to_tree`, `from_tree`).
-pub(crate) fn to_ex(
-    ctx: &Context,
-    expr: &Expr,
-    settings: &EvalSettings,
-) -> Result<Ex, EngineError> {
-    let radians = to_radians(expr, settings);
-    let tree = to_tree(&radians)?;
+/// Converts `expr` to a symplex value in `ctx`: the tree conversion (`to_tree`, then
+/// `ctx.from_tree`). The angles are already in radians — the degree-mode boundary converts
+/// every expression before the operation runs (see [`crate::engine`]), and the paths that skip
+/// the boundary convert their subterms themselves (see [`to_radians`]).
+pub(crate) fn to_ex(ctx: &Context, expr: &Expr) -> Result<Ex, EngineError> {
+    let tree = to_tree(expr)?;
     Ok(ctx.from_tree(&tree))
 }
 
@@ -331,31 +312,26 @@ fn bound_sign(bound: &Expr, above: bool) -> Vec<Assumption> {
 /// in as `sin(2*x + 30*pi/180)` with `x` meaning `t = x*pi/180`. With an empty `rescaled`
 /// this is the plain conversion.
 pub(crate) fn in_radians(expr: &Expr, rescaled: &BTreeSet<String>) -> Expr {
-    let Expr::Node(head, children) = expr else {
-        return expr.clone();
-    };
-    let children: Vec<Expr> = children
-        .iter()
-        .map(|child| in_radians(child, rescaled))
-        .collect();
-    match head {
-        Head::Fn(name) if ANGLE_FUNCTIONS.contains(&name.as_str()) => {
-            let children = match children.as_slice() {
-                [Expr::Node(Head::Add, terms)] => vec![add(terms
-                    .iter()
-                    .map(|term| term_in_radians(term, rescaled))
-                    .collect())],
-                [a] => vec![term_in_radians(a, rescaled)],
-                _ => children,
-            };
-            Expr::Node(Head::Fn(name.clone()), children)
-        }
-        Head::Fn(name) if INVERSE_ANGLE_FUNCTIONS.contains(&name.as_str()) => mul(vec![
-            Expr::Node(Head::Fn(name.clone()), children),
-            rad_to_deg(),
-        ]),
-        _ => Expr::Node(head.clone(), children),
-    }
+    expr.map_bottom_up(|node| match node {
+        Expr::Node(head, children) => match head {
+            Head::Fn(name) if ANGLE_FUNCTIONS.contains(&name.as_str()) => {
+                let children = match children.as_slice() {
+                    [Expr::Node(Head::Add, terms)] => vec![add(terms
+                        .iter()
+                        .map(|term| term_in_radians(term, rescaled))
+                        .collect())],
+                    [a] => vec![term_in_radians(a, rescaled)],
+                    _ => children,
+                };
+                Expr::Node(Head::Fn(name), children)
+            }
+            Head::Fn(name) if INVERSE_ANGLE_FUNCTIONS.contains(&name.as_str()) => {
+                mul(vec![Expr::Node(Head::Fn(name), children), rad_to_deg()])
+            }
+            _ => Expr::Node(head, children),
+        },
+        leaf => leaf,
+    })
 }
 
 /// One term of an angle argument on the way to radians: `term*pi/180`, unless the term holds
@@ -374,9 +350,9 @@ fn holds_rescaled(expr: &Expr, rescaled: &BTreeSet<String>) -> bool {
     rescaled.iter().any(|name| contains_sym(expr, name))
 }
 
-/// The session settings with the angle unit set to Radian: what an operation runs with
-/// inside the degree-mode bracket (see [`crate::engine`]), so no inner pass converts
-/// anything.
+/// The session settings with the angle unit set to Radian: what the degree-mode boundary runs
+/// an operation with (see [`crate::engine`]), and what a path that converts its own subterms
+/// to radians (see [`to_radians`]) passes to the simplification.
 pub(crate) fn radian_settings(settings: &EvalSettings) -> EvalSettings {
     EvalSettings {
         angle_unit: AngleUnit::Radian,
@@ -455,13 +431,9 @@ fn inverse_scaled(expr: &Expr, radian: &EvalSettings) -> Expr {
 
 /// Whether `expr` holds an inverse angle function call anywhere.
 fn has_inverse_angle(expr: &Expr) -> bool {
-    match expr {
-        Expr::Node(head, children) => {
-            matches!(head, Head::Fn(name) if INVERSE_ANGLE_FUNCTIONS.contains(&name.as_str()))
-                || children.iter().any(has_inverse_angle)
-        }
-        _ => false,
-    }
+    expr.any(|node| {
+        matches!(node, Expr::Node(Head::Fn(name), _) if INVERSE_ANGLE_FUNCTIONS.contains(&name.as_str()))
+    })
 }
 
 /// `expr` simplified with the default options under `radian` settings, kept as it is when

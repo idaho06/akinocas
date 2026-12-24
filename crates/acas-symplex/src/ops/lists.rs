@@ -29,6 +29,7 @@ use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
 use super::simplify::{numeric_value, rational_literal};
+use crate::context::{radian_settings, to_radians};
 
 /// The most elements a generator may build: `vector` counts its range, `iterates` its terms.
 pub(crate) const MAX_ELEMENTS: u64 = 1000;
@@ -88,28 +89,23 @@ pub(crate) fn evaluate(
 /// `expr` with every `vector(..)` generator replaced by its list, inner ones first, and every
 /// other command left as a call.
 pub(crate) fn evaluate_vectors(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let Expr::Node(head, children) = expr else {
-        return Ok(expr.clone());
-    };
-    let children = children
-        .iter()
-        .map(|child| evaluate_vectors(child, settings))
-        .collect::<Result<Vec<_>, _>>()?;
-    if matches!(head, Head::Fn(name) if name.as_str() == "vector")
-        && let Some(list) = eval_vector(&children, settings)?
-    {
-        return Ok(list);
-    }
-    Ok(Expr::Node(head.clone(), children))
+    expr.try_map_bottom_up(|node| match node {
+        Expr::Node(head, children) => {
+            if let Head::Fn(name) = &head
+                && name.as_str() == "vector"
+                && let Some(list) = eval_vector(&children, settings)?
+            {
+                return Ok(list);
+            }
+            Ok(Expr::Node(head, children))
+        }
+        leaf => Ok(leaf),
+    })
 }
 
 /// Whether `expr` has a list generator or command function node anywhere.
 pub(crate) fn contains_command(expr: &Expr) -> bool {
-    match expr {
-        Expr::Node(Head::Fn(name), _) if is_command(name.as_str()) => true,
-        Expr::Node(_, children) => children.iter().any(contains_command),
-        _ => false,
-    }
+    expr.any(|node| matches!(node, Expr::Node(Head::Fn(name), _) if is_command(name.as_str())))
 }
 
 /// Whether `name` is one of the command-valued built-ins this module evaluates.
@@ -247,21 +243,11 @@ pub(crate) fn capped_count(count: &BigInt, what: &str, unit: &str) -> Result<usi
     })
 }
 
-/// `expr` simplified with the default options; Simplify gives exactly one result.
+/// `expr` simplified with the default options (see [`super::simplify::simplify`]); the warning
+/// the simplification collects is dropped — no caller has a channel for it.
 pub(crate) fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let output = super::simplify::run(expr, &SimplifyOptions::default(), settings)?;
-    single_result(output.results)
-}
-
-/// The single result of an operation that gives exactly one.
-pub(crate) fn single_result(results: Vec<Expr>) -> Result<Expr, EngineError> {
-    let mut results = results.into_iter();
-    match (results.next(), results.next()) {
-        (Some(only), None) => Ok(only),
-        _ => Err(EngineError::Internal(
-            "the operation did not give exactly one result".to_owned(),
-        )),
-    }
+    let (result, _) = super::simplify::simplify(expr, &SimplifyOptions::default(), settings)?;
+    Ok(result)
 }
 
 /// `body` with every binder on `var` evaluated, walking bottom-up (children first): a node whose
@@ -270,31 +256,32 @@ pub(crate) fn single_result(results: Vec<Expr>) -> Result<Expr, EngineError> {
 /// call this on their body before substituting their value for `var`, because [`substitute`]
 /// keeps `var` bound inside a binder and never reaches its body.
 pub(crate) fn evaluate_inner_binders(body: &Expr, var: &Name, settings: &EvalSettings) -> Expr {
-    let Expr::Node(head, children) = body else {
-        return body.clone();
-    };
-    let children = children
-        .iter()
-        .map(|child| evaluate_inner_binders(child, var, settings))
-        .collect::<Vec<_>>();
-    let node = Expr::Node(head.clone(), children);
-    if head.is_binder() && node.bound_variable() == Some(var) {
-        simplify_one(&node, settings).unwrap_or(node)
-    } else {
-        node
-    }
+    body.map_bottom_up(|node| {
+        let Expr::Node(head, ..) = &node else {
+            return node;
+        };
+        if head.is_binder() && node.bound_variable() == Some(var) {
+            simplify_one(&node, settings).unwrap_or(node)
+        } else {
+            node
+        }
+    })
 }
 
-/// The exact value of `expr` reduced to a literal number: `expr` simplified with the default
-/// options (see [`simplify_one`]), then read as a literal (see
-/// [`super::simplify::numeric_value`]). `None` when it does not reduce to a number — a symbol,
-/// a non-numeric expression, a failed simplification — in which case the caller leaves the
-/// call unchanged. Shared with the integer pass (see [`super::integers`]).
+/// The exact value of `expr` reduced to a literal number: `expr` read as a literal (see
+/// [`super::simplify::numeric_value`]) first, then its radians form (see [`to_radians`])
+/// simplified with the default options under radian settings (see [`simplify_one`]) and read
+/// as a literal. `None` when it does not reduce to a number — a symbol, a non-numeric
+/// expression, a failed simplification — in which case the caller leaves the call unchanged.
+/// Shared with the integer pass (see [`super::integers`]); the conversion is here, not in the
+/// caller, because the integer pass rejects an argument holding a symbol — `pi` included —
+/// before calling this, on the argument as typed.
 pub(crate) fn reduce_number(expr: &Expr, settings: &EvalSettings) -> Option<BigRational> {
     if let Some(value) = numeric_value(expr) {
         return Some(value);
     }
-    let result = simplify_one(expr, settings).ok()?;
+    let radian = radian_settings(settings);
+    let result = simplify_one(&to_radians(expr, settings), &radian).ok()?;
     numeric_value(&result)
 }
 

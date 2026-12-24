@@ -1,5 +1,6 @@
 //! One module per engine operation. [`crate::engine`] dispatches a request
-//! to its operation's `run`; `calculus`, `matrix` and `integers` are passes of Simplify's walk,
+//! to its operation's `run` (Check excepted: the engine builds the output from
+//! [`check::decide`]'s verdict); `calculus`, `matrix` and `integers` are passes of Simplify's walk,
 //! not operations of their own. `lists` and [`iterates`] evaluate the command-valued forms
 //! (the list generators, `solve`, `factor`, `expand`) before an operation maps over an
 //! expression; `commands` holds `solve` with `factor` and `expand`.
@@ -38,18 +39,17 @@ pub(crate) fn evaluate_operands(
     settings: &EvalSettings,
     mut calculus: Option<&mut Vec<String>>,
 ) -> Result<Expr, EngineError> {
-    let Expr::Node(head, children) = expr else {
-        return Ok(expr.clone());
-    };
-    let children = children
-        .iter()
-        .map(|child| evaluate_operands(child, settings, calculus.as_deref_mut()))
-        .collect::<Result<_, _>>()?;
-    let mut node = Expr::Node(head.clone(), children);
-    if let Some(warnings) = calculus {
-        node = calculus::eval(node, settings, warnings)?;
-    }
-    matrix::eval(node, settings)
+    expr.try_map_bottom_up(|node| {
+        // A leaf keeps its form: the passes run on nodes only.
+        let Expr::Node(..) = &node else {
+            return Ok(node);
+        };
+        let node = match calculus.as_deref_mut() {
+            Some(warnings) => calculus::eval(node, settings, warnings)?,
+            None => node,
+        };
+        matrix::eval(node, settings)
+    })
 }
 
 /// The paired entries of two vectors of one length, or the paired cells, row by row, of two
@@ -133,20 +133,5 @@ fn whole(expr: &Expr, f: &dyn Fn(&Expr) -> Result<Expr, EngineError>) -> Result<
 
 /// Whether `expr` holds the empty list `[]` — a `Vector` node with no children — anywhere.
 pub(crate) fn contains_empty_list(expr: &Expr) -> bool {
-    match expr {
-        Expr::Node(Head::Vector, children) => {
-            children.is_empty() || children.iter().any(contains_empty_list)
-        }
-        Expr::Node(_, children) => children.iter().any(contains_empty_list),
-        _ => false,
-    }
-}
-
-/// Whether any node of `expr`'s tree — `expr` itself included — satisfies `pred`.
-pub(crate) fn any_node(expr: &Expr, pred: &impl Fn(&Expr) -> bool) -> bool {
-    pred(expr)
-        || match expr {
-            Expr::Node(_, children) => children.iter().any(|child| any_node(child, pred)),
-            _ => false,
-        }
+    expr.any(|node| matches!(node, Expr::Node(Head::Vector, children) if children.is_empty()))
 }

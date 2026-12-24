@@ -4,16 +4,16 @@
 //! scaled equation keeps the unknown's name, so no name can clash, and `c` is positive, so the
 //! order of interval limits stands.
 
-use acas_engine::{EngineError, EvalSettings};
+use acas_engine::EngineError;
 use acas_expr::build::{div, int, sym};
 use acas_expr::{Expr, substitute};
 use num_bigint::BigInt;
 use symplex::context::Context;
 use symplex::expr::Ex;
+use symplex::num_integer::Integer;
 
 use crate::context::{from_ex, linear_angle_terms, new_context, to_ex};
 
-use super::integers::{gcd, lcm};
 use super::simplify::numeric_value;
 
 /// An equation rewritten in the scaled unknown `c x`.
@@ -28,18 +28,12 @@ impl AngleScale {
     /// The scaling of `equation` in `unknown`, when the unknown occurs only linearly inside
     /// angle functions and its coefficients are rational multiples of one constant that is not
     /// rational. `c` makes the new coefficients coprime integers.
-    pub(crate) fn of(equation: &Expr, unknown: &str, settings: &EvalSettings) -> Option<Self> {
+    pub(crate) fn of(equation: &Expr, unknown: &str) -> Option<Self> {
         let one = [(sym(unknown), int(1))];
         let ctx = new_context();
         let terms = linear_angle_terms(equation, unknown)?
             .into_iter()
-            .map(|term| {
-                Some(
-                    to_ex(&ctx, &substitute(term, &one), settings)
-                        .ok()?
-                        .simplify(),
-                )
-            })
+            .map(|term| Some(to_ex(&ctx, &substitute(term, &one)).ok()?.simplify()))
             .collect::<Option<Vec<Ex>>>()?;
         let first = terms.first()?;
         let sign = first.eval_f64().ok().filter(|value| *value != 0.0)?;
@@ -52,12 +46,12 @@ impl AngleScale {
             }
             let ratio = from_ex(&(term.clone() / first.clone()).simplify()).ok()?;
             let ratio = numeric_value(&ratio)?;
-            numerator = gcd(&numerator, ratio.numer());
-            denominator = lcm(&denominator, ratio.denom());
+            numerator = Integer::gcd(&numerator, ratio.numer());
+            denominator = Integer::lcm(&denominator, ratio.denom());
         }
         let numerator = if sign < 0.0 { -numerator } else { numerator };
         let ratio = div(Expr::Int(numerator), Expr::Int(denominator));
-        let factor = (first.clone() * to_ex(&ctx, &ratio, settings).ok()?).simplify();
+        let factor = (first.clone() * to_ex(&ctx, &ratio).ok()?).simplify();
         if factor.is_rational() == Some(true) {
             return None;
         }
@@ -71,23 +65,13 @@ impl AngleScale {
     }
 
     /// The limit `x` as a limit of the scaled unknown.
-    pub(crate) fn scale(
-        &self,
-        ctx: &Context,
-        limit: &Ex,
-        settings: &EvalSettings,
-    ) -> Result<Ex, EngineError> {
-        Ok((limit.clone() * to_ex(ctx, &self.factor, settings)?).simplify())
+    pub(crate) fn scale(&self, ctx: &Context, limit: &Ex) -> Result<Ex, EngineError> {
+        Ok((limit.clone() * to_ex(ctx, &self.factor)?).simplify())
     }
 
     /// The solutions of the scaled equation as values of the unknown itself.
-    pub(crate) fn unscale(
-        &self,
-        ctx: &Context,
-        values: &[Ex],
-        settings: &EvalSettings,
-    ) -> Result<Vec<Ex>, EngineError> {
-        let factor = to_ex(ctx, &self.factor, settings)?;
+    pub(crate) fn unscale(&self, ctx: &Context, values: &[Ex]) -> Result<Vec<Ex>, EngineError> {
+        let factor = to_ex(ctx, &self.factor)?;
         Ok(values
             .iter()
             .map(|value| (value.clone() / factor.clone()).expand().simplify())

@@ -25,7 +25,7 @@ use crate::context::{
 use crate::present::{contains_sym, present};
 
 use super::matrix::is_matrix;
-use super::{any_node, poly_roots, rational, same_shape_cells};
+use super::{poly_roots, rational, same_shape_cells};
 
 /// The warning of a solution list that a periodic equation leaves partial.
 const PERIODIC_WARNING: &str =
@@ -203,7 +203,7 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     } else {
         declare_except(&ctx, expr, settings, &[unknown])?;
     }
-    let equation_ex = equation_ast.to_ex(&ctx, settings)?;
+    let equation_ex = equation_ast.to_ex(&ctx)?;
     let var = ctx.symbol(unknown);
     let simplified = equation_ex.simplify();
     // An identity `0 = 0` holds for every value of the unknown: one result `unknown = @1`.
@@ -216,7 +216,7 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     }
     let roots = match found_roots(&equation_ex, &var)? {
         Some(roots) => roots,
-        None => match scaled_roots(&ctx, expr, unknown, settings)? {
+        None => match scaled_roots(&ctx, expr, unknown)? {
             Some(roots) => roots,
             None => return echo_response(&equation_ast, &equation_ex, &var),
         },
@@ -266,19 +266,14 @@ fn found_roots(equation_ex: &Ex, var: &Ex) -> Result<Option<Vec<Ex>>, EngineErro
 
 /// The principal solutions of an equation solvable only in a scaled unknown (see
 /// [`AngleScale`]), in a context that has the unknown declared.
-fn scaled_roots(
-    ctx: &Context,
-    expr: &Expr,
-    unknown: &str,
-    settings: &EvalSettings,
-) -> Result<Option<Vec<Ex>>, EngineError> {
-    let Some(scale) = AngleScale::of(expr, unknown, settings) else {
+fn scaled_roots(ctx: &Context, expr: &Expr, unknown: &str) -> Result<Option<Vec<Ex>>, EngineError> {
+    let Some(scale) = AngleScale::of(expr, unknown) else {
         return Ok(None);
     };
-    let equation_ex = equation(&scale.equation)?.to_ex(ctx, settings)?;
+    let equation_ex = equation(&scale.equation)?.to_ex(ctx)?;
     // A scaled equation symplex cannot take leaves the answer to the one as written.
     match found_roots(&equation_ex, &ctx.symbol(unknown)) {
-        Ok(Some(roots)) => Ok(Some(scale.unscale(ctx, &roots, settings)?)),
+        Ok(Some(roots)) => Ok(Some(scale.unscale(ctx, &roots)?)),
         Ok(None) | Err(EngineError::Math(_)) => Ok(None),
         Err(e) => Err(e),
     }
@@ -303,7 +298,7 @@ pub(crate) fn solution_output(unknown: &str, values: &[Ex]) -> EngineResponse {
 /// does not convert back reads as not periodic.
 pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
     from_ex(simplified).is_ok_and(|expr| {
-        any_node(&expr, &|node| {
+        expr.any(|node| {
             matches!(node, Expr::Node(Head::Fn(name), arguments)
                 if ANGLE_FUNCTIONS.contains(&name.as_str())
                     && arguments.iter().any(|argument| contains_sym(argument, unknown)))
@@ -360,7 +355,7 @@ fn solve_system(
     declare_except(&ctx, system, settings, &unknowns)?;
     let mut equations = Vec::with_capacity(items.len());
     for item in items {
-        equations.push(equation(item)?.to_ex(&ctx, settings)?);
+        equations.push(equation(item)?.to_ex(&ctx)?);
     }
     let var_exs: Vec<Ex> = unknowns.iter().map(|&name| ctx.symbol(name)).collect();
     // The linear attempt first, with the unknowns reversed (see the function docs); the
@@ -569,12 +564,10 @@ pub(crate) fn equation(item: &Expr) -> Result<Equation<'_>, EngineError> {
 
 impl Equation<'_> {
     /// The equation as a symplex value in `ctx`: `l - r`, or the expression itself.
-    pub(crate) fn to_ex(&self, ctx: &Context, settings: &EvalSettings) -> Result<Ex, EngineError> {
+    pub(crate) fn to_ex(&self, ctx: &Context) -> Result<Ex, EngineError> {
         match self {
-            Equation::Sides(lhs, rhs) => {
-                Ok(to_ex(ctx, lhs, settings)? - to_ex(ctx, rhs, settings)?)
-            }
-            Equation::Whole(item) => to_ex(ctx, item, settings),
+            Equation::Sides(lhs, rhs) => Ok(to_ex(ctx, lhs)? - to_ex(ctx, rhs)?),
+            Equation::Whole(item) => to_ex(ctx, item),
         }
     }
 }
@@ -607,11 +600,9 @@ fn checked_abs_roots(
     for root in roots {
         let value = present(from_ex(&root)?);
         let at_root = acas_expr::substitute(&residual, &[(sym(unknown), value.clone())]);
-        let output = super::simplify::run(&at_root, &SimplifyOptions::default(), settings)?;
-        let left = match output.results.as_slice() {
-            [only] => super::simplify::numeric_value(only),
-            _ => None,
-        };
+        let (simplified, _) =
+            super::simplify::simplify(&at_root, &SimplifyOptions::default(), settings)?;
+        let left = super::simplify::numeric_value(&simplified);
         match left {
             Some(n) if n.numer().sign() == Sign::NoSign => kept.push(root),
             Some(_) if !has_free_variable(&value) => {}

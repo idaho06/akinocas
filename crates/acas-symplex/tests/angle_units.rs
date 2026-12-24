@@ -7,7 +7,7 @@ mod common;
 use common::canonical_one;
 
 use acas_engine::{
-    AngleUnit, CancelToken, Engine, EngineOp, EngineResponse, Env, EnvDef, EvalSettings,
+    AngleUnit, CancelToken, Engine, EngineOp, EngineResponse, Env, EnvDef, EvalSettings, Precision,
     SimplifyOptions,
 };
 use acas_expr::{Expr, parse_canonical, print_canonical};
@@ -217,4 +217,71 @@ fn a_half_turn_shift_reduces_in_degree_mode_too() {
     let reduced = simplify_in("sin(x+180)", degree());
     assert!(reduced.starts_with("-sin("), "{reduced}");
     assert!(!reduced.contains("+ pi"), "{reduced}");
+}
+
+#[test]
+fn approximate_converts_each_angle_once_in_degree_mode() {
+    // A value is converted once, and what stays symbolic keeps the typed degrees. The integer
+    // calls and the generator bounds take their trig arguments in degrees too.
+    for (input, expected) in [
+        ("sin(10)", "0.17364818"),
+        ("asin(1/2)", "30"),
+        ("asin(1/2) + 30", "60"),
+        ("tan(90)", "zoo"),
+        ("1/sin(0)", "zoo"),
+        ("sin(x) + sin(20)", "sin(x) + 0.34202014"),
+        ("gcd(60*sin(30), 45)", "15"),
+        ("comb(10*sin(30), 2)", "10"),
+        ("mod(asin(1), 7)", "6"),
+        ("gcd(det([[60*sin(30)]]), 45)", "15"),
+        ("vector(n, n, 0, 6*sin(30))", "[0, 1, 2, 3]"),
+    ] {
+        assert_eq!(approximate_in(input, 8, degree()), expected, "{input}");
+    }
+}
+
+#[test]
+fn the_precision_modes_convert_each_angle_once_in_degree_mode() {
+    let in_mode = |precision| EvalSettings {
+        precision,
+        precision_digits: 8,
+        ..degree()
+    };
+    for (input, mixed, approximate) in [
+        ("sin(30)", "1/2", "0.5"),
+        ("sin(10) + sqrt(2)", "1.5878617", "1.5878617"),
+        (
+            "sin(x) + sin(20)",
+            "sin(x) + 0.34202014",
+            "sin(x) + 0.34202014",
+        ),
+        (
+            "asin(x) + asin(1/3)",
+            "asin(x) + 19.471221",
+            "asin(x) + 19.471221",
+        ),
+    ] {
+        assert_eq!(
+            simplify_in(input, in_mode(Precision::Mixed)),
+            mixed,
+            "{input}"
+        );
+        assert_eq!(
+            simplify_in(input, in_mode(Precision::Approximate)),
+            approximate,
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn approximate_reads_degrees_where_the_value_has_no_decimal_form() {
+    // `abs(sin(pi) + i)` is not 1 in degree mode, so the quotient is infinite rather than 0/0.
+    // `asin(1)` is 90, so the first argument of `comb` is `abs(3/2 + 2*i)`.
+    for (input, expected) in [
+        ("(abs(sin(pi) + i) - 1)/0", "zoo"),
+        ("comb(abs(asin(1)/60 + 2*(-1)^(1/2)), 2)", "1.875"),
+    ] {
+        assert_eq!(approximate_in(input, 8, degree()), expected, "{input}");
+    }
 }

@@ -15,10 +15,18 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 /// Expands `expr` with respect to `vars` (empty means all). `vars` never limits the expansion
 /// (symplex has no "expand with respect to" call); it only chooses the variable of partial
 /// fractions. A relation is expanded side by side, keeping the head the user typed.
+pub(crate) fn expand(
+    expr: &Expr,
+    vars: &[Name],
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    super::per_side(expr, |e| expand_one(e, vars, settings))
+}
+
+/// An Expand request's output: [`expand`]'s one result, no note, no warning.
 pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
-    let result = super::per_side(expr, |e| expand_one(e, vars, settings))?;
     Ok(EngineOutput {
-        results: vec![result],
+        results: vec![expand(expr, vars, settings)?],
         note: None,
         warning: None,
     })
@@ -26,13 +34,13 @@ pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 
 /// Expands one non-relation expression in a fresh symplex context with its free variables
 /// declared (see [`declared_context`]): the rectangular form of complex quotients and of `abs`
-/// (see [`super::complex::rectangular`]), then the expression converted with trig arguments in
-/// radians (see [`to_ex`]), then expanded (or decomposed into partial fractions),
+/// (see [`super::complex::rectangular`]), then the expression converted (see [`to_ex`]), then
+/// expanded (or decomposed into partial fractions),
 /// converted back, presented.
 fn expand_one(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Result<Expr, EngineError> {
     let expr = super::complex::rectangular(expr, settings)?;
     let ctx = declared_context(&expr, settings)?;
-    let ex = to_ex(&ctx, &expr, settings)?;
+    let ex = to_ex(&ctx, &expr)?;
     let out = match partial_fraction_var(&expr, vars) {
         Some(name) => {
             let var = ctx.symbol(name);

@@ -14,6 +14,7 @@ pub mod relation;
 #[cfg(feature = "serde")]
 mod serde_impl;
 mod substitute;
+mod walk;
 
 pub use ast::{Bound, ChainKind, Decimal, Expr, Head, Interval, Name, Path, build, exact_number};
 pub use error::{Hint, ParseError, ParseErrorKind};

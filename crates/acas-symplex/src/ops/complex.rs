@@ -11,9 +11,8 @@ use num_bigint::Sign;
 use symplex::context::Context;
 use symplex::prelude::Ex;
 
-use crate::context::{declared_context, free_names, from_ex};
+use crate::context::{declared_context, free_names, from_ex, to_ex};
 use crate::present::contains_sym;
-use crate::to_tree;
 
 /// Rewrites `expr` bottom-up: every quotient (or negative integer power) whose denominator
 /// contains `i` and is not provably real becomes `re + im*i`, and every `abs` of such an
@@ -28,16 +27,10 @@ pub(crate) fn rectangular(expr: &Expr, settings: &EvalSettings) -> Result<Expr, 
 
 /// Walks `expr` bottom-up (children first), rewriting every target node (see [`target`]).
 fn walk(expr: &Expr, ctx: &Context) -> Result<Expr, EngineError> {
-    match expr {
-        Expr::Node(head, children) => {
-            let children = children
-                .iter()
-                .map(|child| walk(child, ctx))
-                .collect::<Result<Vec<_>, EngineError>>()?;
-            rewrite(&Expr::Node(head.clone(), children), ctx)
-        }
-        leaf => Ok(leaf.clone()),
-    }
+    expr.try_map_bottom_up(|node| match node {
+        Expr::Node(..) => rewrite(&node, ctx),
+        leaf => Ok(leaf),
+    })
 }
 
 /// What a node is rewritten as, with the arguments the rewrite needs: a quotient (or a negative
@@ -128,20 +121,19 @@ pub(crate) fn real_imag_parts(ex: &Ex) -> Result<Option<Parts>, EngineError> {
     }))
 }
 
-/// The rectangular form `re + im*i` of a quotient target. The node is converted in `ctx`
-/// without the trig degree scaling (the calling pass applies it once) and split into its
-/// parts (see [`real_imag_parts`]). A denominator that is provably real leaves the node
-/// alone; a part that still holds a complex-part call falls back to the conjugate
-/// rationalization `(n*conj(d))/(d*conj(d))` when the denominator is a number, and leaves the
-/// node alone otherwise.
+/// The rectangular form `re + im*i` of a quotient target. The node is converted in `ctx` (see
+/// [`to_ex`]) and split into its parts (see [`real_imag_parts`]). A denominator that is
+/// provably real leaves the node alone; a part that still holds a complex-part call falls back
+/// to the conjugate rationalization `(n*conj(d))/(d*conj(d))` when the denominator is a number,
+/// and leaves the node alone otherwise.
 fn quotient(node: &Expr, numer: &Expr, denom: &Expr, ctx: &Context) -> Result<Expr, EngineError> {
-    let denom_ex = to_ex_unscaled(ctx, denom)?;
+    let denom_ex = to_ex(ctx, denom)?;
     if denom_ex.is_real_valued() == Some(true) {
         return Ok(node.clone());
     }
-    let Some(parts) = real_imag_parts(&to_ex_unscaled(ctx, node)?)? else {
+    let Some(parts) = real_imag_parts(&to_ex(ctx, node)?)? else {
         if free_names(denom).is_empty() {
-            let numer_ex = to_ex_unscaled(ctx, numer)?;
+            let numer_ex = to_ex(ctx, numer)?;
             let conj = denom_ex.conjugate();
             let top = (&numer_ex * &conj).expand();
             let bottom = (&denom_ex * &conj).simplify();
@@ -169,11 +161,11 @@ fn im_term(im_expr: &Expr) -> Expr {
     mul(vec![im_expr.clone(), sym("i")])
 }
 
-/// `sqrt(re^2 + im^2)` of an `abs` target: the argument converted in `ctx` without the trig
-/// degree scaling and split into its parts (see [`real_imag_parts`]). A provably real
-/// argument, or a part that still holds a complex-part call, leaves the node unchanged.
+/// `sqrt(re^2 + im^2)` of an `abs` target: the argument converted in `ctx` (see [`to_ex`])
+/// and split into its parts (see [`real_imag_parts`]). A provably real argument, or a part
+/// that still holds a complex-part call, leaves the node unchanged.
 fn abs_rectangular(node: &Expr, arg: &Expr, ctx: &Context) -> Result<Expr, EngineError> {
-    let arg_ex = to_ex_unscaled(ctx, arg)?;
+    let arg_ex = to_ex(ctx, arg)?;
     if arg_ex.is_real_valued() == Some(true) {
         return Ok(node.clone());
     }
@@ -188,14 +180,7 @@ fn abs_rectangular(node: &Expr, arg: &Expr, ctx: &Context) -> Result<Expr, Engin
 /// ([`COMPLEX_PART_FUNCTIONS`]) anywhere below, inside a function argument included — a
 /// real/imaginary part that is not determined.
 pub(crate) fn has_part_call(expr: &Expr) -> bool {
-    match expr {
-        Expr::Node(Head::Fn(name), _) if COMPLEX_PART_FUNCTIONS.contains(&name.as_str()) => true,
-        Expr::Node(_, children) => children.iter().any(has_part_call),
-        _ => false,
-    }
-}
-
-/// A symplex value in `ctx` from `expr`'s tree, without the trig degree scaling.
-pub(crate) fn to_ex_unscaled(ctx: &Context, expr: &Expr) -> Result<Ex, EngineError> {
-    Ok(ctx.from_tree(&to_tree(expr)?))
+    expr.any(|node| {
+        matches!(node, Expr::Node(Head::Fn(name), _) if COMPLEX_PART_FUNCTIONS.contains(&name.as_str()))
+    })
 }

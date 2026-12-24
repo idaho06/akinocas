@@ -21,6 +21,7 @@ use acas_engine::EvalSettings;
 use acas_expr::{Expr, Head};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
+use symplex::num_integer::Integer;
 
 use super::lists::reduce_number;
 use super::simplify::{has_symbol, rational_literal};
@@ -107,13 +108,13 @@ fn eval_mod(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
 /// `gcd(a, b, …)` with two or more integer arguments: the greatest common divisor of all of
 /// them, never negative. `None` for any other shape, so the call stays as typed.
 fn eval_gcd(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
-    eval_n_ary(children, settings, gcd)
+    eval_n_ary(children, settings, Integer::gcd)
 }
 
 /// `lcm(a, b, …)` with two or more integer arguments: the least common multiple of all of
 /// them, never negative. `None` for any other shape, so the call stays as typed.
 fn eval_lcm(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
-    eval_n_ary(children, settings, lcm)
+    eval_n_ary(children, settings, Integer::lcm)
 }
 
 /// The n-ary integer call with two or more integer arguments: `combine` folded over them from
@@ -242,48 +243,12 @@ fn integers(children: &[Expr], settings: &EvalSettings) -> Option<Vec<BigInt>> {
 }
 
 /// The floor modulo `a mod b`: the remainder carrying the sign of `b`; `a` itself when `b` is
-/// zero.
+/// zero, which `mod_floor` does not accept.
 fn floor_mod(a: &BigInt, b: &BigInt) -> BigInt {
     if b.sign() == Sign::NoSign {
         return a.clone();
     }
-    let r = a % b;
-    if r.sign() != Sign::NoSign && r.sign() != b.sign() {
-        r + b
-    } else {
-        r
-    }
-}
-
-/// The greatest common divisor of `a` and `b`, never negative (Euclid's algorithm on the
-/// magnitudes).
-pub(crate) fn gcd(a: &BigInt, b: &BigInt) -> BigInt {
-    let mut a = abs(a);
-    let mut b = abs(b);
-    while b.sign() != Sign::NoSign {
-        let r = a % &b;
-        a = b;
-        b = r;
-    }
-    a
-}
-
-/// The least common multiple of `a` and `b`, never negative; `0` when either is `0`.
-pub(crate) fn lcm(a: &BigInt, b: &BigInt) -> BigInt {
-    if a.sign() == Sign::NoSign || b.sign() == Sign::NoSign {
-        BigInt::ZERO
-    } else {
-        // Dividing before multiplying keeps the intermediate at the size of the arguments.
-        abs(a) / gcd(a, b) * abs(b)
-    }
-}
-
-fn abs(n: &BigInt) -> BigInt {
-    if n.sign() == Sign::Minus {
-        -n
-    } else {
-        n.clone()
-    }
+    a.mod_floor(b)
 }
 
 /// An integer as the literal expression of its exact value (see [`rational_literal`]).

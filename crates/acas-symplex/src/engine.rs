@@ -6,6 +6,7 @@ use acas_engine::{
     AngleUnit, CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput,
     EngineRequest, EngineResponse, Env, EvalSettings, Precision, SimplifyOptions,
 };
+use acas_expr::build::sym;
 use acas_expr::names::{reserved_bound_variable, reserved_variable_message};
 use acas_expr::{Expr, Head, Name};
 
@@ -36,8 +37,9 @@ impl Engine for SymplexEngine {
     /// convert once here too: every expression goes to radians (see `in_radians`), the
     /// operation runs with radian settings (see `radian_settings`) so no inner pass
     /// converts anything, and each result comes back in degrees (see `to_degrees`) —
-    /// Approximate excepted, which keeps its own path (it converts through `to_ex`, and
-    /// simplifies first only what has no direct value, see `approximate_simplified`). A
+    /// Approximate excepted, which keeps its own path (it converts each subterm it values to
+    /// radians itself, see `to_radians`, and simplifies first only what has no direct value,
+    /// see `approximate_simplified`). A
     /// variable that occurs only inside angle arguments goes in as its radians self
     /// `t = x*pi/180` (see `rescaled_variables`), so the engine sees multiples of an angle,
     /// and its results convert back (see `result_to_degrees`). After a successful operation
@@ -55,9 +57,9 @@ impl Engine for SymplexEngine {
         }
         let session = &req.settings;
         let mut op = resolve_units_op(op, session);
-        let radian = (session.angle_unit == AngleUnit::Degree
-            && !matches!(op, EngineOp::Approximate { .. }))
-        .then(|| radian_settings(session));
+        let plan = OpPlan::of(&op, session);
+        let radian = (session.angle_unit == AngleUnit::Degree && plan.degree_boundary)
+            .then(|| radian_settings(session));
         // The rescaled variables are decided once per request, over all of the operation's
         // expressions, before any conversion rewrites them.
         let rescaled = if radian.is_some() {
@@ -72,14 +74,14 @@ impl Engine for SymplexEngine {
             scale_interval(&mut op, &rescaled);
         }
         let settings = radian.as_ref().unwrap_or(session);
-        let op = evaluate_lists(op, settings)?;
+        let op = evaluate_lists(op, &plan, settings)?;
         // Kept for what speaks of the relation as asked: an undecided Check echoes it, and an
         // unknown of Solve occurs in it even when evaluating it cancels the unknown.
         let asked = op.expr().clone();
         let mut warnings = Vec::new();
-        let op = evaluate_operands(op, settings, &mut warnings)?;
-        let op = evaluate_integers(op, settings);
-        refuse_absent_unknown(&asked, &op)?;
+        let op = evaluate_operands(op, &plan, settings, &mut warnings)?;
+        let op = evaluate_integers(op, &plan, settings);
+        refuse_absent_unknown(&asked, &op, &plan)?;
         let mut output = match &op {
             EngineOp::Simplify { expr, options } => {
                 evaluate_deferred(ops::simplify::run(expr, options, settings)?, settings)
@@ -102,11 +104,24 @@ impl Engine for SymplexEngine {
                 var,
                 interval,
             } => ops::solve_general::run(expr, var.as_ref(), interval.as_ref(), settings),
-            EngineOp::Check(expr) => ops::check::run(expr, settings),
+            EngineOp::Check(expr) => {
+                let (result, note) = match ops::check::decide(expr, settings)? {
+                    ops::check::Verdict::True => (sym("true"), None),
+                    ops::check::Verdict::False => (sym("false"), None),
+                    // The relation as asked, its integer calls evaluated: what an undecided
+                    // Check echoes.
+                    ops::check::Verdict::Undecided(note) => (
+                        ops::integers::evaluate(&asked, settings).unwrap_or(asked),
+                        Some(note),
+                    ),
+                };
+                Ok(EngineOutput {
+                    results: vec![result],
+                    note,
+                    warning: None,
+                })
+            }
         }?;
-        if matches!(op, EngineOp::Check(_)) && output.note.is_some() {
-            output.results = vec![ops::integers::evaluate(&asked, settings).unwrap_or(asked)];
-        }
         if !warnings.is_empty() {
             warnings.extend(output.warning.take());
             output.warning = ops::simplify::joined_warnings(&warnings);
@@ -119,17 +134,9 @@ impl Engine for SymplexEngine {
             }
         }
         let output = expand_results(output, &req.env, session)?;
-        // The precision pass of a successful Simplify, Expand, Factor, Solve or SolveGeneral;
-        // Check and the Approximate command (which approximates to its own digits) are not
-        // touched.
-        if matches!(
-            op,
-            EngineOp::Simplify { .. }
-                | EngineOp::Expand { .. }
-                | EngineOp::Factor { .. }
-                | EngineOp::Solve { .. }
-                | EngineOp::SolveGeneral { .. }
-        ) {
+        // Check and the Approximate command (which approximates to its own digits) keep their
+        // results as they are.
+        if plan.precision_pass {
             ops::approximate::apply_precision(output, session)
         } else {
             Ok(output)
@@ -146,8 +153,6 @@ impl Engine for SymplexEngine {
             ops::solve::capabilities(),
             ops::solve_general::capabilities(),
             ops::check::capabilities(),
-            ops::calculus::capabilities(),
-            ops::matrix::capabilities(),
         ];
         Capabilities(all.into_iter().flatten().collect())
     }
@@ -164,30 +169,103 @@ impl From<ConvertError> for EngineError {
     }
 }
 
-/// The operation with every evaluable command form in its expression replaced by its value, for
-/// the operations that work on an expression (Simplify, Expand, Factor, Approximate); Solve,
-/// SolveGeneral and Check keep their expression as expanded. An Approximate request passes its
-/// digits down (see [`EvalMode::Approx`]), so a count-less `iterates` compares its terms at
-/// that precision. A Simplify request passes [`EvalMode::DeferFactor`] — or, under
-/// `Precision::Approximate`, [`EvalMode::DeferFactorApprox`] with the request's
-/// `precision_digits`, so a count-less
-/// `iterates` compares its terms at that precision — so its first phase keeps a `factor` call
-/// outside every command argument as a call and the Simplify that follows keeps its value (see
-/// [`evaluate_deferred`]). In degree mode only Approximate reaches here with the session's
-/// settings — the other operations are already in radians (see [`Engine::run`]) — and only an
-/// expression holding a command form takes the angle bracket around the evaluation (see
+/// How `evaluate_operands` treats an operation's expressions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OperandPass {
+    /// The operation evaluates them in its own walk; this pass does nothing.
+    None,
+    /// Matrix arithmetic alone.
+    Matrix,
+    /// The `vector` lists first, then the calculus, whose warnings go to the caller's.
+    Full,
+}
+
+/// The per-operation rules of the engine's passes, decided once per request in one `match`
+/// on the operation that lists every variant, so a new operation cannot silently miss a pass.
+#[derive(Clone, Copy, Debug)]
+struct OpPlan {
+    /// The mode `evaluate_lists` runs with; `None` leaves the expression's command forms as
+    /// they are.
+    list_mode: Option<EvalMode>,
+    /// How `evaluate_operands` treats the operation's expressions.
+    operand_pass: OperandPass,
+    /// Whether `evaluate_integers` replaces the `mod`/`gcd`/`lcm`/`comb`/`perm` calls.
+    integer_pass: bool,
+    /// Whether `refuse_absent_unknown` checks that the unknown occurs in the relation.
+    absent_unknown_check: bool,
+    /// Whether the degree-mode boundary applies: the operation runs in radian settings with
+    /// rescaled variables, and its results convert back to degrees.
+    degree_boundary: bool,
+    /// Whether the precision pass applies to a successful operation's results.
+    precision_pass: bool,
+}
+
+impl OpPlan {
+    /// The rules of `op` under `settings`. The precision and digits the list mode reads are
+    /// the same in the session and the radian settings, so either decides them.
+    fn of(op: &EngineOp, settings: &EvalSettings) -> Self {
+        match op {
+            EngineOp::Simplify { .. } => Self {
+                list_mode: Some(match settings.precision {
+                    Precision::Approximate => {
+                        EvalMode::DeferFactorApprox(settings.precision_digits)
+                    }
+                    Precision::Exact | Precision::Mixed => EvalMode::DeferFactor,
+                }),
+                operand_pass: OperandPass::None,
+                integer_pass: false,
+                absent_unknown_check: false,
+                degree_boundary: true,
+                precision_pass: true,
+            },
+            EngineOp::Expand { .. } | EngineOp::Factor { .. } => Self {
+                list_mode: Some(EvalMode::Exact),
+                operand_pass: OperandPass::Matrix,
+                integer_pass: true,
+                absent_unknown_check: false,
+                degree_boundary: true,
+                precision_pass: true,
+            },
+            EngineOp::Approximate { digits, .. } => Self {
+                list_mode: Some(EvalMode::Approx(*digits)),
+                operand_pass: OperandPass::None,
+                integer_pass: true,
+                absent_unknown_check: false,
+                degree_boundary: false,
+                precision_pass: false,
+            },
+            EngineOp::Solve { .. } | EngineOp::SolveGeneral { .. } => Self {
+                list_mode: None,
+                operand_pass: OperandPass::Full,
+                integer_pass: true,
+                absent_unknown_check: true,
+                degree_boundary: true,
+                precision_pass: true,
+            },
+            EngineOp::Check(_) => Self {
+                list_mode: None,
+                operand_pass: OperandPass::Full,
+                integer_pass: true,
+                absent_unknown_check: false,
+                degree_boundary: true,
+                precision_pass: false,
+            },
+        }
+    }
+}
+
+/// The operation with every evaluable command form in its expression replaced by its value,
+/// when the plan gives a list mode; an operation with no list mode keeps its expression as
+/// expanded. In degree mode only Approximate reaches here with the session's settings — the
+/// other operations are already in radians (see [`Engine::run`]) — and only an expression
+/// holding a command form takes the angle bracket around the evaluation (see
 /// [`with_angle_bracket`]), so any other expression keeps the user's notation.
-fn evaluate_lists(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp, EngineError> {
-    let mode = match &op {
-        EngineOp::Approximate { digits, .. } => Some(EvalMode::Approx(*digits)),
-        EngineOp::Simplify { .. } => Some(match settings.precision {
-            Precision::Approximate => EvalMode::DeferFactorApprox(settings.precision_digits),
-            Precision::Exact | Precision::Mixed => EvalMode::DeferFactor,
-        }),
-        EngineOp::Expand { .. } | EngineOp::Factor { .. } => Some(EvalMode::Exact),
-        _ => None,
-    };
-    if let Some(mode) = mode {
+fn evaluate_lists(
+    mut op: EngineOp,
+    plan: &OpPlan,
+    settings: &EvalSettings,
+) -> Result<EngineOp, EngineError> {
+    if let Some(mode) = plan.list_mode {
         let expr = if ops::lists::contains_command(op.expr()) {
             with_angle_bracket(op.expr(), settings, |expr, settings| {
                 ops::lists::evaluate(expr, settings, mode)
@@ -236,23 +314,31 @@ fn evaluate_deferred(
 
 /// Approximate for an expression that has no direct value, such as a dot product or an integral
 /// of a derivative: it is simplified as a Simplify request is, angle bracket included (see
-/// [`with_angle_bracket`]), and that result is approximated. The simplification's warning stays
-/// on the answer.
+/// [`with_angle_bracket`]), the command calls the simplification kept are evaluated (Simplify's
+/// second phase, see [`evaluate_deferred`]), and that result is approximated. The simplification's
+/// warning stays on the answer.
 fn approximate_simplified(expr: &Expr, digits: u32, settings: &EvalSettings) -> EngineResponse {
     let mut warning = None;
     let simplified = with_angle_bracket(expr, settings, |expr, settings| {
-        let output = ops::simplify::run(expr, &SimplifyOptions::default(), settings)?;
-        let output = evaluate_deferred(output, settings)?;
-        warning = output.warning;
-        ops::lists::single_result(output.results)
+        let (result, simplified_warning) =
+            ops::simplify::simplify(expr, &SimplifyOptions::default(), settings)?;
+        warning = simplified_warning;
+        ops::lists::evaluate(&result, settings, EvalMode::Exact)
     })?;
-    let output = ops::approximate::run(&simplified, digits, settings)?;
-    Ok(EngineOutput { warning, ..output })
+    let result = ops::approximate::approximate(&simplified, digits, settings)?;
+    Ok(EngineOutput {
+        results: vec![result],
+        note: None,
+        warning,
+    })
 }
 
-/// Refuses a Solve or SolveGeneral of `op`, evaluated, whose unknown `asked` does not hold (see
+/// Refuses the operation whose unknown `asked` does not hold, when the plan checks for it (see
 /// [`ops::solve::refuse_absent_unknown`]).
-fn refuse_absent_unknown(asked: &Expr, op: &EngineOp) -> Result<(), EngineError> {
+fn refuse_absent_unknown(asked: &Expr, op: &EngineOp, plan: &OpPlan) -> Result<(), EngineError> {
+    if !plan.absent_unknown_check {
+        return Ok(());
+    }
     let vars = match op {
         EngineOp::Solve { vars, .. } => vars.as_slice(),
         EngineOp::SolveGeneral { var, .. } => var.as_slice(),
@@ -262,38 +348,36 @@ fn refuse_absent_unknown(asked: &Expr, op: &EngineOp) -> Result<(), EngineError>
 }
 
 /// The operation with the lists, matrices and integrals of its expressions evaluated (see
-/// [`ops::evaluate_operands`]), for Expand, Factor, Solve, SolveGeneral and Check; Simplify
-/// evaluates them in its own walk, and Approximate falls back to it. Expand and Factor take the
-/// matrix arithmetic alone. Solve, SolveGeneral and Check, whose expression keeps its
-/// commands, also build its `vector` lists first and take its calculus, whose warnings go to
-/// `warnings`.
+/// [`ops::evaluate_operands`]), as the plan's operand pass decides: the matrix arithmetic
+/// alone, or the `vector` lists first and then the calculus, whose warnings go to `warnings`.
 fn evaluate_operands(
     mut op: EngineOp,
+    plan: &OpPlan,
     settings: &EvalSettings,
     warnings: &mut Vec<String>,
 ) -> Result<EngineOp, EngineError> {
-    if matches!(op, EngineOp::Simplify { .. } | EngineOp::Approximate { .. }) {
-        return Ok(op);
-    }
-    let relational = !matches!(op, EngineOp::Expand { .. } | EngineOp::Factor { .. });
-    for expr in op.exprs_mut() {
-        *expr = if relational {
-            let listed = ops::lists::evaluate_vectors(expr, settings)?;
-            ops::evaluate_operands(&listed, settings, Some(warnings))?
-        } else {
-            ops::evaluate_operands(expr, settings, None)?
-        };
+    match plan.operand_pass {
+        OperandPass::None => {}
+        OperandPass::Matrix => {
+            for expr in op.exprs_mut() {
+                *expr = ops::evaluate_operands(expr, settings, None)?;
+            }
+        }
+        OperandPass::Full => {
+            for expr in op.exprs_mut() {
+                let listed = ops::lists::evaluate_vectors(expr, settings)?;
+                *expr = ops::evaluate_operands(&listed, settings, Some(warnings))?;
+            }
+        }
     }
     Ok(op)
 }
 
 /// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb`/`perm` call in its expressions
-/// replaced by its value (see `ops::integers`), for every operation except Simplify — whose
-/// walk already evaluates them (see `ops::simplify`) — so Expand, Factor, Approximate, Solve,
-/// SolveGeneral and Check see the calls as numbers. An expression with no evaluable call is
-/// left as it is.
-fn evaluate_integers(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
-    if !matches!(op, EngineOp::Simplify { .. }) {
+/// replaced by its value (see `ops::integers`), when the plan runs the integer pass. An
+/// expression with no evaluable call is left as it is.
+fn evaluate_integers(mut op: EngineOp, plan: &OpPlan, settings: &EvalSettings) -> EngineOp {
+    if plan.integer_pass {
         for expr in op.exprs_mut() {
             if let Some(evaluated) = ops::integers::evaluate(expr, settings) {
                 *expr = evaluated;

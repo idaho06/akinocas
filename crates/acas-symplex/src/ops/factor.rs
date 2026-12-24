@@ -38,17 +38,26 @@ pub(crate) fn capabilities() -> Vec<Capability> {
     ]
 }
 
-/// Factors `expr` as far as `amount`, with respect to `vars` (empty means all free variables,
-/// for all free variables. A relation is factored side by side, keeping the head the user typed.
+/// Factors `expr` as far as `amount`, with respect to `vars` (empty means
+/// all free variables). A relation is factored side by side, keeping the head the user typed.
+pub(crate) fn factor(
+    expr: &Expr,
+    amount: FactorAmount,
+    vars: &[Name],
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    super::per_side(expr, |e| one(e, amount, vars, settings))
+}
+
+/// A Factor request's output: [`factor`]'s one result, no note, no warning.
 pub(crate) fn run(
     expr: &Expr,
     amount: FactorAmount,
     vars: &[Name],
     settings: &EvalSettings,
 ) -> EngineResponse {
-    let result = super::per_side(expr, |e| one(e, amount, vars, settings))?;
     Ok(EngineOutput {
-        results: vec![result],
+        results: vec![factor(expr, amount, vars, settings)?],
         note: None,
         warning: None,
     })
@@ -57,8 +66,8 @@ pub(crate) fn run(
 /// Factors one non-relation expression. An integer ≥ 2, or a constant expression that evaluates to
 /// one (see [`constant_integer`]), goes to [`factor_integer`]; anything
 /// else runs in a fresh symplex context (see [`declared_context`]) as in Simplify: the free
-/// variables are declared and the expression is converted with trig arguments in radians
-/// (see [`to_ex`]). raDical and Complex declare the one variable complex instead (see
+/// variables are declared and the expression is converted (see
+/// [`to_ex`]). raDical and Complex declare the one variable complex instead (see
 /// [`declare_except`]), so that solving the factors finds their complex roots too.
 fn one(
     expr: &Expr,
@@ -79,13 +88,13 @@ fn one(
         }
         _ => declared_context(expr, settings)?,
     };
-    let ex = to_ex(&ctx, expr, settings)?;
+    let ex = to_ex(&ctx, expr)?;
     match amount {
         FactorAmount::Trivial => trivial(&ex, expr),
-        FactorAmount::Squarefree => squarefree(&ctx, &ex, &var_set, expr, settings),
-        FactorAmount::Rational => rational(&ctx, &ex, &var_set, expr, settings),
+        FactorAmount::Squarefree => squarefree(&ctx, &ex, &var_set, expr),
+        FactorAmount::Rational => rational(&ctx, &ex, &var_set, expr),
         FactorAmount::Radical | FactorAmount::Complex => {
-            extension::run(&ctx, &ex, &var_set, amount, expr, settings)
+            extension::run(&ctx, &ex, &var_set, amount, expr)
         }
     }
 }
@@ -115,9 +124,10 @@ fn constant_integer(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Opti
     let candidate = match expr {
         Expr::Int(n) => n.clone(),
         Expr::Node(..) if vars.is_empty() && !has_free_variable(expr) => {
-            let output = super::simplify::run(expr, &SimplifyOptions::default(), settings).ok()?;
-            match output.results.as_slice() {
-                [Expr::Int(n)] => n.clone(),
+            let (simplified, _) =
+                super::simplify::simplify(expr, &SimplifyOptions::default(), settings).ok()?;
+            match simplified {
+                Expr::Int(n) => n,
                 _ => return None,
             }
         }
@@ -145,7 +155,6 @@ fn squarefree(
     ex: &Ex,
     vars: &BTreeSet<&str>,
     input: &Expr,
-    settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
     let Some(var) = single_var(vars) else {
         if vars.is_empty() {
@@ -168,7 +177,7 @@ fn squarefree(
     for (part, mult) in &parts {
         factors.push(power(to_expr(part)?, *mult));
     }
-    Ok(join(content, factors, Some(var), ctx, settings))
+    Ok(join(content, factors, Some(var), ctx))
 }
 
 /// Rational: the content and the irreducible factors over the rationals — `factor(var)` with
@@ -185,7 +194,6 @@ fn rational(
     ex: &Ex,
     vars: &BTreeSet<&str>,
     input: &Expr,
-    settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
     let var = single_var(vars);
     let (_, denom) = ex.as_numer_denom();
@@ -199,17 +207,14 @@ fn rational(
     if quotient && !is_constant_ex(&denom)? {
         let (nc, nf, _) = rational_parts(ctx, &numer, var)?;
         let (dc, df, _) = rational_parts(ctx, &denom, var)?;
-        return Ok(present(div(
-            join(nc, nf, var, ctx, settings),
-            join(dc, df, var, ctx, settings),
-        )));
+        return Ok(present(div(join(nc, nf, var, ctx), join(dc, df, var, ctx))));
     }
     let (content, factors, changed) = rational_parts(ctx, &target, var)?;
     if !quotient && content.is_none() && !changed {
         // Nothing to factor: an echo.
         return Ok(input.clone());
     }
-    Ok(join(content, factors, var, ctx, settings))
+    Ok(join(content, factors, var, ctx))
 }
 
 /// Whether the typed input `expr` is a top-level quotient with a non-constant denominator.
@@ -234,7 +239,7 @@ fn rational_parts(
         Some(v) => inner.factor(&ctx.symbol(v)),
         None => inner.factor_all(),
     };
-    let changed = from_ex(&factored)? != from_ex(&inner)?;
+    let changed = factored != inner;
     let factors = flatten_top(to_expr(&factored)?);
     let content = content_of(&gcd)?;
     Ok((content, factors, changed))
@@ -249,27 +254,21 @@ fn content_of(ex: &Ex) -> Result<Option<Expr>, EngineError> {
 
 /// The content (when not a unit) and the factors as one product in the canonical order (see
 /// [`assemble`]).
-fn join(
-    content: Option<Expr>,
-    factors: Vec<Expr>,
-    var: Option<&str>,
-    ctx: &Context,
-    settings: &EvalSettings,
-) -> Expr {
+fn join(content: Option<Expr>, factors: Vec<Expr>, var: Option<&str>, ctx: &Context) -> Expr {
     let mut all = Vec::new();
     if let Some(c) = content {
         all.push(c);
     }
     all.extend(factors);
-    assemble(all, var, ctx, settings)
+    assemble(all, var, ctx)
 }
 
 /// The factors as one product in the canonical order (see [`order_factors`]), presented. The product
 /// is built in our AST, never from symplex values: symplex distributes a number times a sum,
 /// so `2*(2*x + 3*y)` would collapse back to `4*x + 6*y`.
-fn assemble(factors: Vec<Expr>, var: Option<&str>, ctx: &Context, settings: &EvalSettings) -> Expr {
+fn assemble(factors: Vec<Expr>, var: Option<&str>, ctx: &Context) -> Expr {
     let mut factors = factors;
-    order_factors(&mut factors, var, ctx, settings);
+    order_factors(&mut factors, var, ctx);
     present(product(factors))
 }
 
@@ -285,12 +284,7 @@ fn assemble(factors: Vec<Expr>, var: Option<&str>, ctx: &Context, settings: &Eva
 /// Factors that are not polynomials in the variable keep symplex's order at the end. With
 /// several variables nothing moves here: the presentation pass (see [`present`]) puts the
 /// numbers first.
-fn order_factors(
-    factors: &mut Vec<Expr>,
-    var: Option<&str>,
-    ctx: &Context,
-    settings: &EvalSettings,
-) {
+fn order_factors(factors: &mut Vec<Expr>, var: Option<&str>, ctx: &Context) {
     let Some(var) = var else {
         // Several variables: the factors keep symplex's order; the presentation pass puts the
         // numbers first.
@@ -315,12 +309,12 @@ fn order_factors(
                 // A constant base: not a polynomial factor in the variable.
                 rest.push(factor);
             } else if k == BigInt::ONE && d == 1 {
-                linear.push((numeric_key(ctx, settings, &coeffs[0]), factor));
+                linear.push((numeric_key(ctx, &coeffs[0]), factor));
             } else {
                 higher.push(HigherFactor {
                     total: k * BigInt::from(d),
                     degree: d,
-                    key: numeric_key(ctx, settings, &coeffs[d - 1]),
+                    key: numeric_key(ctx, &coeffs[d - 1]),
                     factor,
                 });
             }
@@ -382,8 +376,8 @@ fn bare_var_power(factor: &Expr, var: &str) -> Option<BigInt> {
 /// The numeric value of a constant, for the factor-order keys: the expression converted in
 /// `ctx` and evaluated to a complex number; `None` when it has free variables or does not
 /// evaluate.
-fn numeric_key(ctx: &Context, settings: &EvalSettings, e: &Expr) -> Option<Complex64> {
-    to_ex(ctx, e, settings).ok()?.eval_complex64().ok()
+fn numeric_key(ctx: &Context, e: &Expr) -> Option<Complex64> {
+    to_ex(ctx, e).ok()?.eval_complex64().ok()
 }
 
 /// The descending order of two precomputed factor keys (see [`cmp_constant_desc`]); a

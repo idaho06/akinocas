@@ -96,13 +96,13 @@ fn attempt(
     ) {
         return Ok(direct);
     }
-    let Some(scale) = AngleScale::of(expr, unknown, settings) else {
+    let Some(scale) = AngleScale::of(expr, unknown) else {
         return Ok(direct);
     };
     let scaled_ast = equation(&scale.equation)?;
     match attempt_as_written(&scale.equation, &scaled_ast, unknown, settings)? {
         Attempt::Solved(ctx, Ok(mut general)) => {
-            general.solutions = scale.unscale(&ctx, &general.solutions, settings)?;
+            general.solutions = scale.unscale(&ctx, &general.solutions)?;
             Ok(Attempt::Solved(ctx, Ok(general)))
         }
         _ => Ok(direct),
@@ -124,7 +124,7 @@ fn attempt_as_written(
         } else {
             declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
         }
-        let simplified = equation_ast.to_ex(&ctx, settings)?.simplify();
+        let simplified = equation_ast.to_ex(&ctx)?.simplify();
         Ok((ctx, simplified))
     };
     let complex = unknown_is_complex(unknown, settings);
@@ -164,22 +164,22 @@ fn solve_in_interval(
     // expression converts in the same context.
     let names = vector(vec![expr.clone(), lower.clone(), upper.clone()]);
     declare_forced(&ctx, &names, settings, unknown, &[Assumption::Real])?;
-    let equation_ex = equation_ast.to_ex(&ctx, settings)?;
-    let lo_ex = to_ex(&ctx, lower, settings)?.simplify();
-    let hi_ex = to_ex(&ctx, upper, settings)?.simplify();
+    let equation_ex = equation_ast.to_ex(&ctx)?;
+    let lo_ex = to_ex(&ctx, lower)?.simplify();
+    let hi_ex = to_ex(&ctx, upper)?.simplify();
 
     check_limits(&lo_ex, &hi_ex)?;
 
     let var_ex = ctx.symbol(unknown);
     let mut solutions = finite_solutions(&ctx, &equation_ex, &var_ex, &lo_ex, &hi_ex);
     if solutions.is_none()
-        && let Some(scale) = AngleScale::of(expr, unknown, settings)
+        && let Some(scale) = AngleScale::of(expr, unknown)
     {
-        let scaled_ex = equation(&scale.equation)?.to_ex(&ctx, settings)?;
-        let lo = scale.scale(&ctx, &lo_ex, settings)?;
-        let hi = scale.scale(&ctx, &hi_ex, settings)?;
+        let scaled_ex = equation(&scale.equation)?.to_ex(&ctx)?;
+        let lo = scale.scale(&ctx, &lo_ex)?;
+        let hi = scale.scale(&ctx, &hi_ex)?;
         if let Some(values) = finite_solutions(&ctx, &scaled_ex, &var_ex, &lo, &hi) {
-            solutions = Some(scale.unscale(&ctx, &values, settings)?);
+            solutions = Some(scale.unscale(&ctx, &values)?);
         }
     }
 

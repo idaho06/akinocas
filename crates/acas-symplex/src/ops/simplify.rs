@@ -39,24 +39,35 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 }
 
 /// Simplifies one expression with the given options; every combination of the listed modes runs.
-/// A relation is simplified side by side, keeping the head the user typed.
+/// A relation is simplified side by side, keeping the head the user typed. The joined warning of
+/// the walk (see [`joined_warnings`]) comes back with the one result.
 ///
 /// A vector or matrix is simplified entry by entry, keeping its shape, and a node
 /// with a vector or matrix below it keeps its head with simplified children; everything else
 /// runs the pipeline below in a fresh symplex context with its free variables declared (see
 /// [`declared_context`]):
+pub(crate) fn simplify(
+    expr: &Expr,
+    options: &SimplifyOptions,
+    settings: &EvalSettings,
+) -> Result<(Expr, Option<String>), EngineError> {
+    let mut warnings = Vec::new();
+    let walked = walk(expr, settings, &mut warnings)?;
+    let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
+    Ok((result, joined_warnings(&warnings)))
+}
+
+/// A Simplify request's output: [`simplify`]'s one result and its warning, no note.
 pub(crate) fn run(
     expr: &Expr,
     options: &SimplifyOptions,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    let mut warnings = Vec::new();
-    let walked = walk(expr, settings, &mut warnings)?;
-    let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
+    let (result, warning) = simplify(expr, options, settings)?;
     Ok(EngineOutput {
         results: vec![result],
         note: None,
-        warning: joined_warnings(&warnings),
+        warning,
     })
 }
 
@@ -79,19 +90,11 @@ fn walk(
     settings: &EvalSettings,
     warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
-    let expr = match expr {
-        Expr::Node(head, children) => Expr::Node(
-            head.clone(),
-            children
-                .iter()
-                .map(|child| walk(child, settings, warnings))
-                .collect::<Result<Vec<_>, EngineError>>()?,
-        ),
-        leaf => leaf.clone(),
-    };
-    let expr = super::calculus::eval(expr, settings, warnings)?;
-    let expr = super::matrix::eval(expr, settings)?;
-    Ok(super::integers::eval(&expr, settings).unwrap_or(expr))
+    expr.try_map_bottom_up(|node| {
+        let node = super::calculus::eval(node, settings, warnings)?;
+        let node = super::matrix::eval(node, settings)?;
+        Ok(super::integers::eval(&node, settings).unwrap_or(node))
+    })
 }
 
 /// Simplifies one non-relation expression in a fresh symplex context with its free variables
@@ -99,7 +102,7 @@ fn walk(
 /// `Branch::Any` the force-denesting of powers (see [`force_denest`]), then the evaluation of
 /// the positive integer powers of numeric complex bases (see [`eval_complex_powers`]), the
 /// rectangular form of complex quotients and of `abs` (see [`super::complex::rectangular`]), then —
-/// in the main context — the conversion with trig arguments in radians (see [`to_ex`]),
+/// in the main context — the conversion (see [`to_ex`]),
 /// `simplify()`, the half-turn reduction of an integer multiple of pi inside a trig argument
 /// (see [`super::trig::reduce_half_turns`], simplified once more when it reduces something),
 /// the radical evaluation of the angle functions at special denominators
@@ -130,7 +133,7 @@ fn simplify_one(
     // by entry, keeping its head and shape. So is a node holding a `piecewise` with an undefined
     // condition: symplex would decide that condition and drop its case.
     if let Expr::Node(head, children) = expr
-        && (contains_matrix(expr) || has_undefined_condition(expr, settings))
+        && (expr.any(super::matrix::is_matrix) || has_undefined_condition(expr, settings))
     {
         if matches!(head, Head::Fn(name) if is_piecewise_function(name.as_str())) {
             return simplify_piecewise(expr, head, children, options, settings);
@@ -146,14 +149,16 @@ fn simplify_one(
         Branch::Any => force_denest(&rewritten, settings)?,
         _ => rewritten,
     };
-    let rewritten = if contains_pow(&rewritten) {
+    // The complex-power rewrite is skipped when there is no `Pow` node, so the tree is not
+    // rebuilt for nothing.
+    let rewritten = if rewritten.any(|node| matches!(node, Expr::Node(Head::Pow, _))) {
         eval_complex_powers(&rewritten)
     } else {
         rewritten
     };
     let rewritten = super::complex::rectangular(&rewritten, settings)?;
     let ctx = declared_context(&rewritten, settings)?;
-    let mut ex = to_ex(&ctx, &rewritten, settings)?.simplify();
+    let mut ex = to_ex(&ctx, &rewritten)?.simplify();
     if let Some(reduced) = super::trig::reduce_half_turns(&ex, &ctx) {
         ex = reduced.simplify();
     }
@@ -233,12 +238,12 @@ fn has_undefined_condition(expr: &Expr, settings: &EvalSettings) -> bool {
         };
         head.is_relation()
             && declared_context(condition, settings).is_ok_and(|ctx| {
-                sides.iter().any(|side| {
-                    to_ex(&ctx, side, settings).is_ok_and(|ex| super::check::is_undefined(&ex))
-                })
+                sides
+                    .iter()
+                    .any(|side| to_ex(&ctx, side).is_ok_and(|ex| super::check::is_undefined(&ex)))
             })
     };
-    super::any_node(expr, &|node| {
+    expr.any(|node| {
         matches!(node, Expr::Node(Head::Fn(name), args)
             if is_piecewise_function(name.as_str())
                 && args.iter().skip(1).step_by(2).any(undefined))
@@ -251,16 +256,10 @@ fn decide(condition: &Expr, settings: &EvalSettings) -> Option<bool> {
     if has_free_variable(condition) {
         return None;
     }
-    super::check::verdict_of(&super::check::run(condition, settings).ok()?)
-}
-
-/// Whether `expr` is or contains a `Vector` or `Matrix` node (such a subtree has no symplex
-/// tree, so it is simplified structurally, entry by entry).
-fn contains_matrix(expr: &Expr) -> bool {
-    match expr {
-        Expr::Node(Head::Vector | Head::Matrix, _) => true,
-        Expr::Node(_, children) => children.iter().any(contains_matrix),
-        _ => false,
+    match super::check::decide(condition, settings).ok()? {
+        super::check::Verdict::True => Some(true),
+        super::check::Verdict::False => Some(false),
+        super::check::Verdict::Undecided(_) => None,
     }
 }
 
@@ -272,8 +271,7 @@ fn contains_matrix(expr: &Expr) -> bool {
 /// complex, and `powdenest(true)` treats such a symbol as positive, so `sqrt(x^2)` → `x`,
 /// `(x^3)^(1/3)` → `x`, `sqrt(x^2*y^2)` → `x*y`, `sqrt(4*x^2)` → `2*x`. A variable that keeps its
 /// assumption is not forced: with `x < 0` declared, `sqrt(x^2)` is already `abs(x)` at the
-/// conversion, and the normal simplify in the main context gives `-x`. The trig arguments are
-/// not put in radians here — the main pass below does that once. Returns the denested
+/// conversion, and the normal simplify in the main context gives `-x`. Returns the denested
 /// expression.
 fn force_denest(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = new_context();
@@ -282,7 +280,7 @@ fn force_denest(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineErro
             declare(&ctx, &Expr::Sym(Name::new(name)), settings)?;
         }
     }
-    let ex = ctx.from_tree(&to_tree(expr)?).powdenest(true);
+    let ex = to_ex(&ctx, expr)?.powdenest(true);
     from_ex(&ex)
 }
 
@@ -292,20 +290,16 @@ fn force_denest(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineErro
 /// Principal's explicit principal value, Real's real value where one exists. Bottom-up, so
 /// a root inside a root's base is rewritten first.
 fn branch_rewrite(expr: &Expr, branch: Branch) -> Result<Expr, EngineError> {
-    match expr {
-        Expr::Node(head, children) => {
-            let children = children
-                .iter()
-                .map(|child| branch_rewrite(child, branch))
-                .collect::<Result<Vec<_>, EngineError>>()?;
-            let node = Expr::Node(head.clone(), children);
-            match numeric_root(&node) {
-                Some(exp) => root_value(&node, &exp, branch),
-                None => Ok(node),
-            }
+    expr.try_map_bottom_up(|node| {
+        // A leaf is no numeric root: it keeps its form.
+        let Expr::Node(..) = &node else {
+            return Ok(node);
+        };
+        match numeric_root(&node) {
+            Some(exp) => root_value(&node, &exp, branch),
+            None => Ok(node),
         }
-        leaf => Ok(leaf.clone()),
-    }
+    })
 }
 
 /// The value of a numeric root of a negative number under `branch`: Principal's explicit
@@ -390,11 +384,7 @@ fn numeric_root(expr: &Expr) -> Option<BigRational> {
 /// Shared with the integer pass, which never reduces an argument that has one (see
 /// [`super::integers`]).
 pub(crate) fn has_symbol(expr: &Expr) -> bool {
-    match expr {
-        Expr::Sym(_) => true,
-        Expr::Node(_, children) => children.iter().any(has_symbol),
-        _ => false,
-    }
+    expr.any(|node| matches!(node, Expr::Sym(_)))
 }
 
 /// The exact value of a literal number: an `Int`, `Rational` or `Decimal`, or a `Neg`, `Mul` or
@@ -439,37 +429,20 @@ pub(crate) fn numeric_value(expr: &Expr) -> Option<BigRational> {
 /// the value is computed here instead.
 const MAX_COMPLEX_POWER: u64 = 1000;
 
-/// Whether `expr` has a `Pow` node anywhere, so the rewrite that evaluates numeric complex
-/// powers is skipped, without rebuilding the tree, when there is none.
-fn contains_pow(expr: &Expr) -> bool {
-    match expr {
-        Expr::Node(Head::Pow, _) => true,
-        Expr::Node(_, children) => children.iter().any(contains_pow),
-        _ => false,
-    }
-}
-
 /// Evaluates every `Pow` node whose base is a numeric complex number and whose exponent is a
 /// positive integer of at most [`MAX_COMPLEX_POWER`], bottom-up, with exact rational complex
 /// arithmetic: `(1 + i)^5` → `-4 - 4*i`. Anything else keeps its node.
 fn eval_complex_powers(expr: &Expr) -> Expr {
-    match expr {
-        Expr::Node(head, children) => {
-            let node = Expr::Node(
-                head.clone(),
-                children.iter().map(eval_complex_powers).collect(),
-            );
-            // Only a `Pow` node is evaluated — as the complex value `complex_value` computes
-            // for it — any other node keeps its shape.
-            if let Expr::Node(Head::Pow, _) = &node
-                && let Some((re, im)) = complex_value(&node)
-            {
-                return complex_expr(re, im);
-            }
-            node
+    expr.map_bottom_up(|node| {
+        // Only a `Pow` node is evaluated — as the complex value `complex_value` computes
+        // for it — any other node keeps its shape.
+        if let Expr::Node(Head::Pow, _) = &node
+            && let Some((re, im)) = complex_value(&node)
+        {
+            return complex_expr(re, im);
         }
-        leaf => leaf.clone(),
-    }
+        node
+    })
 }
 
 /// The exponent of a numeric complex power as a `u64`: a positive integer of at most
