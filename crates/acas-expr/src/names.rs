@@ -89,15 +89,16 @@ pub const SPECIAL_FUNCTIONS: &[&str] = &[
 /// acas-symplex's `to_tree`/`from_tree`).
 pub const TRANSPOSE_FUNCTION: &str = "transpose";
 
-/// The matrix function names: `det`, `row_reduce`, `rank`, `nullspace`,
-/// `eigenvalues`, `charpoly` and `transpose`. They are built-in functions like the ones in
-/// [`BUILTIN_FUNCTIONS`] — known names in every mode, so in character mode `det` is the
-/// function, not `d·e·t`, and `row_reduce` (with its `_`) lexes as one name and is never split.
+/// The matrix function names: `det`, `row_reduce`, `rank`, `nullspace`, `adjugate`, `minor`,
+/// `cofactor`, `eigenvalues`, `charpoly`, `transpose`, `trace`, `dimension`, `identity_matrix`,
+/// `element` and `cross`. They are built-in functions like the ones in [`BUILTIN_FUNCTIONS`] —
+/// known names in every mode, so in character mode `det` is the function, not `d·e·t`, and
+/// `row_reduce` (with its `_`) lexes as one name and is never split.
 #[rustfmt::skip]
 pub const MATRIX_FUNCTIONS: &[&str] = &[
     // matrix
-    "det", "row_reduce", "rank", "nullspace", "eigenvalues", "charpoly", TRANSPOSE_FUNCTION,
-    "trace", "dimension", "identity_matrix", "element", "cross",
+    "det", "row_reduce", "rank", "nullspace", "adjugate", "minor", "cofactor", "eigenvalues",
+    "charpoly", TRANSPOSE_FUNCTION, "trace", "dimension", "identity_matrix", "element", "cross",
 ];
 
 /// The name of the solve function: `solve(eq, x)` and `solve(eq, [x, y])` solve an equation
@@ -394,7 +395,8 @@ pub(crate) fn needs_parentheses(name: &str) -> bool {
 /// (`iterate(f, x, x0, n)`); `solve` exactly 2 (`solve(eq, x)`, `solve(eq, [x, y])`);
 /// `piecewise` at least 2 (`piecewise(v1, c1, …)`, an odd count adding a final `else`
 /// value); `if` takes 1 or 3 (`if(r)` is `piecewise(1, r, 0)`, `if(r, t, f)` is
-/// `piecewise(t, r, f)`); `factor` and `expand` exactly 1, like every built-in not listed
+/// `piecewise(t, r, f)`); `minor` and `cofactor` exactly 3 (`minor(m, i, j)` and
+/// `cofactor(m, i, j)`); `factor` and `expand` exactly 1, like every built-in not listed
 /// above.
 pub fn builtin_accepts(name: &str, n: usize) -> bool {
     match name {
@@ -402,6 +404,7 @@ pub fn builtin_accepts(name: &str, n: usize) -> bool {
         "comb" | "perm" | "cross" | "mod" | "Beta" | "KroneckerDelta" | "Polygamma" => n == 2,
         "chi" => n == 3,
         "element" => (2..=3).contains(&n),
+        "minor" | "cofactor" => n == 3,
         "charpoly" => (1..=2).contains(&n),
         IF_FUNCTION => n == 1 || n == 3,
         "max" | "min" | "gcd" | "lcm" => n >= 2,
