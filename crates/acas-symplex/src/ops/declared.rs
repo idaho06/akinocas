@@ -10,7 +10,7 @@ use acas_expr::build::int;
 use acas_expr::{Expr, print_canonical};
 use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
-use symplex::expr::Ex;
+use symplex::expr::{Ex, SetEx};
 
 use crate::context::{from_ex, to_ex};
 
@@ -127,47 +127,43 @@ impl Declared {
         (!undecided).then_some(true)
     }
 
+    /// The declared range as a set of `ctx`, a missing end being the matching infinity: the
+    /// whole real line when no bound is declared, `None` when a bound does not convert.
+    pub(crate) fn interval(&self, ctx: &Context) -> Option<SetEx> {
+        let end = |bound: &Option<Bound>, missing: Ex| match bound {
+            Some(bound) => to_ex(ctx, &bound.value).ok(),
+            None => Some(missing),
+        };
+        let kind = IntervalKind::from_open_ends(
+            self.lower.as_ref().is_some_and(|bound| !bound.closed),
+            self.upper.as_ref().is_some_and(|bound| !bound.closed),
+        );
+        Some(ctx.interval(
+            &end(&self.lower, ctx.neg_infinity())?,
+            &end(&self.upper, ctx.infinity())?,
+            kind,
+        ))
+    }
+
     /// The bounds check: the interval of both ends first — it decides numeric values,
     /// radicals and `RootOf` roots — and when it cannot decide, each bound by the sign of
     /// the difference, so `sqrt(a)` with `a > 0` declared is in `x > 0` and `-sqrt(a)` out.
     fn within(&self, ctx: &Context, value: &Ex) -> Option<bool> {
-        let lo = self
-            .lower
-            .as_ref()
-            .and_then(|bound| to_ex(ctx, &bound.value).ok());
-        let hi = self
-            .upper
-            .as_ref()
-            .and_then(|bound| to_ex(ctx, &bound.value).ok());
-        // The interval decides both ends at once when every declared bound converts; a
-        // missing end is the matching infinity.
-        if self.lower.is_some() == lo.is_some() && self.upper.is_some() == hi.is_some() {
-            let kind = IntervalKind::from_open_ends(
-                self.lower.as_ref().is_some_and(|bound| !bound.closed),
-                self.upper.as_ref().is_some_and(|bound| !bound.closed),
-            );
-            let lo_ex = lo.clone().unwrap_or_else(|| ctx.neg_infinity());
-            let hi_ex = hi.clone().unwrap_or_else(|| ctx.infinity());
-            let decided = ctx.interval(&lo_ex, &hi_ex, kind).contains(value);
-            if decided.is_some() {
-                return decided;
-            }
+        if let Some(decided) = self.interval(ctx).and_then(|set| set.contains(value)) {
+            return Some(decided);
         }
         // Per bound, by the sign of `value - c`; a declared bound that does not convert is
         // undecided.
         let mut undecided = false;
-        for (bound, c, lower) in [
-            (self.lower.as_ref(), lo.as_ref(), true),
-            (self.upper.as_ref(), hi.as_ref(), false),
-        ] {
+        for (bound, lower) in [(self.lower.as_ref(), true), (self.upper.as_ref(), false)] {
             let Some(bound) = bound else {
                 continue;
             };
-            let Some(c) = c else {
+            let Ok(c) = to_ex(ctx, &bound.value) else {
                 undecided = true;
                 continue;
             };
-            match sign_of_difference(value, c, lower, bound.closed) {
+            match sign_of_difference(value, &c, lower, bound.closed) {
                 Some(false) => return Some(false),
                 Some(true) => {}
                 None => undecided = true,
