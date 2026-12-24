@@ -1,5 +1,5 @@
 //! The plot commands: `P` adds the highlighted entry — or the selected part — to the plot, with
-//! the session's definitions expanded; it takes the expression as written and needs the engine
+//! the definitions above it expanded; it takes the expression as written and needs the engine
 //! only for one that cannot be plotted so. The first `P` opens the pane at its last visible
 //! place and enters Plot mode. Plot mode's keys and the pane's mouse actions live in `mode`; the
 //! forms of `plot.options` and of a parametric `plot.add` live in `forms`.
@@ -97,10 +97,11 @@ pub(crate) fn run(state: &mut AppState, id: &str) -> Option<Vec<Effect>> {
 
 /// `plot.add` (P; the Plot menu's Plot selection): the highlighted entry's expression — the
 /// selected part in Select mode, the whole entry otherwise ([`select::command_target`]) — as
-/// one or more curves of the plot: the target with the definitions expanded, split into every
-/// expression to plot by [`acas_plot::plot_targets`] (a `vector(…)` family, a point set, a
-/// list), each classified and compiled as acas-plot says. A target whose definitions cannot be
-/// expanded is refused with `Plot: <reason>` and nothing changes — no curve, no pane, no mode.
+/// one or more curves of the plot: the target with the definitions above the entry expanded,
+/// split into every expression to plot by [`acas_plot::plot_targets`] (a `vector(…)` family, a
+/// point set, a list), each classified and compiled as acas-plot says. A target whose
+/// definitions cannot be expanded is refused with `Plot: <reason>` and nothing changes — no
+/// curve, no pane, no mode.
 /// The pane opens where it was last visible when it is Hidden, Beside at first. When any target
 /// is parametric, ALL the curves first wait for the range form of the first parametric target's
 /// parameter — nothing is added yet — which opens at once, or once an open form closes (see
@@ -117,7 +118,7 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     };
     let source = state.highlight;
     let (target, _) = select::command_target(expr, state.selection.as_ref());
-    let expanded = match expand(state, &target) {
+    let expanded = match expand(state, &target, source) {
         Ok(expanded) => expanded,
         Err(error) => {
             state.error(format!("Plot: {error}"));
@@ -135,9 +136,11 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     crate::run::start_plot_simplify(state, expanded, source)
 }
 
-/// The reply of a `plot.add` Simplify job: the engine's first result `expr` is expanded, split,
-/// classified and compiled as [`add`] does with its target, and added as the source entry `source`'s curves — a parametric result through its range form. A result
-/// that cannot be plotted is refused with `Plot: <reason>` and nothing changes. The engine's
+/// The reply of a `plot.add` Simplify job: the engine's first result `expr` is expanded with
+/// the definitions above the source entry `source`, split, classified and compiled as [`add`]
+/// does with its target, and added as the source entry `source`'s curves — a parametric result
+/// through its range form. A result that cannot be plotted is refused with `Plot: <reason>`
+/// and nothing changes. The engine's
 /// `note` or `warning`, when there is one, is shown once the curves are decided — the warning as
 /// a warning, winning over the note (see [`AppState::show_engine_note`]). A job's reply finds
 /// no pending job (it is already taken out), so the demo stop on the way into Plot mode
@@ -149,7 +152,7 @@ pub(crate) fn add_simplified(
     note: Option<String>,
     warning: Option<String>,
 ) {
-    match expand(state, &expr).and_then(|expanded| plot_targets_of(state, &expanded)) {
+    match expand(state, &expr, source).and_then(|expanded| plot_targets_of(state, &expanded)) {
         Ok(targets) => {
             let _ = add_targets(state, targets, source);
             state.show_engine_note(note, warning);
@@ -269,9 +272,10 @@ fn plotted_index(state: &AppState, curve: &Curve) -> Option<usize> {
     })
 }
 
-/// `target` with the session's definitions expanded, or why it cannot be.
-fn expand(state: &AppState, target: &Expr) -> Result<Expr, String> {
-    env_from(state.session.definitions())
+/// `target` with the definitions above the source entry `source` expanded — the whole
+/// session's for `None` — or why it cannot be.
+fn expand(state: &AppState, target: &Expr, source: Option<EntryId>) -> Result<Expr, String> {
+    env_from(&state.session.definitions_for(source))
         .expand(target)
         .map_err(|error| error.to_string())
 }

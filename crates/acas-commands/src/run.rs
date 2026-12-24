@@ -376,7 +376,12 @@ pub(crate) fn start_plot_simplify(
     expr: Expr,
     source: Option<EntryId>,
 ) -> Vec<Effect> {
-    match request(state, simplify_op(expr), state.prefs.default_digits()) {
+    match request(
+        state,
+        simplify_op(expr),
+        state.prefs.default_digits(),
+        source,
+    ) {
         Ok(request) => start_job(
             state,
             &CommandId::new("plot.add"),
@@ -435,7 +440,9 @@ pub(crate) fn start_mcp(
     // An MCP request's job takes the MCP's own default digits; the window's preference is the
     // default of a job it started.
     let style = reply_style(state, &op, MCP_DEFAULT_DIGITS);
-    match request(state, op, MCP_DEFAULT_DIGITS) {
+    // An MCP request acts at the end of the session: no source entry, so the whole session's
+    // definitions and declarations apply.
+    match request(state, op, MCP_DEFAULT_DIGITS, None) {
         Ok(mut engine_request) => {
             engine_request.time_limit_ms = options.time_limit_ms;
             if let Some(order) = options.order {
@@ -656,7 +663,7 @@ fn start(
         transient: false,
         style: reply_style(state, &op, default_digits),
     });
-    match request(state, op, default_digits) {
+    match request(state, op, default_digits, target.source) {
         Ok(request) => start_job(state, &spec.id, target, kind, request, mcp),
         Err(error) => {
             state.error(error_message(
@@ -674,10 +681,12 @@ fn start(
     }
 }
 
-/// The engine request for `op`: the session's definitions and settings — with the session's
-/// assumptions, so the declarations reach the engine —
-/// and the preferred time limit. The significant digits fall back to `default_digits`, the
-/// surface's own default when the session does not set `digits` — the window's preference, or
+/// The engine request for `op` acting on the source entry `source`: the definitions and
+/// declarations strictly above it — the whole session's for `None` and for an id not in the
+/// session, so what acts with no source entry reads them all — and the session's settings
+/// with those assumptions, so the declarations reach the engine, and the preferred time
+/// limit. The significant digits fall back to `default_digits`, the surface's own default
+/// when the session does not set `digits` — the window's preference, or
 /// [`MCP_DEFAULT_DIGITS`] for a job an MCP request started. Off base 10 an approximation is
 /// sent with enough decimal digits for its `digits` in the output base, and so is the
 /// precision the settings carry; [`working_digits`] sends base 10's digits unchanged. An
@@ -686,11 +695,12 @@ fn request(
     state: &AppState,
     op: EngineOp,
     default_digits: u32,
+    source: Option<EntryId>,
 ) -> Result<EngineRequest, EngineError> {
-    // The session's assumptions — the settings' own plus each declaration entry's — go with
-    // the request, so the declarations reach the engine.
+    // The assumptions of the declarations above the source entry — the settings' own plus
+    // each declaration entry's — go with the request, so the declarations reach the engine.
     let mut settings = state.session.settings().clone();
-    settings.assumptions = state.session.assumptions();
+    settings.assumptions = state.session.assumptions_for(source);
     let radix_out = settings.radix_out;
     let op = match op {
         EngineOp::Approximate { expr, digits } => EngineOp::Approximate {
@@ -703,7 +713,7 @@ fn request(
     eval.precision_digits = working_digits(eval.precision_digits, radix_out);
     Ok(EngineRequest {
         op,
-        env: env_from(state.session.definitions()),
+        env: env_from(&state.session.definitions_for(source)),
         settings: eval,
         time_limit_ms: state.prefs.time_limit_ms(),
         order: state.prefs.evaluation_order,
