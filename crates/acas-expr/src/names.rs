@@ -246,12 +246,13 @@ pub fn canonical_constant(name: &str) -> Option<&'static str> {
 }
 
 /// The input aliases of the built-in functions and the canonical function each stands for:
-/// `conjugate` is `conj`, `arg` is `phase`, and the spellings `dif`, `product` and `erfc`
-/// are `diff`, `prod` and `Erfc`. The AST never holds an alias: the parser normalizes it to
-/// the canonical name.
+/// `conjugate` is `conj`, `arg` is `phase`, `rref` is `row_reduce`, and the spellings `dif`,
+/// `product` and `erfc` are `diff`, `prod` and `Erfc`. The AST never holds an alias: the parser
+/// normalizes it to the canonical name.
 pub const FUNCTION_ALIASES: &[(&str, &str)] = &[
     ("conjugate", "conj"),
     ("arg", "phase"),
+    ("rref", "row_reduce"),
     ("dif", "diff"),
     ("product", "prod"),
     ("erfc", "Erfc"),

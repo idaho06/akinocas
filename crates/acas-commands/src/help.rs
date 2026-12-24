@@ -294,7 +294,7 @@ pub fn functions_page() -> HelpPage {
         ]),
         ("Vectors and matrices", &[
             ("det(A)", "The determinant of the matrix A.", "det([[1, 2], [3, 4]]) → -2"),
-            ("row_reduce(A)", "The row-reduced form of the matrix A.", "row_reduce([[1, 2], [3, 4]]) → [[1, 0], [0, 1]]"),
+            ("row_reduce(A)", "The row-reduced form of the matrix A, also typed rref(A).", "row_reduce([[1, 2], [3, 4]]) → [[1, 0], [0, 1]]"),
             ("eigenvalues(A)", "The eigenvalues of A, as equations in w.", "eigenvalues([[2, 0], [0, 3]]) → [w = 3, w = 2]"),
             ("charpoly(A)\ncharpoly(A, x)", "The characteristic polynomial det(A - x*I); x is w when left out.", "charpoly([[2, 0], [0, 3]]) → w^2 - 5*w + 6"),
             ("transpose(A)", "The transpose of A, also typed with a postfix backquote.", "transpose([[1, 2], [3, 4]]) → [[1, 3], [2, 4]]"),
