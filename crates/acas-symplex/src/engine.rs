@@ -74,6 +74,18 @@ impl Engine for SymplexEngine {
             scale_interval(&mut op, &rescaled);
         }
         let settings = radian.as_ref().unwrap_or(session);
+        // The refusal runs before the lists and operand passes: evaluating them replaces a
+        // call such as `rank` by its value for general parameters, which hides an unknown
+        // inside the call.
+        if let Some(vars) = solve_vars(&op) {
+            ops::solve::refuse_unknown_inside_generic_call(op.expr(), vars)?;
+        }
+        // Read before evaluation too: a Check of such a relation has no verdict.
+        let generic_call = match &op {
+            EngineOp::Check(expr) => ops::solve::parameter_of_a_generic_call(expr)
+                .map(|(parameter, call)| (parameter.to_owned(), call.to_owned())),
+            _ => None,
+        };
         let op = evaluate_lists(op, &plan, settings)?;
         // Kept for what speaks of the relation as asked: an undecided Check echoes it, and an
         // unknown of Solve occurs in it even when evaluating it cancels the unknown.
@@ -105,7 +117,13 @@ impl Engine for SymplexEngine {
                 interval,
             } => ops::solve_general::run(expr, var.as_ref(), interval.as_ref(), settings),
             EngineOp::Check(expr) => {
-                let (result, note) = match ops::check::decide(expr, settings)? {
+                let verdict = match &generic_call {
+                    Some((parameter, call)) => ops::check::Verdict::Undecided(format!(
+                        "could not decide: the value of {call} is the one for general {parameter}"
+                    )),
+                    None => ops::check::decide(expr, settings)?,
+                };
+                let (result, note) = match verdict {
                     ops::check::Verdict::True => (sym("true"), None),
                     ops::check::Verdict::False => (sym("false"), None),
                     // The relation as asked, its integer calls evaluated: what an undecided
@@ -333,16 +351,23 @@ fn approximate_simplified(expr: &Expr, digits: u32, settings: &EvalSettings) -> 
     })
 }
 
+/// The unknowns a solve operation names; `None` for any other operation.
+fn solve_vars(op: &EngineOp) -> Option<&[Name]> {
+    match op {
+        EngineOp::Solve { vars, .. } => Some(vars.as_slice()),
+        EngineOp::SolveGeneral { var, .. } => Some(var.as_slice()),
+        _ => None,
+    }
+}
+
 /// Refuses the operation whose unknown `asked` does not hold, when the plan checks for it (see
 /// [`ops::solve::refuse_absent_unknown`]).
 fn refuse_absent_unknown(asked: &Expr, op: &EngineOp, plan: &OpPlan) -> Result<(), EngineError> {
     if !plan.absent_unknown_check {
         return Ok(());
     }
-    let vars = match op {
-        EngineOp::Solve { vars, .. } => vars.as_slice(),
-        EngineOp::SolveGeneral { var, .. } => var.as_slice(),
-        _ => return Ok(()),
+    let Some(vars) = solve_vars(op) else {
+        return Ok(());
     };
     ops::solve::refuse_absent_unknown(asked, op.expr(), vars)
 }

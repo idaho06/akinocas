@@ -11,7 +11,7 @@ inspired by Derive, the MS-DOS CAS of the 1990s.
 - **Algebra:** simplify, expand, factor, solve (equations, systems and inequalities), substitute,
   approximate, and check a guess (`38*42 = 1596`, then `K`).
 - **Calculus:** derivatives, integrals, limits, Taylor polynomials, sums and products.
-- **Matrices, vectors and lists**, with determinants, inverses, row reduction and eigenvalues.
+- **Matrices, vectors and lists**, with determinants, inverses, row reduction, rank, null space, eigenvalues and eigenvectors.
 - **Definitions and declarations:** `f(x) := x^2`, or `x :∈ Real (0, ∞)` so that `|x|` becomes `x`.
 - **Plots** of functions, parametric curves and implicit curves, with a keyboard cross, zoom and
   trace; export as SVG or PNG.

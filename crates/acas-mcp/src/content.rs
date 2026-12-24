@@ -134,7 +134,7 @@ conjugate and the argument of a complex expression (also typed `conjugate` and `
 `expand` give a quotient with a complex denominator as `re + im*i`.
 
 The reciprocal functions `sech`, `csch`, `asec`, `acsc`, `acoth`, `asech` and `acsch`, the vector and
-matrix functions `trace`, `charpoly(A)` or `charpoly(A, x)` (`det(A - x*I)`, `x` is `w` when left out), `dimension` (a matrix's row count), `element`, `identity_matrix` and `cross`, `perm`,
+matrix functions `trace`, `charpoly(A)` or `charpoly(A, x)` (`det(A - x*I)`, `x` is `w` when left out), `dimension` (a matrix's row count), `element`, `identity_matrix`, `cross`, `rank`, `nullspace`, `adjugate`, `minor(m, i, j)`, `cofactor(m, i, j)` and `eigenvectors` (`[w = λ, v]` pairs), `perm`,
 the unit step `step(x)` (`sign(x)/2 + 1/2`), `chi(a, x, b)` (1 between `a` and `b`, 0 outside) and the conditional
 `if(r, t, f)` (`piecewise(t, r, f)`; `if(r)` is 1 or 0) are built in. Other common functions that
 the engine lacks (`grad`, `div`, `curl`, `random`, `prime`, `numerator`, `lhs`, `append`, `select`, …) are

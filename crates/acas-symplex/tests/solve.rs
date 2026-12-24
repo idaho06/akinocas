@@ -507,3 +507,95 @@ fn the_roots_of_a_characteristic_polynomial() {
         solve("w^2 - (a + 3)*w + 3*a = 0", &["w"])
     );
 }
+
+// ---- rank and nullspace ----
+
+/// Asserts that `text` cannot be solved because an unknown is inside a call of `name`.
+fn assert_refused_inside(text: &str, vars: &[&str], name: &str) {
+    let response = run_in(EvalSettings::default(), text, vars);
+    let message = format!("cannot solve for k inside {name}");
+    assert!(
+        matches!(&response, Err(EngineError::Unsupported(got)) if got.starts_with(&message)),
+        "{text}: {response:?}"
+    );
+}
+
+#[test]
+fn an_unknown_inside_rank_or_nullspace_is_refused() {
+    assert_refused_inside("rank([[k, 1], [1, 1]]) = 1", &["k"], "rank");
+    assert_refused_inside(
+        "element(nullspace([[k, 1]]), 1, 1) = 2",
+        &["k"],
+        "nullspace",
+    );
+    // Without named unknowns every name is one.
+    assert_refused_inside("rank([[k, 1], [1, 1]]) = 1", &[], "rank");
+    assert_refused_inside("rank([[k, 1], [1, 1]]) > 1", &["k"], "rank");
+}
+
+#[test]
+fn general_solve_refuses_an_unknown_inside_rank() {
+    let response = common::run(
+        EngineOp::SolveGeneral {
+            expr: typed("rank([[k, 1], [1, 1]]) = 1"),
+            var: Some(Name::new("k")),
+            interval: None,
+        },
+        EvalSettings::default(),
+    );
+    assert!(
+        matches!(&response, Err(EngineError::Unsupported(got)) if got.contains("inside rank")),
+        "{response:?}"
+    );
+}
+
+#[test]
+fn a_solve_call_refuses_an_unknown_inside_rank() {
+    let response = common::run(
+        EngineOp::Simplify {
+            expr: typed("solve(rank([[k, 1], [1, 1]]) = 1, k)"),
+            options: SimplifyOptions::default(),
+        },
+        EvalSettings::default(),
+    );
+    assert!(
+        matches!(&response, Err(EngineError::Unsupported(got)) if got.contains("inside rank")),
+        "{response:?}"
+    );
+}
+
+#[test]
+fn an_unknown_outside_rank_is_solved() {
+    assert_eq!(solve("x = rank([[k, 1], [1, 1]])", &["x"]), "x = 2");
+    assert_eq!(solve("rank([[1, 0], [0, 1]]) * x = 4", &["x"]), "x = 2");
+}
+
+#[test]
+fn an_unknown_inside_row_reduce_or_eigenvectors_is_refused() {
+    assert_refused_inside(
+        "element(row_reduce([[k, 1], [1, 1]]), 2, 2) = 0",
+        &["k"],
+        "row_reduce",
+    );
+    assert_refused_inside(
+        "element(rref([[k, 1], [1, 1]]), 2, 2) = 0",
+        &[],
+        "row_reduce",
+    );
+    assert_refused_inside(
+        "element(element(element(eigenvectors([[k, 1], [0, 2]]), 2), 2), 1) = 1",
+        &["k"],
+        "eigenvectors",
+    );
+}
+
+#[test]
+fn an_unknown_outside_row_reduce_is_solved() {
+    assert_eq!(
+        solve(
+            "element(row_reduce([[1, 2], [3, 4]]), 1, 1) * x = 4",
+            &["x"]
+        ),
+        "x = 4"
+    );
+}

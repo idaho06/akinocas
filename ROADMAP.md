@@ -35,8 +35,9 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Number theory and randomness**: `prime`, `next_prime`, `random`, `mods`.
 - **Expression parts and list editing**: `numerator`, `denominator`, `lhs`, `rhs`, `terms`,
   `factors`, and `append`, `select`, `insert_element`, `replace_element`, `reverse_vector`.
-- **More matrix functions**: `eigenvectors`.
 - **Better solving**: more closed forms.
+- **Solving by cases**: a parameter inside `rank`, `nullspace`, `row_reduce` or `eigenvectors`
+  solved for the special values where a pivot vanishes, instead of refused.
 - **Symbolic linear systems of any size**: the generic solution of three equations with symbolic
   coefficients, not only of two.
 - **A verdict for numeric relations**: simplifying a relation between numbers says true or false,

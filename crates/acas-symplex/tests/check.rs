@@ -375,3 +375,41 @@ fn an_undecided_check_echoes_the_relation_as_asked() {
         }
     }
 }
+
+// ---- values for general parameters ----
+
+#[test]
+fn a_parameter_inside_a_generic_call_leaves_check_undecided() {
+    for (relation, call) in [
+        ("rank([[k, 1], [1, 1]]) = 2", "rank"),
+        ("rank([[k, 1], [1, 1]]) /= 2", "rank"),
+        ("rank([[k, 1], [1, 1]]) > 1", "rank"),
+        (
+            "element(row_reduce([[k, 1], [1, 1]]), 2, 2) = 0",
+            "row_reduce",
+        ),
+        ("nullspace([[k, 1], [1, 1]]) = []", "nullspace"),
+        (
+            "element(element(element(eigenvectors([[k, 1], [0, 2]]), 2), 2), 2) = 1",
+            "eigenvectors",
+        ),
+    ] {
+        let expected = format!(
+            "{} | could not decide: the value of {call} is the one for general k",
+            print_canonical(&typed(relation))
+        );
+        assert_eq!(check("-", relation), expected, "{relation}");
+    }
+}
+
+#[test]
+fn a_generic_call_of_numbers_is_decided() {
+    assert_eq!(check("-", "rank([[1, 2], [2, 4]]) = 1"), "true | -");
+    assert_eq!(check("-", "rank([[1, 2], [2, 4]]) = pi"), "false | -");
+}
+
+#[test]
+fn the_undecided_note_names_the_parameter() {
+    let got = check("-", "rank([[m, 1], [1, 1]]) = 2");
+    assert!(got.ends_with("the one for general m"), "{got}");
+}

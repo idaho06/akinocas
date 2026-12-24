@@ -5,9 +5,8 @@
 //! factor, the matrix operands multiply left to right in the typed order), `Div` (a scalar over
 //! a matrix is the scalar times the inverse, so `1/M` is `M^(-1)`), `Pow` (a positive
 //! integer exponent is `powi`, `-1` the inverse, a negative integer the inverse to a power)
-//! and the one-argument matrix functions `det`, `row_reduce` and `eigenvalues`, the transpose
-//! ``M` `` (`Head::Transpose`, the postfix backquote), and the vector and matrix calls
-//! `trace`, `dimension`, `element`, `identity_matrix` and `cross` (see [`eval_call`]).
+//! and the matrix and vector function calls (see [`eval_call`]), plus the transpose ``M` ``
+//! (`Head::Transpose`, the postfix backquote).
 //! Everything else is returned unchanged. A vector is one row by default, but as the right
 //! operand of a matrix product it is a column, and `vector * vector` is the dot product, a
 //! scalar.
@@ -16,10 +15,11 @@ use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{
     self, add, eq, int, matrix as matrix_node, mul, neg, pow, sym, vector as vector_node,
 };
-use acas_expr::names::CONSTANTS;
+use acas_expr::names::{CONSTANTS, MATRIX_FUNCTIONS};
 use acas_expr::{Expr, Head, Name, free_variable_names};
 use num_bigint::{BigInt, Sign};
 use symplex::context::Context;
+use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
 
@@ -316,11 +316,13 @@ fn eval_scaled_down(
 // ---------------------------------------------------------------- matrix functions
 
 /// A `Fn` call of the matrix and vector functions, with its children already evaluated:
-/// `det`, `row_reduce`, `eigenvalues`, `charpoly` and `trace` take a vector or matrix argument
-/// (a symbol: `det(A)` stays), and `dimension`, `element`, `identity_matrix` and `cross` are evaluated
-/// when their arguments fit their form (see the evaluators below). Every other call — another
-/// name, a wrong arity, a non-list argument such as `trace(A)` — stays unchanged. (The
-/// transpose has its own head and is dispatched in [`eval`].)
+/// `det`, `row_reduce`, `rank`, `nullspace`, `adjugate`, `eigenvalues`, `eigenvectors`,
+/// `charpoly` and `trace` take a vector or matrix argument (a symbol: `det(A)` stays). `minor`
+/// and `cofactor` take a matrix and two 1-based indices; `dimension`, `element`,
+/// `identity_matrix` and `cross` are evaluated when their arguments fit their form (see the
+/// evaluators below). Every other call — another name, a wrong arity, a non-list argument such
+/// as `trace(A)` — stays unchanged. (The transpose has its own head and is dispatched in
+/// [`eval`].)
 fn eval_call(
     node: &Expr,
     name: &Name,
@@ -333,7 +335,17 @@ fn eval_call(
     match (name.as_str(), children) {
         ("det", [arg]) if ready(arg) => eval_det(arg, settings),
         ("row_reduce", [arg]) if ready(arg) => eval_row_reduce(arg, settings),
+        ("rank", [arg]) if ready(arg) => eval_rank(arg, settings),
+        ("nullspace", [arg]) if ready(arg) => eval_nullspace(arg, settings),
+        ("adjugate", [arg]) if ready(arg) => eval_adjugate(arg, settings),
+        ("minor", [arg, row, col]) if ready(arg) => {
+            eval_minor_or_cofactor(node, arg, row, col, settings, "minor", Matrix::minor)
+        }
+        ("cofactor", [arg, row, col]) if ready(arg) => {
+            eval_minor_or_cofactor(node, arg, row, col, settings, "cofactor", Matrix::cofactor)
+        }
         ("eigenvalues", [arg]) if ready(arg) => eval_eigenvalues(arg, settings),
+        ("eigenvectors", [arg]) if ready(arg) => eval_eigenvectors(arg, settings),
         ("charpoly", [arg]) if ready(arg) => eval_charpoly(arg, &sym("w"), settings),
         ("charpoly", [arg, var]) if ready(arg) => eval_charpoly(arg, var, settings),
         ("trace", [arg]) if ready(arg) => eval_trace(arg, settings),
@@ -345,13 +357,15 @@ fn eval_call(
     }
 }
 
-/// Whether `arg` is a matrix with a cell that holds an `element` call of a list, one still
-/// unevaluated because an index of it is.
+/// Whether `arg` is a matrix with a cell that still holds a matrix function call on a list, such
+/// as `element` with a free index: cells are evaluated before the matrix, so such a call waits for
+/// a generator's substitution.
 fn holds_pending_cell(arg: &Expr) -> bool {
     let pending = |cell: &Expr| {
         cell.any(|node| {
             matches!(node, Expr::Node(Head::Fn(name), args)
-                if name.as_str() == "element" && args.first().is_some_and(is_matrix))
+                if MATRIX_FUNCTIONS.contains(&name.as_str())
+                    && args.first().is_some_and(is_matrix))
         })
     };
     match arg {
@@ -388,18 +402,100 @@ fn eval_row_reduce(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
     from_matrix(&rref, false)
 }
 
+/// `rank(M)`: the number of independent rows of the matrix, a scalar. With parameters the
+/// answer is the general one: special parameter values are not considered.
+fn eval_rank(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let (_, m, _) = matrix_arg(arg, settings)?;
+    let rank = u64::try_from(m.rank())
+        .map_err(|_| EngineError::Internal("a matrix rank that does not fit a u64".to_owned()))?;
+    Ok(int(rank))
+}
+
+/// `nullspace(M)`: the basis vectors of the null space of the matrix, as the rows of the
+/// result. With parameters the answer is the general one: special parameter values are not
+/// considered. No basis vectors gives the empty list `[]`.
+fn eval_nullspace(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let (_, m, _) = matrix_arg(arg, settings)?;
+    let vectors = m
+        .nullspace()
+        .iter()
+        .map(|v| from_matrix(v, true))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(build::list(vectors))
+}
+
+/// `adjugate(M)`: the transpose of the cofactor matrix of a square matrix.
+fn eval_adjugate(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let m = square_matrix(arg, settings, "adjugate")?;
+    let m = m.adjugate().map_err(math)?;
+    from_matrix(&m, false)
+}
+
+/// `minor(M, i, j)` and `cofactor(M, i, j)`: the minor of a square matrix or its signed
+/// cofactor, selected by `operation` and named `name` in the errors. Rows and columns are
+/// 1-based; an index without an integer value in `1..=n` leaves the call unchanged, and a
+/// matrix smaller than 2×2 is a math error.
+fn eval_minor_or_cofactor(
+    node: &Expr,
+    arg: &Expr,
+    row: &Expr,
+    col: &Expr,
+    settings: &EvalSettings,
+    name: &str,
+    operation: fn(&Matrix, usize, usize) -> Result<Ex, SymplexError>,
+) -> Result<Expr, EngineError> {
+    let m = square_matrix(arg, settings, name)?;
+    let (n, _) = m.shape();
+    if n < 2 {
+        return Err(EngineError::Math(format!(
+            "{name}: requires at least a 2×2 matrix"
+        )));
+    }
+    let (Some(row), Some(col)) = (
+        index_position(row, n, settings),
+        index_position(col, n, settings),
+    ) else {
+        return Ok(node.clone());
+    };
+    from_ex(&operation(&m, row, col).map_err(math)?)
+}
+
 /// `eigenvalues(M)`: ONE result — a vector of equations `w = λ`, each eigenvalue as often as
 /// its multiplicity, in symplex's order. A vector or a non-square matrix is a math error.
 fn eval_eigenvalues(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let m = square_matrix(arg, settings, "eigenvalues")?;
     let pairs = m.eigenvals_with_multiplicity().map_err(math)?;
-    let w = sym("w");
     let mut items = Vec::new();
     for (value, multiplicity) in pairs {
-        let root = eq(w.clone(), from_ex(&value)?);
+        let root = eigen_relation(&value)?;
         items.extend(std::iter::repeat_n(root, multiplicity));
     }
     Ok(vector_node(items))
+}
+
+/// The equation `w = λ` naming the eigenvalue `value`.
+fn eigen_relation(value: &Ex) -> Result<Expr, EngineError> {
+    Ok(eq(sym("w"), from_ex(value)?))
+}
+
+/// `eigenvectors(M)`: ONE result — a vector of `[w = λ, v]` pairs, one pair per basis vector
+/// of each eigenvalue, in the order of [`eval_eigenvalues`]: symplex's `eigenvects` reads the
+/// same spectrum, so no reordering is needed. A defective eigenvalue has fewer pairs than its
+/// multiplicity. A vector or a non-square matrix is a math error.
+fn eval_eigenvectors(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let m = square_matrix(arg, settings, "eigenvectors")?;
+    let groups = m.eigenvects().map_err(math)?;
+    let mut pairs = Vec::new();
+    for (value, _, basis) in groups {
+        let relation = eigen_relation(&value)?;
+        for vector in &basis {
+            pairs.push(vector_node(vec![
+                relation.clone(),
+                from_matrix(vector, true)?,
+            ]));
+        }
+    }
+    Ok(vector_node(pairs))
 }
 
 /// `charpoly(M, x)`: the determinant of `M - x*I`, expanded, with `x` the variable `w` of
@@ -422,24 +518,24 @@ fn eval_charpoly(arg: &Expr, var: &Expr, settings: &EvalSettings) -> Result<Expr
         )));
     }
     let m = square_matrix(arg, settings, "charpoly")?;
-    // Refused here: the solver's own message names one of its internals.
-    let (nrows, ncols) = m.shape();
-    if nrows != ncols {
-        return Err(EngineError::Math(format!(
-            "charpoly: requires a square matrix, got {nrows}×{ncols}"
-        )));
-    }
     let x = m.get(0, 0).context().symbol(name.as_str());
     from_ex(&m.char_poly(&x).map_err(math)?)
 }
 
-/// The square-matrix operand of `det`, `eigenvalues`, `charpoly` and `trace`: a vector is refused — a one-row
-/// matrix is not a square matrix as typed. A non-square matrix is refused by symplex itself.
+/// The square matrix operand of `op`: a vector (a one-row matrix is not square as typed) or a
+/// rectangular matrix is a math error naming `op`. The shape is refused here because symplex's
+/// own error names an internal operation.
 fn square_matrix(arg: &Expr, settings: &EvalSettings, op: &str) -> Result<Matrix, EngineError> {
     let (_, m, is_vector) = matrix_arg(arg, settings)?;
     if is_vector {
         return Err(EngineError::Math(format!(
             "{op}: requires a square matrix, got a vector"
+        )));
+    }
+    let (nrows, ncols) = m.shape();
+    if nrows != ncols {
+        return Err(EngineError::Math(format!(
+            "{op}: requires a square matrix, got {nrows}×{ncols}"
         )));
     }
     Ok(m)
@@ -491,11 +587,20 @@ fn eval_element(
     Ok(found.unwrap_or_else(|| node.clone()))
 }
 
+/// The 0-based position of a 1-based index into `n` slots, when the index reduces to an
+/// integer in `1..=n`; `None` for anything else, so the call stays as typed.
+fn index_position(expr: &Expr, n: usize, settings: &EvalSettings) -> Option<usize> {
+    let index = usize::try_from(&integer_arg(expr, settings)?).ok()?;
+    let index = index.checked_sub(1)?;
+    (index < n).then_some(index)
+}
+
 /// The `at`-th entry (1-based) of `items`, when `at` reduces to an integer in `1..=items.len()`;
 /// `None` for anything else, so the caller keeps the call as typed.
 fn element_at(items: &[Expr], at: &Expr, settings: &EvalSettings) -> Option<Expr> {
-    let at = usize::try_from(&integer_arg(at, settings)?).ok()?;
-    at.checked_sub(1).and_then(|i| items.get(i)).cloned()
+    index_position(at, items.len(), settings)
+        .and_then(|i| items.get(i))
+        .cloned()
 }
 
 // ---------------------------------------------------------------- identity_matrix, cross
@@ -681,11 +786,10 @@ fn integer_value(expr: &Expr) -> Option<BigInt> {
     }
 }
 
-/// The integer value of an index or size argument of a vector or matrix call (`element`'s
-/// indices, `identity_matrix`'s `n`): no variable anywhere (a constant such as `pi` is none,
-/// see [`all_names`]), and the argument reduces to an exact integer (see
-/// [`reduce_number`], which reads a literal and otherwise simplifies, so `2^10` reads as
-/// 1024). `None` for anything else, so the call stays as typed.
+/// The integer value of an index or size argument of a vector or matrix call: no variable
+/// anywhere (a constant such as `pi` is none, see [`all_names`]), and the argument reduces to
+/// an exact integer (see [`reduce_number`], which reads a literal and otherwise simplifies, so
+/// `2^10` reads as 1024). `None` for anything else, so the call stays as typed.
 fn integer_arg(expr: &Expr, settings: &EvalSettings) -> Option<BigInt> {
     if !all_names(expr).is_empty() {
         return None;

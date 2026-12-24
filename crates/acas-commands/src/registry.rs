@@ -224,8 +224,18 @@ const COMMANDS: &[Row] = &[
         Build, &["M T"], HOME_SELECT, NeedsExpression, no_args),
     ("matrix.eigen", "Eigenvalues", "The eigenvalues of the selected matrix.",
         Build, &["M E"], HOME_SELECT, NeedsExpression, no_args),
+    ("matrix.eigenvectors", "Eigenvectors",
+        "The eigenvectors of the selected matrix, each paired with its eigenvalue.",
+        Build, &["M V"], HOME_SELECT, NeedsExpression, no_args),
     ("matrix.rref", "Row reduce", "The row-reduced form of the selected matrix.",
         Build, &["M R"], HOME_SELECT, NeedsExpression, no_args),
+    ("matrix.rank", "Rank", "The rank of the selected matrix.",
+        Build, &["M K"], HOME_SELECT, NeedsExpression, no_args),
+    ("matrix.nullspace", "Null space", "The null space of the selected matrix.",
+        Build, &["M N"], HOME_SELECT, NeedsExpression, no_args),
+    ("matrix.adjugate", "Adjugate",
+        "The adjugate of the selected matrix, the transpose of its cofactor matrix.",
+        Build, &["M A"], HOME_SELECT, NeedsExpression, no_args),
     // The remaining App commands: plot, entries, navigation, selection, session, editing, help.
     // P also plots from Plot mode, as in the plot window.
     ("plot.add", "Add to plot", "Plot the selected expression.",

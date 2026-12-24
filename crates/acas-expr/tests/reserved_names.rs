@@ -3,7 +3,7 @@
 
 use acas_expr::build::*;
 use acas_expr::names::{
-    UNIMPLEMENTED_FUNCTIONS, UserNames, canonical_function, is_builtin_function,
+    UNIMPLEMENTED_FUNCTIONS, UserNames, builtin_accepts, canonical_function, is_builtin_function,
     is_unimplemented_function, reserved_bound_variable, split_character_mode,
 };
 use acas_expr::parser::ParseContext;
@@ -196,6 +196,17 @@ fn the_aliases_are_known_function_aliases() {
     assert_eq!(canonical_function("erfc"), Some("Erfc"));
 }
 
+#[test]
+fn rref_is_a_spelling_of_row_reduce() {
+    for ctx in [char_ctx(), word_ctx()] {
+        assert_eq!(
+            parse_ok("rref([[1,2],[3,4]])", &ctx),
+            parse_ok("row_reduce([[1,2],[3,4]])", &ctx)
+        );
+    }
+    assert_eq!(canonical_function("rref"), Some("row_reduce"));
+}
+
 // ---- the table ----
 
 #[test]
@@ -274,4 +285,46 @@ fn a_name_out_of_scope_is_not_reserved() {
     for name in OUT_OF_SCOPE {
         assert!(!is_unimplemented_function(name), "{name}");
     }
+}
+
+// ---- the matrix functions ----
+
+#[test]
+fn rank_and_nullspace_are_functions_in_both_modes() {
+    for ctx in [char_ctx(), word_ctx()] {
+        for name in ["rank", "nullspace"] {
+            assert!(is_builtin_function(name), "{name}");
+            assert_eq!(parse_ok(&format!("{name}(x)"), &ctx), func(name, vec![x()]));
+        }
+    }
+}
+
+#[test]
+fn adjugate_takes_a_matrix_minor_and_cofactor_a_row_and_a_column_too() {
+    for ctx in [char_ctx(), word_ctx()] {
+        assert_eq!(parse_ok("adjugate(x)", &ctx), func("adjugate", vec![x()]));
+        for name in ["minor", "cofactor"] {
+            assert_eq!(
+                parse_ok(&format!("{name}(x,1,2)"), &ctx),
+                func(name, vec![x(), int(1), int(2)])
+            );
+            assert!(builtin_accepts(name, 3), "{name}");
+            assert!(!builtin_accepts(name, 1), "{name}");
+        }
+    }
+}
+
+#[test]
+fn eigenvectors_is_a_function_also_spelled_eigenvects() {
+    for ctx in [char_ctx(), word_ctx()] {
+        assert_eq!(
+            parse_ok("eigenvectors(x)", &ctx),
+            func("eigenvectors", vec![x()])
+        );
+        assert_eq!(
+            parse_ok("eigenvects(x)", &ctx),
+            func("eigenvectors", vec![x()])
+        );
+    }
+    assert_eq!(canonical_function("eigenvects"), Some("eigenvectors"));
 }

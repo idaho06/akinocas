@@ -47,7 +47,11 @@ pub(crate) fn build_expr(
         "matrix.inverse" => pow(f.take()?, neg(int(1))),
         "matrix.transpose" => transpose(f.take()?),
         "matrix.eigen" => func("eigenvalues", vec![f.take()?]),
+        "matrix.eigenvectors" => func("eigenvectors", vec![f.take()?]),
         "matrix.rref" => func("row_reduce", vec![f.take()?]),
+        "matrix.rank" => func("rank", vec![f.take()?]),
+        "matrix.nullspace" => func("nullspace", vec![f.take()?]),
+        "matrix.adjugate" => func("adjugate", vec![f.take()?]),
         SUBSTITUTE_ID => substitute_pairs(f, args)?,
         _ => return None,
     };

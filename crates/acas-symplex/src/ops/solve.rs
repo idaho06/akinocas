@@ -27,6 +27,10 @@ use crate::present::{contains_sym, present};
 use super::matrix::is_matrix;
 use super::{poly_roots, rational, same_shape_cells};
 
+/// The matrix functions that evaluate, with parameters, to their value for general parameters:
+/// their pivots are taken to be nonzero, which a special value of a parameter can break.
+const GENERIC_CALLS: [&str; 4] = ["rank", "nullspace", "row_reduce", "eigenvectors"];
+
 /// The warning of a solution list that a periodic equation leaves partial.
 const PERIODIC_WARNING: &str =
     "periodic equation: only its principal solutions are listed; try General solve";
@@ -96,6 +100,53 @@ pub(crate) fn refuse_absent_unknown(
         "{} does not occur in the equation",
         unknown.as_str()
     )))
+}
+
+/// The first variable of `relation` held by a call of [`GENERIC_CALLS`], and that call's name:
+/// the call's value is only the one for general values of the variable. `None` when every such
+/// call is of numbers.
+pub(crate) fn parameter_of_a_generic_call(relation: &Expr) -> Option<(&str, &str)> {
+    unknown_inside_generic_call(relation, &target_vars(relation, &[]))
+}
+
+/// Refuses the equation that holds an unknown inside a call of [`GENERIC_CALLS`]: a solution
+/// for a special value of the unknown would answer a different question. `vars` names the
+/// unknowns; with none named, every free variable of `expr` is one — the constants (`pi`, `e`,
+/// `i`) are not. The check reads the equation as asked, before the operand evaluation that
+/// replaces the call by its value.
+pub(crate) fn refuse_unknown_inside_generic_call(
+    expr: &Expr,
+    vars: &[Name],
+) -> Result<(), EngineError> {
+    let unknowns = target_vars(expr, vars);
+    let Some((unknown, call)) = unknown_inside_generic_call(expr, &unknowns) else {
+        return Ok(());
+    };
+    Err(EngineError::Unsupported(format!(
+        "cannot solve for {unknown} inside {call}: its value is the one for general {unknown}"
+    )))
+}
+
+/// The first call of [`GENERIC_CALLS`] in `expr`, searched pre-order, whose arguments hold one
+/// of `unknowns` — the unknown and the call's name; `None` when no call holds one.
+fn unknown_inside_generic_call<'a>(
+    expr: &'a Expr,
+    unknowns: &BTreeSet<&str>,
+) -> Option<(&'a str, &'a str)> {
+    if let Expr::Node(Head::Fn(name), _) = expr
+        && GENERIC_CALLS.contains(&name.as_str())
+        && let Some(unknown) = free_names(expr)
+            .into_iter()
+            .find(|free| unknowns.contains(*free))
+    {
+        return Some((unknown, name.as_str()));
+    }
+    let Expr::Node(_, children) = expr else {
+        return None;
+    };
+    children
+        .iter()
+        .find_map(|child| unknown_inside_generic_call(child, unknowns))
 }
 
 /// True when `expr` is a vector.
