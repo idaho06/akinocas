@@ -5,7 +5,8 @@
 //! factor, the matrix operands multiply left to right in the typed order), `Div` (a scalar over
 //! a matrix is the scalar times the inverse, so `1/M` is `M^(-1)`), `Pow` (a positive
 //! integer exponent is `powi`, `-1` the inverse, a negative integer the inverse to a power)
-//! and the one-argument matrix functions `det`, `row_reduce` and `eigenvalues`, the transpose
+//! and the one-argument matrix functions `det`, `row_reduce`, `rank`, `nullspace` and
+//! `eigenvalues`, the transpose
 //! ``M` `` (`Head::Transpose`, the postfix backquote), and the vector and matrix calls
 //! `trace`, `dimension`, `element`, `identity_matrix` and `cross` (see [`eval_call`]).
 //! Everything else is returned unchanged. A vector is one row by default, but as the right
@@ -316,7 +317,8 @@ fn eval_scaled_down(
 // ---------------------------------------------------------------- matrix functions
 
 /// A `Fn` call of the matrix and vector functions, with its children already evaluated:
-/// `det`, `row_reduce`, `eigenvalues`, `charpoly` and `trace` take a vector or matrix argument
+/// `det`, `row_reduce`, `rank`, `nullspace`, `eigenvalues`, `charpoly` and `trace` take a
+/// vector or matrix argument
 /// (a symbol: `det(A)` stays), and `dimension`, `element`, `identity_matrix` and `cross` are evaluated
 /// when their arguments fit their form (see the evaluators below). Every other call — another
 /// name, a wrong arity, a non-list argument such as `trace(A)` — stays unchanged. (The
@@ -333,6 +335,8 @@ fn eval_call(
     match (name.as_str(), children) {
         ("det", [arg]) if ready(arg) => eval_det(arg, settings),
         ("row_reduce", [arg]) if ready(arg) => eval_row_reduce(arg, settings),
+        ("rank", [arg]) if ready(arg) => eval_rank(arg, settings),
+        ("nullspace", [arg]) if ready(arg) => eval_nullspace(arg, settings),
         ("eigenvalues", [arg]) if ready(arg) => eval_eigenvalues(arg, settings),
         ("charpoly", [arg]) if ready(arg) => eval_charpoly(arg, &sym("w"), settings),
         ("charpoly", [arg, var]) if ready(arg) => eval_charpoly(arg, var, settings),
@@ -386,6 +390,28 @@ fn eval_row_reduce(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
     let (_, m, _) = matrix_arg(arg, settings)?;
     let (rref, _) = m.rref();
     from_matrix(&rref, false)
+}
+
+/// `rank(M)`: the number of independent rows of the matrix, a scalar. With parameters the
+/// answer is the general one: special parameter values are not considered.
+fn eval_rank(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let (_, m, _) = matrix_arg(arg, settings)?;
+    let rank = u64::try_from(m.rank())
+        .map_err(|_| EngineError::Internal("a matrix rank that does not fit a u64".to_owned()))?;
+    Ok(int(rank))
+}
+
+/// `nullspace(M)`: the basis vectors of the null space of the matrix, as the rows of the
+/// result. With parameters the answer is the general one: special parameter values are not
+/// considered. No basis vectors gives the empty list `[]`.
+fn eval_nullspace(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let (_, m, _) = matrix_arg(arg, settings)?;
+    let vectors = m
+        .nullspace()
+        .iter()
+        .map(|v| from_matrix(v, true))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(build::list(vectors))
 }
 
 /// `eigenvalues(M)`: ONE result — a vector of equations `w = λ`, each eigenvalue as often as

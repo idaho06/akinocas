@@ -89,14 +89,14 @@ pub const SPECIAL_FUNCTIONS: &[&str] = &[
 /// acas-symplex's `to_tree`/`from_tree`).
 pub const TRANSPOSE_FUNCTION: &str = "transpose";
 
-/// The matrix function names: `det`, `row_reduce`,
+/// The matrix function names: `det`, `row_reduce`, `rank`, `nullspace`,
 /// `eigenvalues`, `charpoly` and `transpose`. They are built-in functions like the ones in
 /// [`BUILTIN_FUNCTIONS`] — known names in every mode, so in character mode `det` is the
 /// function, not `d·e·t`, and `row_reduce` (with its `_`) lexes as one name and is never split.
 #[rustfmt::skip]
 pub const MATRIX_FUNCTIONS: &[&str] = &[
     // matrix
-    "det", "row_reduce", "eigenvalues", "charpoly", TRANSPOSE_FUNCTION,
+    "det", "row_reduce", "rank", "nullspace", "eigenvalues", "charpoly", TRANSPOSE_FUNCTION,
     "trace", "dimension", "identity_matrix", "element", "cross",
 ];
 
