@@ -80,7 +80,7 @@ fn a_list_generator_runs_over_its_own_limits() {
 #[test]
 fn nested_binders_of_one_name_and_of_two() {
     assert_ignores_the_range("int(int(abs(x), x, -1, 1)*abs(x), x, -1, 1)", "1");
-    assert_ignores_the_range("int(int(abs(x*y), y, -1, 1), x, -1, 1)", "1");
+    assert_ignores_the_range("int(int(y^2, y, -1, 1)*abs(x), x, -1, 1)", "2/3");
 }
 
 #[test]
