@@ -231,7 +231,11 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Inverse", "matrix.inverse", &[]),
         ("Transpose", "matrix.transpose", &[]),
         ("Eigenvalues", "matrix.eigen", &[]),
+        ("Eigenvectors", "matrix.eigenvectors", &[]),
         ("Row reduce", "matrix.rref", &[]),
+        ("Rank", "matrix.rank", &[]),
+        ("Null space", "matrix.nullspace", &[]),
+        ("Adjugate", "matrix.adjugate", &[]),
     ]),
     // Declare: the four declare forms, on the D prefix
     // (V variable, F function, R row vector, M matrix).
