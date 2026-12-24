@@ -273,3 +273,15 @@ fn the_precision_modes_convert_each_angle_once_in_degree_mode() {
         );
     }
 }
+
+#[test]
+fn approximate_reads_degrees_where_the_value_has_no_decimal_form() {
+    // `abs(sin(pi) + i)` is not 1 in degree mode, so the quotient is infinite rather than 0/0.
+    // `asin(1)` is 90, so the first argument of `comb` is `abs(3/2 + 2*i)`.
+    for (input, expected) in [
+        ("(abs(sin(pi) + i) - 1)/0", "zoo"),
+        ("comb(abs(asin(1)/60 + 2*(-1)^(1/2)), 2)", "1.875"),
+    ] {
+        assert_eq!(approximate_in(input, 8, degree()), expected, "{input}");
+    }
+}
