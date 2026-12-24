@@ -51,3 +51,15 @@ fn a_definition_changes_only_what_is_below_it() {
     press_mods(&mut h, Key::ArrowDown, Modifiers::ALT);
     assert_eq!(simplified(&mut h), "27");
 }
+
+#[test]
+fn a_definition_reads_its_names_where_it_is_used() {
+    let mut h = app();
+    author(&mut h, "f(t) := a*t");
+    author(&mut h, "f(2)");
+    author(&mut h, "a := 3");
+    author(&mut h, "f(2)");
+    assert_eq!(simplified(&mut h), "6");
+    highlight(&mut h, 2);
+    assert_eq!(simplified(&mut h), "2*a");
+}
