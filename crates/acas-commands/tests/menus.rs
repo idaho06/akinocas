@@ -110,7 +110,11 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Inverse", "matrix.inverse"),
             ("Transpose", "matrix.transpose"),
             ("Eigenvalues", "matrix.eigen"),
+            ("Eigenvectors", "matrix.eigenvectors"),
             ("Row reduce", "matrix.rref"),
+            ("Rank", "matrix.rank"),
+            ("Null space", "matrix.nullspace"),
+            ("Adjugate", "matrix.adjugate"),
         ],
     ),
     (

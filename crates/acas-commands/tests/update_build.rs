@@ -213,6 +213,10 @@ fn matrix_commands_build_the_function_of_the_entry() {
         ("matrix.transpose", format!("transpose({m})")),
         ("matrix.eigen", format!("eigenvalues({m})")),
         ("matrix.rref", format!("row_reduce({m})")),
+        ("matrix.eigenvectors", format!("eigenvectors({m})")),
+        ("matrix.rank", format!("rank({m})")),
+        ("matrix.nullspace", format!("nullspace({m})")),
+        ("matrix.adjugate", format!("adjugate({m})")),
     ] {
         let (expr, recorded) = build(m, command);
         assert_eq!(expr, typed(&AppState::new(), &built), "{command}");

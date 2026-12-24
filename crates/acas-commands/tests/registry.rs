@@ -77,7 +77,11 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("matrix.inverse", Build, &["M I"], &[Home, Select]),
     ("matrix.transpose", Build, &["M T"], &[Home, Select]),
     ("matrix.eigen", Build, &["M E"], &[Home, Select]),
+    ("matrix.eigenvectors", Build, &["M V"], &[Home, Select]),
     ("matrix.rref", Build, &["M R"], &[Home, Select]),
+    ("matrix.rank", Build, &["M K"], &[Home, Select]),
+    ("matrix.nullspace", Build, &["M N"], &[Home, Select]),
+    ("matrix.adjugate", Build, &["M A"], &[Home, Select]),
     // P also plots from Plot mode, as in the plot window.
     ("plot.add", App, &["P"], &[Home, Select, Plot]),
     ("entry.reevaluate", App, &["R"], &[Home]),
@@ -299,7 +303,11 @@ fn display_names_are_the_status_line_names() {
         ("matrix.inverse", "Inverse"),
         ("matrix.transpose", "Transpose"),
         ("matrix.eigen", "Eigenvalues"),
+        ("matrix.eigenvectors", "Eigenvectors"),
         ("matrix.rref", "Row reduce"),
+        ("matrix.rank", "Rank"),
+        ("matrix.nullspace", "Null space"),
+        ("matrix.adjugate", "Adjugate"),
     ] {
         assert_eq!(r.display_name(id), name, "{id}");
         assert_eq!(spec(id).name, name, "{id}");
@@ -528,7 +536,11 @@ fn check_and_matrix_commands_have_no_fixed_arguments() {
         "matrix.inverse",
         "matrix.transpose",
         "matrix.eigen",
+        "matrix.eigenvectors",
         "matrix.rref",
+        "matrix.rank",
+        "matrix.nullspace",
+        "matrix.adjugate",
     ] {
         assert!(args(id).is_empty(), "{id}");
     }
