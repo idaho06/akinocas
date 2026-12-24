@@ -162,3 +162,35 @@ fn a_plot_through_the_engine_takes_them_too() {
     act(&mut state, Action::EngineDone(id, response));
     assert_eq!(print_canonical(&state.session.curves()[0].expr), "2*x");
 }
+
+#[test]
+fn a_running_command_keeps_what_it_started_with() {
+    for edit in ["entry.delete", "entry.move_down"] {
+        let mut state = with_entries(&["a := 1", "a*(x + 1)", "a := 2", "x :∈ Real (0, inf)"], 2);
+        let (id, _) = run_with(&mut state, "algebra.expand", "form.submit_simplify");
+        act(&mut state, Action::Run(CommandId::new(edit)));
+        let response = Ok(EngineOutput {
+            results: vec![parse_canonical("a*x + a").expect("canonical")],
+            note: None,
+            warning: None,
+        });
+        let (_, chained) = job(act(&mut state, Action::EngineDone(id, response)));
+        assert_eq!(definitions(&chained), ["a := 1"], "{edit}");
+        assert!(chained.settings.assumptions.is_empty(), "{edit}");
+    }
+}
+
+#[test]
+fn a_running_plot_keeps_what_it_started_with() {
+    let mut state = with_entries(&["a := 2", "a*x", "a := 5"], 2);
+    state.prefs.simplify_first = true;
+    let (id, _) = job(act(&mut state, Action::Run(CommandId::new("plot.add"))));
+    act(&mut state, Action::Run(CommandId::new("entry.move_down")));
+    let response = Ok(EngineOutput {
+        results: vec![parse_canonical("a*x").expect("canonical")],
+        note: None,
+        warning: None,
+    });
+    act(&mut state, Action::EngineDone(id, response));
+    assert_eq!(print_canonical(&state.session.curves()[0].expr), "2*x");
+}
