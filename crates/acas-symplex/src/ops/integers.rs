@@ -4,8 +4,9 @@
 //! [`eval`] rewrites one call whose children are already evaluated, and [`evaluate`] walks a
 //! whole tree bottom-up with it: Simplify's walk calls [`eval`] on every node (see
 //! [`super::simplify`]), the other operations call [`evaluate`] on their expression (see
-//! [`crate::engine`]). Invariants: an argument with a `Sym` leaf anywhere — a constant such
-//! as `pi` included — is never reduced, so a symbolic call never starts a simplification;
+//! [`crate::engine`]). Invariants: an argument that holds a variable is never reduced, so a
+//! symbolic call never starts a simplification, while one that holds only constants such as
+//! `pi` or `e` is reduced — the degree-mode angle conversion writes `pi` into every angle;
 //! an argument that does not reduce to an exact number, a non-integer where an integer is
 //! required and a wrong argument count leave the call unchanged; the pass is infallible. `mod`
 //! is the floor modulo (the sign of the divisor, `mod(a, 0) = a`), `gcd` and `lcm` are never
@@ -24,7 +25,8 @@ use num_rational::BigRational;
 use symplex::num_integer::Integer;
 
 use super::lists::reduce_number;
-use super::simplify::{has_symbol, rational_literal};
+use super::simplify::rational_literal;
+use crate::context::all_names;
 
 /// The largest number of factors a `comb` or `perm` call multiplies: for `comb`, the smaller
 /// of `k` and `n - k` when `n` is a non-negative integer, `k` otherwise; for `perm`, `k`. A
@@ -219,13 +221,13 @@ fn within_cap(count: &BigInt) -> Option<u64> {
     (count <= MAX_COMB_K).then_some(count)
 }
 
-/// The arguments of an integer call as exact numbers: no argument may have a `Sym` leaf (a
-/// constant such as `pi` included), so a symbolic call never starts a simplification, and
+/// The arguments of an integer call as exact numbers: no argument may hold a variable (a
+/// constant is none, see [`all_names`]), so a symbolic call never starts a simplification, and
 /// every argument must reduce to an exact number (see [`reduce_number`], which reads a literal
 /// and otherwise simplifies, so `2^10` reduces to 1024). `None` for anything else, so the
 /// call stays as typed.
 fn reduce_numbers(children: &[Expr], settings: &EvalSettings) -> Option<Vec<BigRational>> {
-    if children.iter().any(has_symbol) {
+    if children.iter().any(|child| !all_names(child).is_empty()) {
         return None;
     }
     children

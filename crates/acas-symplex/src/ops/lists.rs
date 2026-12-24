@@ -273,9 +273,8 @@ pub(crate) fn evaluate_inner_binders(body: &Expr, var: &Name, settings: &EvalSet
 /// simplified with the default options under radian settings (see [`simplify_one`]) and read
 /// as a literal. `None` when it does not reduce to a number — a symbol, a non-numeric
 /// expression, a failed simplification — in which case the caller leaves the call unchanged.
-/// Shared with the integer pass (see [`super::integers`]); the conversion is here, not in the
-/// caller, because the integer pass rejects an argument holding a symbol — `pi` included —
-/// before calling this, on the argument as typed.
+/// Shared with the integer pass (see [`super::integers`]), which rejects an argument holding a
+/// variable before calling this.
 pub(crate) fn reduce_number(expr: &Expr, settings: &EvalSettings) -> Option<BigRational> {
     if let Some(value) = numeric_value(expr) {
         return Some(value);
