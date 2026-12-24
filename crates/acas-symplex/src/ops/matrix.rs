@@ -6,9 +6,9 @@
 //! a matrix is the scalar times the inverse, so `1/M` is `M^(-1)`), `Pow` (a positive
 //! integer exponent is `powi`, `-1` the inverse, a negative integer the inverse to a power)
 //! and the one-argument matrix functions `det`, `row_reduce`, `rank`, `nullspace` and
-//! `eigenvalues`, the transpose
-//! ``M` `` (`Head::Transpose`, the postfix backquote), and the vector and matrix calls
-//! `trace`, `dimension`, `element`, `identity_matrix` and `cross` (see [`eval_call`]).
+//! `eigenvalues`, the transpose ``M` `` (`Head::Transpose`, the postfix backquote), and
+//! the vector and matrix calls `trace`, `dimension`, `element`, `identity_matrix` and
+//! `cross` (see [`eval_call`]).
 //! Everything else is returned unchanged. A vector is one row by default, but as the right
 //! operand of a matrix product it is a column, and `vector * vector` is the dot product, a
 //! scalar.
@@ -318,11 +318,11 @@ fn eval_scaled_down(
 
 /// A `Fn` call of the matrix and vector functions, with its children already evaluated:
 /// `det`, `row_reduce`, `rank`, `nullspace`, `eigenvalues`, `charpoly` and `trace` take a
-/// vector or matrix argument
-/// (a symbol: `det(A)` stays), and `dimension`, `element`, `identity_matrix` and `cross` are evaluated
-/// when their arguments fit their form (see the evaluators below). Every other call — another
-/// name, a wrong arity, a non-list argument such as `trace(A)` — stays unchanged. (The
-/// transpose has its own head and is dispatched in [`eval`].)
+/// vector or matrix argument (a symbol: `det(A)` stays), and `dimension`, `element`,
+/// `identity_matrix` and `cross` are evaluated when their arguments fit their form (see
+/// the evaluators below). Every other call — another name, a wrong arity, a non-list
+/// argument such as `trace(A)` — stays unchanged. (The transpose has its own head and is
+/// dispatched in [`eval`].)
 fn eval_call(
     node: &Expr,
     name: &Name,
