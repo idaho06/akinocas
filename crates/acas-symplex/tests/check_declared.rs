@@ -26,7 +26,11 @@ fn check(text: &str, assumptions: &[&str]) -> String {
         verdict @ ("true" | "false") => verdict.to_owned(),
         _ => {
             assert_eq!(result, &expr, "{text}");
-            assert_eq!(output.note.as_deref(), Some("could not decide"), "{text}");
+            let note = output.note.expect("a note");
+            assert!(
+                note == "could not decide" || note.starts_with("depends on "),
+                "{text}: {note}"
+            );
             "undecided".to_owned()
         }
     }
@@ -99,4 +103,17 @@ fn a_side_that_is_not_real_in_the_range_decides_nothing() {
         assert_eq!(check(text, range), "undecided", "{text}");
     }
     assert_eq!(check("ln(x) > 0", &["x > 1"]), "true");
+}
+
+#[test]
+fn an_equation_with_no_solution_in_the_range_is_false() {
+    let range = &["x > 1", "x < 3"];
+    assert_eq!(check("x = 5", range), "false");
+    assert_eq!(check("x = 3", range), "false");
+    assert_eq!(check("[x, 1] = [5, 1]", range), "false");
+    assert_eq!(check("[x, 1] /= [5, 1]", range), "true");
+    assert_eq!(check("x^2 + 1 = 0", &[]), "false");
+    assert_eq!(check("x = 2", range), "undecided");
+    assert_eq!(check("x = 5", &[]), "undecided");
+    assert_eq!(check("x^2 + 1 = 0", &["x complex"]), "undecided");
 }

@@ -97,3 +97,17 @@ fn an_end_that_is_not_rational_stays_exact() {
     assert_eq!(pieces("abs(x - 2) < 1/2", range), "3/2 < x < 5/2");
     assert_eq!(pieces("1/x > 1", range), "0 < x < 1");
 }
+
+#[test]
+fn an_answer_with_a_parameter_says_that_the_range_is_not_checked() {
+    let answer = output("k*x < 12", &["k > 0", "x > 0", "x < 5"]);
+    let texts: Vec<String> = answer.results.iter().map(print_canonical).collect();
+    assert_eq!(texts, ["x < 12/k"]);
+    assert_eq!(answer.note, None);
+    assert_eq!(
+        answer.warning.as_deref(),
+        Some("could not check every solution against 0 < x < 5")
+    );
+    assert_eq!(pieces("k*x < 12", &["k > 0"]), "x < 12/k");
+    assert_eq!(pieces("k*x < 12", &["k > 0", "x real"]), "x < 12/k");
+}

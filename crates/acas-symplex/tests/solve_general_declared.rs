@@ -175,3 +175,17 @@ fn an_integer_in_a_finite_range_leaves_out_the_other_values() {
         plain(&["x = 1", "x = 2"])
     );
 }
+
+#[test]
+fn a_fallback_with_no_principal_solution_left_asks_for_an_interval() {
+    let (solutions, note, warning) = solve("sin(x^2) = 1/2", None, &["x > 10"]);
+    assert!(solutions.is_empty(), "{solutions:?}");
+    assert_eq!(
+        note.as_deref(),
+        Some(
+            "No principal solutions with x > 10 (4 left out); periodic equation: only its \
+             principal solutions are listed; give an interval to list the others"
+        )
+    );
+    assert_eq!(warning, None);
+}

@@ -352,3 +352,17 @@ fn the_solve_function_filters_silently() {
         "[x = 2, y = 3]"
     );
 }
+
+#[test]
+fn principal_solutions_outside_are_not_the_only_solutions() {
+    let (results, note, warning) = solve("sin(x) = 1/2", &[], &["x > 10"]);
+    assert!(results.is_empty(), "{results:?}");
+    assert_eq!(
+        note.as_deref(),
+        Some(
+            "No principal solutions with x > 10 (2 left out); periodic equation: only its \
+             principal solutions are listed; try General solve"
+        )
+    );
+    assert_eq!(warning, None);
+}
