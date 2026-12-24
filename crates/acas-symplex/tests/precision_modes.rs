@@ -314,6 +314,7 @@ fn eigenvectors_are_given_in_decimals() {
     for got in [
         approximate(text, 6),
         simplify_with(Precision::Approximate, text),
+        simplify_with(Precision::Mixed, "eigenvectors([[0, 2.0], [1, 0]])"),
     ] {
         assert!(got.contains("1.41421"), "{got}");
         assert!(!got.contains("sqrt"), "{got}");

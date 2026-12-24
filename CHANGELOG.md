@@ -7,12 +7,10 @@
 - Matrix functions `rank`, `nullspace`, `adjugate`, `minor`, `cofactor` and `eigenvectors`, and
   `rref` as a spelling of `row_reduce`. Eigenvectors, Rank, Null space and Adjugate are in the
   Matrix menu.
-- Their names, `rref` and `eigenvects` included, are reserved. A session that defines one of them
-  asks what to do with that entry when it is opened.
+- Their names, `rref` and `eigenvects` included, are reserved. A saved entry that defines one of
+  them, or uses one as a variable, is asked about when the session is opened.
 - `solve` and `solve_general` refuse an unknown inside `rank` or `nullspace`, whose value is the
   one for general parameters.
-- `det`, `trace` and `eigenvalues` of a matrix that is not square say so in the same words as
-  the other square-matrix functions.
 
 ### Fixed
 
@@ -31,6 +29,8 @@
 
 ### Changed
 
+- `det`, `trace` and `eigenvalues` of a matrix that is not square say so in the same words as
+  the other square-matrix functions.
 - `check` answers "undefined" when a side is undefined, so `0/0 = 0/0` is no longer true, and
   `simplify` leaves a `piecewise` with such a condition as typed.
 - A matrix times a vector no longer acts as a column, so `M . v . [[1,1]]` is a shape error. For

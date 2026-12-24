@@ -294,7 +294,7 @@ pub fn functions_page() -> HelpPage {
         ]),
         ("Vectors and matrices", &[
             ("det(A)", "The determinant of the matrix A.", "det([[1, 2], [3, 4]]) → -2"),
-            ("row_reduce(A)", "The row-reduced form of the matrix A, also typed rref(A).", "row_reduce([[1, 2], [3, 4]]) → [[1, 0], [0, 1]]"),
+            ("row_reduce(A)", "The row-reduced form of the matrix A, also typed rref(A); with parameters the answer is the general one, special parameter values not considered.", "row_reduce([[1, 2], [3, 4]]) → [[1, 0], [0, 1]]"),
             ("rank(A)", "The rank of the matrix A, the number of its independent rows; with parameters the answer is the general one, special parameter values not considered.", "rank([[1, 2], [2, 4]]) → 1"),
             ("nullspace(A)", "The basis vectors of the null space of A, as the rows of the result; with parameters the answer is the general one, special parameter values not considered.", "nullspace([[1, 2], [2, 4]]) → [[-2, 1]]"),
             ("adjugate(A)", "The adjugate of the square matrix A, the transpose of its cofactor matrix.", "adjugate([[1, 2], [3, 4]]) → [[4, -2], [-3, 1]]"),
