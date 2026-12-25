@@ -806,21 +806,29 @@ pub(crate) enum IndexCall {
 /// decided before the walk descends into the body — which would evaluate the call once for
 /// general index values, a wrong answer at the special index values. With both limits integer
 /// numbers spanning at most [`MAX_INDEX_TERMS`] terms, [`IndexCall::Terms`] with the body at
-/// each index value; otherwise [`IndexCall::Held`]. `None` for any other node, and for a node
+/// each index value; otherwise [`IndexCall::Held`]. The same holds for a sum/product whose
+/// index is in the limits of such a sum inside it. Any other binder around a held node is held.
+/// `None` for every other node, and for a node
 /// holding a `piecewise` condition with an undefined side, which stays as typed either way (see
 /// [`super::piecewise::holds_undefined`]).
 pub(crate) fn index_call(node: &Expr, settings: &EvalSettings) -> Option<IndexCall> {
     let Expr::Node(head, children) = node else {
         return None;
     };
-    let is_sum = match head {
-        Head::Sum => true,
-        Head::Product => false,
-        _ => return None,
-    };
+    if !head.is_binder() {
+        return None;
+    }
     if super::piecewise::holds_undefined(node, settings) {
         return None;
     }
+    // A binder converts its body to symplex, which holds no matrix: around a sum or product
+    // that stays as typed, it stays as typed too.
+    let held = || holds_held(children.first()?, settings).then_some(IndexCall::Held);
+    let is_sum = match head {
+        Head::Sum => true,
+        Head::Product => false,
+        _ => return held(),
+    };
     let [body, Expr::Sym(index), lower, upper] = children.as_slice() else {
         return None;
     };
@@ -832,8 +840,8 @@ pub(crate) fn index_call(node: &Expr, settings: &EvalSettings) -> Option<IndexCa
         free_names(arg).contains(index.as_str())
             && !bound.iter().any(|name| name.as_str() == index.as_str())
     });
-    if !over_index {
-        return None;
+    if !over_index && !limits_over_index(body, index.as_str(), settings) {
+        return held();
     }
     let (Some(lo), Some(hi)) = (integer_limit(lower), integer_limit(upper)) else {
         return Some(IndexCall::Held);
@@ -852,6 +860,32 @@ pub(crate) fn index_call(node: &Expr, settings: &EvalSettings) -> Option<IndexCa
         value += 1;
     }
     Some(IndexCall::Terms { terms, is_sum })
+}
+
+/// Whether some node of `expr` is one [`index_call`] holds.
+fn holds_held(expr: &Expr, settings: &EvalSettings) -> bool {
+    let Expr::Node(_, children) = expr else {
+        return false;
+    };
+    matches!(index_call(expr, settings), Some(IndexCall::Held))
+        || children.iter().any(|child| holds_held(child, settings))
+}
+
+/// Whether `expr` has a sum or product that [`index_call`] holds and whose limits mention
+/// `index`: substituting a value of `index` can give it the integer limits it needs.
+fn limits_over_index(expr: &Expr, index: &str, settings: &EvalSettings) -> bool {
+    let Expr::Node(head, children) = expr else {
+        return false;
+    };
+    let here = matches!(head, Head::Sum | Head::Product)
+        && matches!(index_call(expr, settings), Some(IndexCall::Held))
+        && children
+            .iter()
+            .skip(2)
+            .any(|limit| free_names(limit).contains(index));
+    here || children
+        .iter()
+        .any(|child| limits_over_index(child, index, settings))
 }
 
 /// The integer value of a sum/product limit: an exact integer number, else `None`.

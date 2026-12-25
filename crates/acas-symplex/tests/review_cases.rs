@@ -154,3 +154,16 @@ fn a_sum_over_a_matrix_call_takes_each_index_on_its_own() {
     let text = "sum(rank([[k,1],[1,1]]), k, 1, n)";
     assert_eq!(results(simplify_op(text)), [as_typed(text)]);
 }
+
+#[test]
+fn a_binder_around_a_sum_over_a_matrix_call_gives_no_error() {
+    let text = "sum(sum(rank([[k,1],[1,1]]), k, 1, j), j, 1, 3)";
+    assert_eq!(results(simplify_op(text)), ["9"], "{text}");
+    for text in [
+        "sum(sum(rank([[k,1],[1,1]]), k, 1, j), j, 1, n)",
+        "sum(sum(rank([[k,1],[1,1]]), k, 1, n), j, 1, 3)",
+        "int(sum(rank([[k,1],[1,1]]), k, 1, n), x)",
+    ] {
+        assert_eq!(results(simplify_op(text)), [as_typed(text)], "{text}");
+    }
+}
