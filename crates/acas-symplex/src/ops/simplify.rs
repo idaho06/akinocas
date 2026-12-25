@@ -90,7 +90,14 @@ fn walk(
     warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
     expr.try_map_bottom_up(|node| {
+        let binder = matches!(&node, Expr::Node(head, _) if head.is_binder());
         let node = super::calculus::eval(node, settings, warnings)?;
+        // A binder's value can hold integer calls anywhere below its top node, such as the
+        // terms of a sum.
+        let node = match binder.then(|| super::integers::evaluate(&node, settings)) {
+            Some(Some(evaluated)) => evaluated,
+            _ => node,
+        };
         let node = super::matrix::eval(node, settings)?;
         Ok(super::integers::eval(&node, settings).unwrap_or(node))
     })
