@@ -6,6 +6,8 @@ use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use symplex::tree::ExprTree;
 
+use crate::context::has_free_variable;
+
 /// Why an expression could not be converted.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ConvertError {
@@ -216,7 +218,8 @@ fn relation(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
 }
 
 /// A built-in function: the piecewise pairs, `step`/`chi` as their sign expressions (see
-/// [`step_or_chi`]), the named one- and two-argument variants, n-ary min/max, else `Apply`.
+/// [`step_or_chi`]), the named one- and two-argument variants, n-ary min/max, a `comb`
+/// call with a variable as symplex's binomial, else `Apply`.
 fn fn_node(name: &Name, children: &[Expr]) -> Result<ExprTree, ConvertError> {
     if let Some(tree) = step_or_chi(name.as_str(), children)? {
         return Ok(tree);
@@ -238,6 +241,15 @@ fn fn_node(name: &Name, children: &[Expr]) -> Result<ExprTree, ConvertError> {
     match name.as_str() {
         "max" if !args.is_empty() => Ok(ExprTree::Max { args }),
         "min" if !args.is_empty() => Ok(ExprTree::Min { args }),
+        // symplex rebuilds an application of this name as its binomial node, whose sums it
+        // closes. A call of numbers alone stays unknown to it: the integer pass values the
+        // ones of a bounded size, and symplex computes any other without a bound.
+        "comb" if args.len() == 2 && children.iter().any(has_free_variable) => {
+            Ok(ExprTree::Apply {
+                name: "binomial".to_owned(),
+                args,
+            })
+        }
         _ => Ok(ExprTree::Apply {
             name: name.as_str().to_owned(),
             args,

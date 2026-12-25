@@ -288,8 +288,26 @@ fn to_ex_numeric(ctx: &Context, expr: &Expr) -> Result<Ex, EngineError> {
     to_ex(ctx, &expr.map_bottom_up(valuable_call))
 }
 
-/// `comb(n, k)` as symplex's `binomial`, `perm(n, k)` as its `falling_factorial`, and
-/// `mod(a, b)` as the floor remainder `a - b*floor(a/b)`, or `a` for a zero `b`. Any other
+/// Whether `expr` is exact arithmetic on number literals: integers joined by sums, products,
+/// powers and factorials, and with `fractions` also rationals, decimals and quotients.
+fn is_exact(expr: &Expr, fractions: bool) -> bool {
+    match expr {
+        Expr::Int(_) => true,
+        Expr::Rational(_) | Expr::Decimal(_) => fractions,
+        Expr::Node(head, children) => {
+            let arithmetic = match head {
+                Head::Neg | Head::Add | Head::Mul | Head::Pow | Head::Factorial => true,
+                Head::Div => fractions,
+                _ => false,
+            };
+            arithmetic && children.iter().all(|child| is_exact(child, fractions))
+        }
+        _ => false,
+    }
+}
+
+/// `comb(n, k)` as symplex's `binomial` unless `n` is exact and `k` a whole number, `perm(n, k)`
+/// as its `falling_factorial`, and `mod(a, b)` as the floor remainder `a - b*floor(a/b)`, or `a` for a zero `b`. Any other
 /// node is returned unchanged.
 fn valuable_call(node: Expr) -> Expr {
     let Expr::Node(Head::Fn(name), children) = &node else {
@@ -298,10 +316,13 @@ fn valuable_call(node: Expr) -> Expr {
     let [a, b] = children.as_slice() else {
         return node;
     };
-    let call = |to: &str| Expr::Node(Head::Call(Name::new(to)), children.clone());
     match name.as_str() {
-        "comb" => call("binomial"),
-        "perm" => call("falling_factorial"),
+        // An exact `n` with a whole `k` is the integer pass's case: what that pass leaves is
+        // too large to compute.
+        "comb" if !(is_exact(a, true) && is_exact(b, false)) => {
+            Expr::Node(Head::Call(Name::new("binomial")), children.clone())
+        }
+        "perm" => Expr::Node(Head::Call(Name::new("falling_factorial")), children.clone()),
         "mod" if numeric_value(b).is_some_and(|b| b.numer().sign() == Sign::NoSign) => a.clone(),
         "mod" => {
             let floor = func("floor", vec![div(a.clone(), b.clone())]);

@@ -369,3 +369,19 @@ fn the_argument_of_a_kept_call_is_in_degrees_in_degree_mode() {
     );
     assert_eq!(canonical_one(response), "gcd(0.1736481777, 4)");
 }
+
+#[test]
+fn a_comb_too_large_to_compute_is_kept_and_answers_promptly() {
+    for text in ["comb(10^9, 5*10^8)", "comb(1/2, 10^9)"] {
+        let started = std::time::Instant::now();
+        let response = run(
+            EngineOp::Approximate {
+                expr: typed(text),
+                digits: 10,
+            },
+            EvalSettings::default(),
+        );
+        assert!(response.is_ok(), "{text}: {response:?}");
+        assert!(started.elapsed().as_secs() < 10, "{text}");
+    }
+}

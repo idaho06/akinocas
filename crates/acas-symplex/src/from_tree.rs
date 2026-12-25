@@ -237,12 +237,16 @@ fn root_of(
     Ok(func(ROOT_OF, all(&trees)?))
 }
 
-/// `Apply`: `factorial` is a factorial node, a one-sided limit call (`limit_left` / `limit_right`
+/// `Apply`: `binomial` is a `comb` call, `factorial` is a factorial node, a one-sided limit call (`limit_left` / `limit_right`
 /// with three arguments, see [`crate::to_tree`]) a `Limit` node with its direction, a held sum or
 /// product call ([`SUM_HELD`] / [`PRODUCT_HELD`] with four arguments, see [`crate::to_tree`]) a
 /// `Sum` / `Product` node, a one-argument `transpose` application the transpose's own head, a
 /// built-in name a function, anything else a call.
 fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
+    // symplex's binomial node reads as an application of this name.
+    if name == "binomial" && args.len() == 2 {
+        return Ok(func("comb", all(&[&args[0], &args[1]])?));
+    }
     if name == "factorial" {
         Ok(node(Head::Factorial, kids(args)?))
     } else if let Some(dir) = one_sided_limit(name)
