@@ -210,3 +210,19 @@ fn eigenvector_conditions_are_about_eigenvalues_and_listed_once() {
         "{text}"
     );
 }
+
+#[test]
+fn a_condition_carries_no_leading_minus() {
+    let text = "row_reduce([[1,0,y],[0,0,z]])";
+    assert_eq!(
+        simplify(text).1.as_deref(),
+        Some("row_reduce holds for general y, z; it can differ only where z = 0"),
+        "{text}"
+    );
+    let text = "rank([[1,0],[0,-b*c]])";
+    assert_eq!(
+        simplify(text).1.as_deref(),
+        Some("rank holds for general b, c; it can differ only where b*c = 0"),
+        "{text}"
+    );
+}
