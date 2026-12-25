@@ -68,7 +68,7 @@ pub struct SessionSettings {
     pub radix_out: u32,
     /// Per-variable assumptions as typed, for example `x > 0` or `n integer`. The engine
     /// parses them, and [`Session::assumptions`](crate::Session::assumptions) lists these
-    /// first, followed by each declaration entry's.
+    /// first, without the names an entry declares, followed by each declaration entry's.
     pub assumptions: Vec<String>,
 }
 

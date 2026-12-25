@@ -376,17 +376,16 @@ impl Session {
     }
 
     /// The per-variable assumptions a command on `entry` acts with, in the session settings'
-    /// spelling (`x > 0`, `n integer`): the settings' own `assumptions` first, unchanged, then
-    /// those of each name's latest declaration entry strictly above `entry` (see
-    /// [`Session::declaration_of`]), in the order of those entries — the entry's own declaration
+    /// spelling (`x > 0`, `n integer`): those of each name's latest declaration entry strictly
+    /// above `entry` (see [`Session::declaration_of`]), in the order of those entries, after the
+    /// settings' own `assumptions` of the other names, unchanged. The entry's own declaration
     /// does not count. `None` or an id not in the session reads all the entries, as
-    /// [`Session::definitions_for`] does. Each declaration spells its domain
-    /// first — `n integer`, `z complex`, and `x real` for Real with All — and then, when its
-    /// interval is not All, the interval's bounds: the sign words give `x > 0`, `x < 0`,
-    /// `x >= 0`, `x <= 0`, and a range gives one assumption per finite end, the lower end
-    /// first — `b > 1`, `b >= 1/2`, `b < 5`, `b <= -2` — with the exact value in lowest terms.
+    /// [`Session::definitions_for`] does. Each declaration spells its domain first —
+    /// `n integer`, `z complex`, and `x real` for Real with All — and then, when its interval is
+    /// not All, the interval's bounds: the sign words give `x > 0`, `x < 0`, `x >= 0`, `x <= 0`,
+    /// and a range gives one assumption per finite end, the lower end first — `b > 1`,
+    /// `b >= 1/2`, `b < 5`, `b <= -2` — with the exact value in lowest terms.
     pub fn assumptions_for(&self, entry: Option<EntryId>) -> Vec<String> {
-        let mut assumptions = self.doc.settings.assumptions.clone();
         // The latest declaration of each name above the entry: the first declaration seen for
         // a name walking backwards is its latest; reversing restores display order.
         let mut seen: HashSet<&str> = HashSet::new();
@@ -397,6 +396,10 @@ impl Session {
             }
         }
         latest.reverse();
+        // Bounds of two sources can contradict each other, so a declared name takes none of
+        // the settings' own.
+        let mut assumptions = self.doc.settings.assumptions.clone();
+        assumptions.retain(|text| !seen.contains(assumed_name(text)));
         for (expr, name, domain, interval) in latest {
             match domain {
                 "integer" => assumptions.push(format!("{name} integer")),
@@ -417,9 +420,8 @@ impl Session {
         assumptions
     }
 
-    /// The per-variable assumptions the engine gets for the whole session: the settings' own
-    /// first, then each name's latest declaration entry's — [`Session::assumptions_for`] with
-    /// `None`.
+    /// The per-variable assumptions the engine gets for the whole session:
+    /// [`Session::assumptions_for`] with `None`.
     pub fn assumptions(&self) -> Vec<String> {
         self.assumptions_for(None)
     }
@@ -566,6 +568,13 @@ impl Session {
         }
         text
     }
+}
+
+/// The name an assumption text is about: `x` in `x > 0`, `n` in `n integer`.
+fn assumed_name(text: &str) -> &str {
+    let text = text.trim_start();
+    let end = text.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '@'));
+    &text[..end.unwrap_or(text.len())]
 }
 
 /// One finite end of a range declaration as an assumption: `b > 1` for an open lower end,
