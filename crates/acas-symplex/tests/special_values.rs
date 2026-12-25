@@ -237,3 +237,31 @@ fn many_parameters_get_the_general_wording_at_once() {
         "{text}"
     );
 }
+
+#[test]
+fn a_value_in_radicals_is_given_as_the_condition() {
+    let text = "rank([[k,2],[1,k]])";
+    assert_eq!(
+        simplify(text).1.as_deref(),
+        Some("rank holds for general k; it can differ only where k^2 - 2 = 0"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_dense_reduction_in_one_parameter_answers_in_time() {
+    let text = "row_reduce([[k,1,2,k,0],[3,1,k+1,5,2],[7,k,1,2,k],[0,3,1,k+1,5]])";
+    let (_, warning) = simplify(text);
+    assert_warns(text, warning, &["row_reduce holds for general k"]);
+}
+
+// The condition of a dense matrix in several parameters is too long to print.
+#[test]
+fn a_dense_matrix_in_several_parameters_gets_the_general_wording() {
+    let text = "rank([[a,b,1,2],[c,a,b,1],[1,c,a,b],[b,1,c,a]])";
+    assert_eq!(
+        simplify(text).1.as_deref(),
+        Some("rank holds for general a, b, c; special values can differ"),
+        "{text}"
+    );
+}
