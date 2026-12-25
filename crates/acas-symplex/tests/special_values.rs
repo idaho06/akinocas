@@ -65,7 +65,7 @@ fn a_special_value_is_named() {
             "eigenvectors([[1,0],[1,a]])",
             ["eigenvectors holds for general a", "a = 1"],
         ),
-        // The count of vectors stays two at zero, but they no longer span the answer.
+        // At zero the count of vectors stays two, but the two general ones coincide.
         (
             "eigenvectors([[0,a^3],[a,0]])",
             ["eigenvectors holds for general a", "general"],
