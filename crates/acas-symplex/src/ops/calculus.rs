@@ -40,8 +40,7 @@ use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 /// integral with no closed form, a divergent limit, a series it cannot compute — stays as it
 /// was; a definite integral symplex refuses may instead get the `F(b) - F(a)` fallback answer
 /// (see [`fallback`]), which pushes [`FALLBACK_WARNING`] to `warnings`. A binder holding a
-/// `piecewise` with an undefined condition stays exactly as typed: symplex would decide that
-/// condition and compute a case (see [`super::piecewise::holds_undefined`]).
+/// `piecewise` with an undefined condition stays exactly as typed (see [`super::piecewise`]).
 pub(crate) fn eval(
     expr: Expr,
     settings: &EvalSettings,

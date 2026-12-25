@@ -9,7 +9,7 @@
 
 use acas_engine::{Capability, EngineError, EvalSettings, OpKind};
 use acas_expr::build::eq;
-use acas_expr::names::{ANGLE_FUNCTIONS, is_piecewise_function};
+use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head};
 use symplex::assumptions::Assumption;
 use symplex::eq::Equation;
@@ -48,10 +48,9 @@ pub(crate) enum Verdict {
 
 /// Decides the relation `expr` — `=` ([`check_equality`]), `≠` ([`check_ne`]), an inequality
 /// ([`check_order`]). Every `piecewise` call whose conditions decide is first resolved to its
-/// selected value (see [`resolve_all`]); an undefined condition that remains makes the relation
-/// undecided with [`UNDEFINED`] as the note, for `=` and `/=` and the orderings alike — symplex
-/// would decide `nan = nan` and drop the case. A NaN side is undecided with [`UNDEFINED`] as
-/// the note; anything else undecided carries its note. A non-relation is refused.
+/// selected value (see [`resolve_all`]); a call left standing on an undefined condition, or a
+/// NaN side, makes the relation undecided with [`UNDEFINED`] as the note (see
+/// [`super::piecewise`]); anything else undecided carries its note. A non-relation is refused.
 pub(crate) fn decide(expr: &Expr, settings: &EvalSettings) -> Result<Verdict, EngineError> {
     let Expr::Node(head, children) = expr else {
         return Err(not_a_relation());
@@ -90,12 +89,14 @@ pub(crate) fn decide(expr: &Expr, settings: &EvalSettings) -> Result<Verdict, En
 /// [`super::piecewise::resolve_piecewise`]).
 fn resolve_all(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     expr.try_map_bottom_up(|node| {
-        if let Expr::Node(head, args) = &node
-            && matches!(head, Head::Fn(name) if is_piecewise_function(name.as_str()))
+        if let Expr::Node(head, _) = &node
+            && super::piecewise::is_piecewise_head(head)
         {
-            return super::piecewise::resolve_piecewise(&node, head, args, settings, &|value| {
-                Ok(value.clone())
-            });
+            return super::piecewise::resolve_piecewise(
+                &node,
+                settings,
+                &|value| Ok(value.clone()),
+            );
         }
         Ok(node)
     })

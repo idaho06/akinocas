@@ -89,8 +89,24 @@ enum Value {
 /// Walks `expr` in a single bottom-up pass (see [`walk_node`]): a maximal numeric subterm that
 /// is not an integer is replaced by its value (see [`subterm_value`]); an integer stays
 /// exact, and anything else keeps its shape with its children walked, so a sum keeps its order
-/// and nothing is reordered or re-simplified.
+/// and nothing is reordered or re-simplified. The shared guard is tested once, here at the
+/// root, by [`super::piecewise::map_held`]: the test is existential over the subtree, so a
+/// false answer clears every node below and no node below is tested.
 fn walk(
+    expr: &Expr,
+    value: Value,
+    digits: u32,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    super::piecewise::map_held(expr, settings, &|e| {
+        walk_held_free(e, value, digits, settings)
+    })
+}
+
+/// [`walk`]'s pass over a part with nothing held — the whole expression after the root's false
+/// test, or a part [`super::piecewise::map_held`] sends to `f`: the part was tested already,
+/// so no node below is tested.
+fn walk_held_free(
     expr: &Expr,
     value: Value,
     digits: u32,
@@ -169,13 +185,12 @@ enum Walked {
     Rewritten(Expr),
 }
 
-/// The pass behind [`walk`], a single bottom-up traversal: every node learns from its children
-/// whether it is numeric (no child is non-numeric), so no subtree is walked twice. A numeric
-/// subterm is evaluated exactly once — as a whole, by its nearest non-numeric ancestor (or by
-/// [`walk`] at the root) — the same maximal numeric subterms a top-down walk evaluates. A node
-/// holding a `piecewise` with an undefined condition is never numeric: symplex would decide
-/// that condition and drop the case. It is rebuilt with its values walked and its conditions
-/// untouched (see [`super::piecewise::map_held`]).
+/// The pass behind [`walk_held_free`], a single bottom-up traversal: every node learns from its
+/// children whether it is numeric (no child is non-numeric), so no subtree is walked twice. A
+/// numeric subterm is evaluated exactly once — as a whole, by its nearest non-numeric ancestor
+/// (or by [`walk_held_free`] at the root) — the same maximal numeric subterms a top-down walk
+/// evaluates. It runs only on parts with nothing held (see [`walk`]), so no guard test appears
+/// here.
 fn walk_node(
     expr: &Expr,
     value: Value,
@@ -184,11 +199,6 @@ fn walk_node(
 ) -> Result<Walked, EngineError> {
     if is_integer(expr) {
         return Ok(Walked::Integer(expr.clone()));
-    }
-    if super::piecewise::holds_undefined(expr, settings) {
-        let held =
-            super::piecewise::map_held(expr, settings, &|e| walk(e, value, digits, settings))?;
-        return Ok(Walked::Rewritten(held));
     }
     match expr {
         // A binder with no free variable (`int(t, t, 0, 1)`, `sum(1/k, k, 1, 3)`) is a number

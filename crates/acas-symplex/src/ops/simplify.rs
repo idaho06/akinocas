@@ -7,7 +7,6 @@ use acas_engine::{
     SimplifyOptions, TrigMode,
 };
 use acas_expr::build::{add, int, mul, neg, sym};
-use acas_expr::names::is_piecewise_function;
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -98,9 +97,8 @@ fn walk(
 }
 
 /// Simplifies one non-relation expression: a node with a vector or matrix below it is simplified
-/// structurally, keeping its head and shape; any other node goes through the shared guard against
-/// deciding a `piecewise` condition with an undefined side (see [`super::piecewise::map_held`])
-/// and then the symplex pipeline (see [`simplify_pipeline`]).
+/// structurally, keeping its head and shape; any other node goes through the shared guard (see
+/// [`super::piecewise::map_held`]) and then the symplex pipeline (see [`simplify_pipeline`]).
 fn simplify_one(
     expr: &Expr,
     options: &SimplifyOptions,
@@ -112,8 +110,8 @@ fn simplify_one(
     if let Expr::Node(head, children) = expr
         && expr.any(super::matrix::is_matrix)
     {
-        if matches!(head, Head::Fn(name) if is_piecewise_function(name.as_str())) {
-            return super::piecewise::resolve_piecewise(expr, head, children, settings, &|value| {
+        if super::piecewise::is_piecewise_head(head) {
+            return super::piecewise::resolve_piecewise(expr, settings, &|value| {
                 simplify_one(value, options, settings)
             });
         }
@@ -123,8 +121,6 @@ fn simplify_one(
             .collect::<Result<Vec<_>, EngineError>>()?;
         return Ok(Expr::Node(head.clone(), children));
     }
-    // A node holding a `piecewise` with an undefined condition never reaches symplex, which
-    // would decide that condition and drop its case (see [`super::piecewise::map_held`]).
     super::piecewise::map_held(expr, settings, &|e| simplify_pipeline(e, options, settings))
 }
 

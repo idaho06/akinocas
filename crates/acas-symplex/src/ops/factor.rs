@@ -21,9 +21,7 @@ use crate::context::{
     declare_except, declared_context, free_names, from_ex, has_free_variable, new_context,
     single_var, target_vars, to_ex,
 };
-use crate::present::{
-    contains_sym, flatten_groups, is_number_literal, is_zero, present, product, symbol_factor,
-};
+use crate::present::{contains_sym, is_number_literal, is_zero, present, product, symbol_factor};
 
 mod extension;
 
@@ -42,33 +40,17 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 
 /// Factors `expr` as far as `amount`, with respect to `vars` (empty means
 /// all free variables). A relation is factored side by side, keeping the head the user typed. A
-/// node holding a `piecewise` with an undefined condition never reaches symplex, which would
-/// decide that condition and drop its case: the shared guard maps past it (see
-/// [`super::piecewise::map_held`]), and the rebuilt groups are flattened.
+/// node holding a `piecewise` with an undefined condition is mapped past the shared guard, its
+/// rebuilt groups flattened (see [`super::piecewise::map_held_flattened`]).
 pub(crate) fn factor(
     expr: &Expr,
     amount: FactorAmount,
     vars: &[Name],
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
-    super::per_side(expr, |e| factor_guarded(e, amount, vars, settings))
-}
-
-/// [`one`] behind the shared guard: a part with nothing held factors whole; a held node is
-/// mapped past, and the rebuilt groups are flattened (the guard rebuilds them nested, and
-/// [`present`] would reorder terms the map placed in place — see
-/// [`crate::present::flatten_groups`]; an echo of [`one`] is not presented either).
-fn factor_guarded(
-    expr: &Expr,
-    amount: FactorAmount,
-    vars: &[Name],
-    settings: &EvalSettings,
-) -> Result<Expr, EngineError> {
-    if !super::piecewise::holds_undefined(expr, settings) {
-        return one(expr, amount, vars, settings);
-    }
-    super::piecewise::map_held(expr, settings, &|e| one(e, amount, vars, settings))
-        .map(flatten_groups)
+    super::per_side(expr, |e| {
+        super::piecewise::map_held_flattened(e, settings, &|part| one(part, amount, vars, settings))
+    })
 }
 
 /// A Factor request's output: [`factor`]'s one result, no note, no warning.

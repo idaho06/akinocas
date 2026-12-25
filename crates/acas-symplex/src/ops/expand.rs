@@ -5,7 +5,6 @@ use acas_expr::{Expr, Name};
 use symplex::prelude::Ex;
 
 use crate::context::{declared_context, free_names, single_var, to_ex};
-use crate::present::flatten_groups;
 use crate::{from_tree, present};
 
 /// What this operation adds to the engine's capabilities: the operation itself.
@@ -16,31 +15,16 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 /// Expands `expr` with respect to `vars` (empty means all). `vars` never limits the expansion
 /// (symplex has no "expand with respect to" call); it only chooses the variable of partial
 /// fractions. A relation is expanded side by side, keeping the head the user typed. A node
-/// holding a `piecewise` with an undefined condition never reaches symplex, which would decide
-/// that condition and drop its case: the shared guard maps past it (see
-/// [`super::piecewise::map_held`]), and the rebuilt groups are flattened.
+/// holding a `piecewise` with an undefined condition is mapped past the shared guard, its
+/// rebuilt groups flattened (see [`super::piecewise::map_held_flattened`]).
 pub(crate) fn expand(
     expr: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
-    super::per_side(expr, |e| expand_guarded(e, vars, settings))
-}
-
-/// [`expand_one`] behind the shared guard: a part with nothing held expands whole; a held node
-/// is mapped past, and the rebuilt groups are flattened (the guard rebuilds them nested, and
-/// [`present`] would reorder terms the map placed in place — see
-/// [`crate::present::flatten_groups`]).
-fn expand_guarded(
-    expr: &Expr,
-    vars: &[Name],
-    settings: &EvalSettings,
-) -> Result<Expr, EngineError> {
-    if !super::piecewise::holds_undefined(expr, settings) {
-        return expand_one(expr, vars, settings);
-    }
-    super::piecewise::map_held(expr, settings, &|e| expand_one(e, vars, settings))
-        .map(flatten_groups)
+    super::per_side(expr, |e| {
+        super::piecewise::map_held_flattened(e, settings, &|part| expand_one(part, vars, settings))
+    })
 }
 
 /// An Expand request's output: [`expand`]'s one result, no note, no warning.
