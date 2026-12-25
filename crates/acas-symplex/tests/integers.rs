@@ -4,6 +4,7 @@
 mod common;
 use common::*;
 
+use acas_engine::Assumption;
 use acas_engine::{
     AngleUnit, CancelToken, Engine, EngineOp, EngineResponse, EvalSettings, FactorAmount,
     Precision, SimplifyOptions,
@@ -214,4 +215,66 @@ fn the_calls_a_sum_or_product_produces_are_evaluated() {
     ] {
         assert_eq!(canonical_one(run_simplify(input)), expected, "{input}");
     }
+}
+
+/// Simplify with `n` declared a non-negative integer.
+fn run_simplify_counting(text: &str) -> EngineResponse {
+    run(
+        EngineOp::Simplify {
+            expr: typed(text),
+            options: SimplifyOptions::default(),
+        },
+        EvalSettings {
+            assumptions: ["n integer", "n >= 0"]
+                .iter()
+                .map(|text| Assumption::parse(text).expect("assumption"))
+                .collect(),
+            ..EvalSettings::default()
+        },
+    )
+}
+
+#[test]
+fn binomial_sums_have_a_closed_form() {
+    for (input, expected) in [
+        ("sum(comb(n, k), k, 0, n)", "2^n"),
+        ("sum(k*comb(n, k), k, 0, n)", "n*2^n/2"),
+        ("sum(comb(n, k)^2, k, 0, n)", "comb(2*n, n)"),
+    ] {
+        assert_eq!(
+            canonical_one(run_simplify_counting(input)),
+            expected,
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn a_binomial_sum_over_an_undeclared_limit_stays_as_typed() {
+    let text = "sum(comb(n, k), k, 0, n)";
+    assert_eq!(canonical_one(run_simplify(text)), text);
+}
+
+#[test]
+fn a_symbolic_comb_keeps_its_name() {
+    assert_eq!(canonical_one(run_simplify("comb(x, 2)")), "comb(x, 2)");
+    let expanded = one(EngineOp::Expand {
+        expr: typed("comb(x, 2) + (x + 1)^2"),
+        vars: Vec::new(),
+    });
+    assert!(expanded.contains("comb(x, 2)"), "{expanded}");
+    let factored = one(EngineOp::Factor {
+        expr: typed("x*comb(m, k) + comb(m, k)"),
+        amount: FactorAmount::Rational,
+        vars: Vec::new(),
+    });
+    assert!(factored.contains("comb(m, k)"), "{factored}");
+}
+
+#[test]
+fn a_comb_beyond_the_cap_answers_promptly() {
+    let started = std::time::Instant::now();
+    let response = run_simplify("comb(10^9, 5*10^8)");
+    assert!(response.is_ok(), "{response:?}");
+    assert!(started.elapsed().as_secs() < 10);
 }
