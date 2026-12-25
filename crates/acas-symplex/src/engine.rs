@@ -227,11 +227,14 @@ fn format_special_warning(
         warning.call,
         warning.parameters.join(", ")
     );
+    let general = format!("{head}; special values can differ");
     match warning.kind {
         ops::special_values::Kind::Values(values) => {
+            // Values come only from the one-parameter path, so there is one parameter name.
+            let name = &warning.parameters[0];
             let checks = values
                 .iter()
-                .map(|(name, value)| format!("{name} = {}", print_canonical(&present(back(value)))))
+                .map(|value| format!("{name} = {}", print_canonical(&present(back(value)))))
                 .collect::<Vec<_>>()
                 .join(", ");
             format!("{head}; check {checks} separately")
@@ -243,12 +246,12 @@ fn format_special_warning(
                 .collect::<Vec<_>>()
                 .join(" or ");
             if printed.len() > CONDITION_CAP {
-                format!("{head}; special values can differ")
+                general
             } else {
                 format!("{head}; it can differ only where {printed}")
             }
         }
-        ops::special_values::Kind::General => format!("{head}; special values can differ"),
+        ops::special_values::Kind::General => general,
     }
 }
 
