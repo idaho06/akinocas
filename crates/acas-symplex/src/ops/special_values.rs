@@ -43,6 +43,13 @@ const MAX_EIGEN_SIZE: usize = 4;
 /// and finding it costs as much again as the answer itself, or more.
 const MAX_PARAMETERS: usize = 6;
 
+/// The most entries holding a parameter in a matrix of several parameters whose shorter side
+/// is [`DENSE_SIDE`] or more. A minor of a denser one is too long to print.
+const MAX_DENSE_ENTRIES: usize = 8;
+
+/// The shorter side from which [`MAX_DENSE_ENTRIES`] applies.
+const DENSE_SIDE: usize = 4;
+
 /// The most `r`×`r` minors enumerated on a symbolic matrix (the check that some minor never
 /// vanishes); above it the check is skipped rather than run unbounded.
 const MAX_SYMBOLIC_MINORS: usize = 40;
@@ -179,6 +186,15 @@ fn analyze(call: &str, arg: &Expr, parameters: &[String], settings: &EvalSetting
     if nrows > MAX_SIZE || ncols > MAX_SIZE || parameters.len() > MAX_PARAMETERS {
         return Some(Kind::General);
     }
+    let dense = parameters.len() > 1
+        && nrows.min(ncols) >= DENSE_SIDE
+        && m.iter()
+            .filter(|entry| !entry.free_symbols().is_empty())
+            .count()
+            > MAX_DENSE_ENTRIES;
+    if dense {
+        return Some(Kind::General);
+    }
     if call == "eigenvectors" {
         // A vector or a rectangular matrix is a math error for the call itself.
         if is_vector || nrows != ncols {
@@ -215,24 +231,22 @@ fn analyze_matrix(
     }
     // The generic result, for the denominator candidates and the value checks.
     let generic = match call {
-        "row_reduce" => {
-            push_denominators(&mut candidates, rref.iter())?;
-            GenericResult::Entries(rref.iter().cloned().collect())
-        }
+        // By Cramer's rule the denominators of a reduced form divide the minor above, so they
+        // add no candidate of their own.
+        "row_reduce" => GenericResult::Entries(rref.iter().cloned().collect()),
         "nullspace" => {
             let basis = m.nullspace();
             let entries: Vec<Ex> = basis
                 .iter()
                 .flat_map(|vector| vector.iter().cloned())
                 .collect();
-            push_denominators(&mut candidates, entries.iter())?;
             GenericResult::Entries(entries)
         }
         "eigenvectors" => {
             let groups = m.eigenvects().map_err(math)?;
             // Eigenvalues in radicals or RootOf make the checking expensive: no values then.
             for (value, _, _) in &groups {
-                if holds_expensive_eigenvalue(&from_ex(value)?) {
+                if holds_radical(&from_ex(value)?) {
                     return Ok(Some(Kind::General));
                 }
             }
@@ -309,6 +323,11 @@ fn one_parameter(
         });
     }
     dedup(&mut values);
+    // Checking a value in radicals costs far more than the answer, and it reads worse than
+    // the condition it solves.
+    if values.iter().any(holds_radical) {
+        return condition_form(call, m, rank, candidates);
+    }
     let parameter_ex = ctx.symbol(parameter);
     let mut kept: Vec<Expr> = Vec::new();
     for value in values {
@@ -673,11 +692,13 @@ fn matrix_undefined(m: &Matrix) -> Option<bool> {
     if undecided { None } else { Some(false) }
 }
 
-/// Whether an eigenvalue holds a radical or a `RootOf` — where substituting and re-solving
-/// would be expensive, so no values are named.
-fn holds_expensive_eigenvalue(expr: &Expr) -> bool {
+/// Whether `expr` holds a radical or a `RootOf`, where substituting and simplifying is
+/// expensive.
+fn holds_radical(expr: &Expr) -> bool {
     expr.any(|node| match node {
-        Expr::Node(Head::Fn(name), _) if name.as_str() == ROOT_OF => true,
+        Expr::Node(Head::Fn(name), _) if name.as_str() == ROOT_OF || name.as_str() == "sqrt" => {
+            true
+        }
         Expr::Node(Head::Pow, args) => matches!(args.as_slice(), [_, exponent]
             if numeric_value(exponent).is_some_and(|value| !value.is_integer())),
         _ => false,
