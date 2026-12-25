@@ -14,7 +14,8 @@ use crate::names::{
     greek_letter_name, is_builtin_function, is_unimplemented_function,
 };
 use crate::parser::{
-    InputMode, ParseContext, at_top_level, check_target_names, split_name_tokens, target_shape,
+    InputMode, ParseContext, at_top_level, check_target_names, define_target_names,
+    split_name_tokens, target_shape,
 };
 use crate::radix::RADIX_TEN;
 
@@ -51,11 +52,9 @@ impl fmt::Display for DiagnosticKind {
             Self::Subscript { names } => {
                 let quoted: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
                 match quoted.as_slice() {
+                    [] => Ok(()),
                     [one] => write!(f, "did you mean a subscript {one}?"),
-                    _ => {
-                        let Some((last, rest)) = quoted.split_last() else {
-                            return Ok(());
-                        };
+                    [rest @ .., last] => {
                         write!(
                             f,
                             "did you mean the subscripts {} and {last}?",
@@ -112,17 +111,7 @@ pub fn diagnose(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
             && let Ok((name, params)) = check_target_names(&target)
         {
             // The names the right side knows, defined as the parser defines them.
-            let kind = if params.is_empty() {
-                UserName::Variable
-            } else {
-                UserName::Function {
-                    arity: params.len(),
-                }
-            };
-            known.define(name, kind);
-            for (param, _) in &params {
-                known.define(param.clone(), UserName::Variable);
-            }
+            define_target_names(&mut known, &name, &params);
         }
         // The left side is read in word mode: only the right side is split.
         scan = scan.split_off(d + 1);

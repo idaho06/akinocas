@@ -313,17 +313,7 @@ fn parse_definition(
     let (name, params) = check_target_names(&def_target)?;
     // The right side knows the defined name and the parameters.
     let mut names = ctx.user_names.clone();
-    let kind = if params.is_empty() {
-        UserName::Variable
-    } else {
-        UserName::Function {
-            arity: params.len(),
-        }
-    };
-    names.define(name.clone(), kind);
-    for (param, _) in &params {
-        names.define(param.clone(), UserName::Variable);
-    }
+    define_target_names(&mut names, &name, &params);
     let rhs = prepare_tokens(
         tokens.into_iter().skip(d + 1).collect(),
         ctx,
@@ -638,6 +628,23 @@ pub(crate) fn check_target_names(
         params.push((param, span.clone()));
     }
     Ok((name, params))
+}
+
+/// Records the defined name and its parameters in `known`, as the right side of `:=` knows
+/// them: the name as a variable, or as a function of the parameters' arity when it has
+/// parameters, and each parameter as a variable.
+pub(crate) fn define_target_names(known: &mut UserNames, name: &str, params: &[DefName]) {
+    let kind = if params.is_empty() {
+        UserName::Variable
+    } else {
+        UserName::Function {
+            arity: params.len(),
+        }
+    };
+    known.define(name, kind);
+    for (param, _) in params {
+        known.define(param.clone(), UserName::Variable);
+    }
 }
 
 /// `name` with a single Greek letter replaced by its name (`α` → `alpha`), a constant
