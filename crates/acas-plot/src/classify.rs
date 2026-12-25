@@ -37,6 +37,9 @@ pub enum CurveKind {
         x: Name,
         /// The vertical variable.
         y: Name,
+        /// The relations on `x` and `y` that all hold where the curve is drawn; empty when the
+        /// curve is unrestricted.
+        domain: Vec<Expr>,
     },
     /// Constant pairs drawn as dots.
     Points {
@@ -45,22 +48,19 @@ pub enum CurveKind {
     },
 }
 
-/// `kind` restricted to `domain`: each function of the kind — the `f` of an explicit or
-/// implicit curve, both `x` and `y` of a parametric one — wrapped in nested
-/// `piecewise(f, relation)` calls, one per relation, without an else. The evaluator gives NaN,
-/// a gap, where no case holds, and the samplers find a gap's edge by bisection, so the curve is
-/// drawn only where every relation holds. A relation of an explicit curve on another name than
-/// its variable bounds its height (`y = x^3` with `y >= 0`), so it applies to `f`. An empty
-/// domain and a point set are returned unchanged.
+/// `kind` restricted to `domain`: the curve is drawn only where every relation holds. An
+/// explicit or parametric curve has each of its functions wrapped in nested
+/// `piecewise(f, relation)` calls, one per relation, without an else — the evaluator gives NaN,
+/// a gap, where no case holds, and the samplers find a gap's edge by bisection. An implicit
+/// curve keeps `f` whole and stores the relations in its `domain` field, its traced polylines
+/// clipped at the domain's edge: marching squares drops every cell with a NaN corner, so a
+/// wrapped `f` would cut a hole around a curve that only touches the edge. A relation of an
+/// explicit curve on another name than its variable bounds its height (`y = x^3` with `y >= 0`),
+/// so it applies to `f`. An empty domain and a point set are returned unchanged.
 pub fn restrict(kind: CurveKind, domain: &[Expr]) -> CurveKind {
     if domain.is_empty() {
         return kind;
     }
-    let wrap = |f: Expr, domain: &[Expr]| {
-        domain.iter().fold(f, |f, relation| {
-            build::func(names::PIECEWISE_FUNCTION, vec![f, relation.clone()])
-        })
-    };
     match kind {
         CurveKind::Explicit { f, var } => {
             let on_var = domain
@@ -76,22 +76,31 @@ pub fn restrict(kind: CurveKind, domain: &[Expr]) -> CurveKind {
                 })
                 .collect::<Vec<_>>();
             CurveKind::Explicit {
-                f: wrap(f, &on_var),
+                f: wrap_domain(f, &on_var),
                 var,
             }
         }
         CurveKind::Parametric { x, y, param } => CurveKind::Parametric {
-            x: wrap(x, domain),
-            y: wrap(y, domain),
+            x: wrap_domain(x, domain),
+            y: wrap_domain(y, domain),
             param,
         },
-        CurveKind::Implicit { f, x, y } => CurveKind::Implicit {
-            f: wrap(f, domain),
+        CurveKind::Implicit { f, x, y, .. } => CurveKind::Implicit {
+            f,
             x,
             y,
+            domain: domain.to_vec(),
         },
         points @ CurveKind::Points { .. } => points,
     }
+}
+
+/// `f` wrapped in nested `piecewise(f, relation)` calls, one per relation of `domain`, without
+/// an else: the evaluator gives NaN, a gap, where no case holds.
+pub(crate) fn wrap_domain(f: Expr, domain: &[Expr]) -> Expr {
+    domain.iter().fold(f, |f, relation| {
+        build::func(names::PIECEWISE_FUNCTION, vec![f, relation.clone()])
+    })
 }
 
 /// How `expr` plots, or why it cannot be plotted.
@@ -216,6 +225,7 @@ fn classify_equation(u: &Expr, v: &Expr, vars: &BTreeSet<Name>) -> Result<CurveK
         f: add(vec![u.clone(), neg(v.clone())]),
         x,
         y,
+        domain: Vec::new(),
     })
 }
 
