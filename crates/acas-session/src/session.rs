@@ -380,8 +380,7 @@ impl Session {
     /// those of each name's latest declaration entry strictly above `entry` (see
     /// [`Session::declaration_of`]), in the order of those entries — the entry's own declaration
     /// does not count. `None` or an id not in the session reads all the entries, as
-    /// [`Session::definitions_for`] does. Reading the
-    /// current entries makes undo and redo come out right. Each declaration spells its domain
+    /// [`Session::definitions_for`] does. Each declaration spells its domain
     /// first — `n integer`, `z complex`, and `x real` for Real with All — and then, when its
     /// interval is not All, the interval's bounds: the sign words give `x > 0`, `x < 0`,
     /// `x >= 0`, `x <= 0`, and a range gives one assumption per finite end, the lower end
@@ -444,8 +443,7 @@ impl Session {
     }
 
     /// The declaration entries among `entries`, latest first: walking them backwards, the
-    /// first declaration of a name is its latest — a deleted entry does not exist. Each item
-    /// is the entry's expression with its `(name, domain, interval)` declaration parts.
+    /// first declaration of a name is its latest. Each item is the entry's expression with its `(name, domain, interval)` declaration parts.
     fn declarations_rev<'a>(
         entries: &'a [Arc<Entry>],
     ) -> impl Iterator<Item = (&'a Expr, &'a Name, &'a str, &'a str)> + 'a {
