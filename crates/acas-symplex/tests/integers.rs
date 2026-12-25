@@ -202,3 +202,16 @@ fn a_call_holding_a_variable_is_not_evaluated_even_when_the_variable_cancels() {
     let got = simplify_with("gcd(x/x, 4)", AngleUnit::Radian, Precision::Exact);
     assert_eq!(got, "gcd(1, 4)");
 }
+
+#[test]
+fn the_calls_a_sum_or_product_produces_are_evaluated() {
+    for (input, expected) in [
+        ("sum(comb(5, k), k, 0, 2)", "16"),
+        ("sum(gcd(12, k), k, 2, 4)", "9"),
+        ("prod(perm(4, k), k, 1, 2)", "48"),
+        ("sum(mod(k, 3), k, 1, 5)", "6"),
+        ("sum(comb(5, k), k, 0, n)", "sum(comb(5, k), k, 0, n)"),
+    ] {
+        assert_eq!(canonical_one(run_simplify(input)), expected, "{input}");
+    }
+}
