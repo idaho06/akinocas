@@ -1,10 +1,14 @@
-//! `piecewise(v1, c1, …)` through Simplify and Approximate: a decided condition picks its value,
-//! an undecided one keeps the cases, and the values of the cases are approximated.
+//! `piecewise(v1, c1, …)` through the operations: a decided condition picks its value, an
+//! undecided one keeps the cases, the values of the cases are approximated, and a condition with
+//! an undefined side is never decided by any operation.
 
 mod common;
 use common::*;
 
-use acas_engine::{EngineOp, EngineResponse, SimplifyOptions};
+use acas_engine::{
+    EngineOp, EngineResponse, EvalSettings, FactorAmount, Precision, SimplifyOptions,
+};
+use acas_expr::print_canonical;
 
 fn run_simplify(text: &str) -> EngineResponse {
     run_default(EngineOp::Simplify {
@@ -57,4 +61,131 @@ fn a_piecewise_inside_a_larger_expression_is_evaluated_in_place() {
 fn simplify_is_stable_on_its_own_answer() {
     let first = canonical_one(run_simplify("piecewise(m, r = 1, f, r /= 1)"));
     assert_eq!(canonical_one(run_simplify(&first)), first);
+}
+
+/// A `piecewise` whose first condition has an undefined side, so neither value is selected.
+const UNDEFINED_CASES: &str = "piecewise(1, 0/0 = 0/0, 2)";
+
+/// The canonical text of `text` as typed, the answer of an operation that leaves it alone.
+fn as_typed(text: &str) -> String {
+    print_canonical(&typed(text))
+}
+
+fn run_expand(text: &str) -> EngineResponse {
+    run_default(EngineOp::Expand {
+        expr: typed(text),
+        vars: Vec::new(),
+    })
+}
+
+#[test]
+fn simplify_keeps_an_undefined_condition_in_every_precision() {
+    for precision in [Precision::Exact, Precision::Mixed, Precision::Approximate] {
+        let response = run(
+            EngineOp::Simplify {
+                expr: typed(UNDEFINED_CASES),
+                options: SimplifyOptions::default(),
+            },
+            EvalSettings {
+                precision,
+                ..EvalSettings::default()
+            },
+        );
+        assert_eq!(
+            canonical_one(response),
+            as_typed(UNDEFINED_CASES),
+            "{precision:?}"
+        );
+    }
+}
+
+#[test]
+fn approximate_expand_and_factor_keep_an_undefined_condition() {
+    let expected = as_typed(UNDEFINED_CASES);
+    assert_eq!(approximate(UNDEFINED_CASES), expected);
+    assert_eq!(canonical_one(run_expand(UNDEFINED_CASES)), expected);
+    let factored = run_default(EngineOp::Factor {
+        expr: typed(UNDEFINED_CASES),
+        amount: FactorAmount::Rational,
+        vars: Vec::new(),
+    });
+    assert_eq!(canonical_one(factored), expected);
+}
+
+#[test]
+fn an_undefined_condition_is_kept_inside_another_expression() {
+    for text in [
+        "piecewise(piecewise(1, 0/0 = 0/0, 2), x > 0, 3)",
+        "sqrt(2) + piecewise(1, 0/0 = 0/0, 2)",
+    ] {
+        assert_eq!(canonical_one(run_expand(text)), as_typed(text), "{text}");
+    }
+    assert_eq!(
+        approximate("sqrt(2) + piecewise(1, 0/0 = 0/0, 2)"),
+        as_typed("1.414213562 + piecewise(1, 0/0 = 0/0, 2)")
+    );
+}
+
+#[test]
+fn expand_expands_beside_an_undefined_condition() {
+    assert_eq!(
+        canonical_one(run_expand("(x + 1)^2 + piecewise(1, 0/0 = 0/0, 2)")),
+        "x^2 + 2*x + 1 + piecewise(1, 0/0 = 0/0, 2)"
+    );
+}
+
+#[test]
+fn check_cannot_decide_over_an_undefined_condition() {
+    for text in [
+        "piecewise(1, 0/0 = 0/0, 2) = 2",
+        "piecewise(1, 0/0 = 0/0, 2) = 1",
+        "piecewise(1, 0/0 = 0/0, 2) < 5",
+    ] {
+        let output = run_default(EngineOp::Check(typed(text))).expect(text);
+        assert_eq!(output.note.as_deref(), Some("undefined"), "{text}");
+        assert_eq!(
+            print_canonical(&output.results[0]),
+            as_typed(text),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn check_decides_when_an_earlier_condition_selects_the_value() {
+    let response = run_default(EngineOp::Check(typed(
+        "piecewise(1, 1 = 1, 3, 0/0 = 0/0, 2) = 1",
+    )));
+    assert_eq!(canonical_one(response), "true");
+}
+
+#[test]
+fn calculus_over_an_undefined_condition_stays_as_typed() {
+    for text in [
+        "int(piecewise(x, 0/0 = 0/0, x^2), x, 0, 1)",
+        "sum(piecewise(k, 0/0 = 0/0, 2), k, 1, 3)",
+        "lim(piecewise(x, 0/0 = 0/0, x^2), x, 2)",
+        "diff(piecewise(x, 0/0 = 0/0, x^2), x)",
+    ] {
+        assert_eq!(canonical_one(run_simplify(text)), as_typed(text), "{text}");
+    }
+}
+
+#[test]
+fn solve_keeps_an_equation_with_an_undefined_condition() {
+    let text = "piecewise(x, 0/0 = 0/0, x - 2) = 0";
+    let solve = EngineOp::Solve {
+        expr: typed(text),
+        vars: Vec::new(),
+    };
+    let solve_general = EngineOp::SolveGeneral {
+        expr: typed(text),
+        var: None,
+        interval: None,
+    };
+    for op in [solve, solve_general] {
+        let output = run_default(op).expect(text);
+        let results: Vec<String> = output.results.iter().map(print_canonical).collect();
+        assert_eq!(results, [as_typed(text)]);
+    }
 }
