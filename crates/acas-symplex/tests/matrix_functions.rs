@@ -5,6 +5,7 @@ mod common;
 use common::*;
 
 use acas_engine::{EngineOp, EngineResponse, SimplifyOptions};
+use acas_expr::print_canonical;
 
 fn run(text: &str) -> EngineResponse {
     run_default(EngineOp::Simplify {
@@ -175,9 +176,26 @@ fn rank_counts_the_independent_rows() {
     }
 }
 
+/// Asserts that `input` simplifies to `expected` with the warning `warning`.
+fn assert_warned(input: &str, expected: &str, warning: &str) {
+    let response = run_default(EngineOp::Simplify {
+        expr: typed(input),
+        options: SimplifyOptions::default(),
+    });
+    let Ok(output) = response else {
+        panic!("{input}: {response:?}");
+    };
+    assert_eq!(print_canonical(&output.results[0]), expected, "{input}");
+    assert_eq!(output.warning.as_deref(), Some(warning), "{input}");
+}
+
 #[test]
 fn rank_of_a_matrix_with_parameters_is_the_general_one() {
-    assert_eq!(simplify("rank([[k, 1], [1, 1]])"), "2");
+    assert_warned(
+        "rank([[k, 1], [1, 1]])",
+        "2",
+        "rank holds for general k; check k = 1 separately",
+    );
 }
 
 #[test]
@@ -203,9 +221,10 @@ fn nullspace_lists_the_basis_vectors_as_rows() {
 
 #[test]
 fn nullspace_with_parameters_solves_the_system() {
-    assert_eq!(
-        simplify("[[a, b]] . element(nullspace([[a, b]]), 1)"),
-        "[0]"
+    assert_warned(
+        "[[a, b]] . element(nullspace([[a, b]]), 1)",
+        "[0]",
+        "nullspace holds for general a, b; it can differ only where a = 0",
     );
 }
 

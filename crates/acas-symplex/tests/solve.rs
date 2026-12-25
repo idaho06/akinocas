@@ -566,7 +566,18 @@ fn a_solve_call_refuses_an_unknown_inside_rank() {
 
 #[test]
 fn an_unknown_outside_rank_is_solved() {
-    assert_eq!(solve("x = rank([[k, 1], [1, 1]])", &["x"]), "x = 2");
+    let response = run_default(EngineOp::Solve {
+        expr: typed("x = rank([[k, 1], [1, 1]])"),
+        vars: vec![Name::new("x")],
+    });
+    let Ok(output) = response else {
+        panic!("{response:?}");
+    };
+    assert_eq!(print_canonical(&output.results[0]), "x = 2");
+    assert_eq!(
+        output.warning.as_deref(),
+        Some("rank holds for general k; check k = 1 separately")
+    );
     assert_eq!(solve("rank([[1, 0], [0, 1]]) * x = 4", &["x"]), "x = 2");
 }
 
