@@ -6,9 +6,11 @@ mod common;
 use common::*;
 
 use acas_engine::{
-    EngineOp, EngineResponse, EvalSettings, FactorAmount, Precision, SimplifyOptions,
+    CancelToken, EngineOp, EngineRequest, EngineResponse, EvalOrder, EvalSettings, FactorAmount,
+    Precision, SimplifyOptions, run_ordered,
 };
 use acas_expr::print_canonical;
+use acas_symplex::SymplexEngine;
 
 fn run_simplify(text: &str) -> EngineResponse {
     run_default(EngineOp::Simplify {
@@ -187,5 +189,28 @@ fn solve_keeps_an_equation_with_an_undefined_condition() {
         let output = run_default(op).expect(text);
         let results: Vec<String> = output.results.iter().map(print_canonical).collect();
         assert_eq!(results, [as_typed(text)]);
+    }
+}
+
+#[test]
+fn the_innermost_first_order_keeps_an_undefined_condition_as_typed() {
+    for text in [UNDEFINED_CASES, "2*piecewise(1, x > 0, 3, 1 = 0/0, 4)"] {
+        for op in [
+            EngineOp::Simplify {
+                expr: typed(text),
+                options: SimplifyOptions::default(),
+            },
+            EngineOp::Expand {
+                expr: typed(text),
+                vars: Vec::new(),
+            },
+        ] {
+            let request = EngineRequest {
+                order: EvalOrder::InnermostFirst,
+                ..request(op, EvalSettings::default())
+            };
+            let response = run_ordered(&mut SymplexEngine::new(), &request, &CancelToken::new());
+            assert_eq!(canonical_one(response), as_typed(text), "{text}");
+        }
     }
 }
