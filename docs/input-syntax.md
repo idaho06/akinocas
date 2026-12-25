@@ -120,9 +120,10 @@ gives the built-in function names, constants, Greek names and the session's **us
 - **M2** `*`, `·` and implicit multiplication denote the same operation. Their precedence is equal
   in `normal` mode; see P-table for `tight`.
 - **M3** Two adjacent numbers multiply: `2 3` = `2·3` (the preview shows `2·3`).
-- **M3a** A `.` with no digit after it is the product, as `*`, after a name, `)` or `]` (`m.m`, `(a+b).(c+d)`), and after a
-  number only with whitespace before it: `[[1, 2], [3, 4]]^-1 . [5, 6]` and `2 . [1, 2]` multiply; `2.[1, 2]` and `2.5.[1, 2]` stay
-  malformed numbers.
+- **M3a** A `.` with no digit after it is the product, as `*`, after a name, `)` or `]` (`m.m`, `(a+b).(c+d)`), after a
+  superscript power (`m².v` = `m^2·v`, `m³. v` = `m^3·v`: a superscript holds no decimal point, so the dot after it cannot be
+  one), and after a number only with whitespace before it: `[[1, 2], [3, 4]]^-1 . [5, 6]` and `2 . [1, 2]` multiply; `2.[1, 2]`,
+  `2.5.[1, 2]` and a typed exponent (`m^2.v`) stay malformed numbers.
 
 ## 5. Function application
 
@@ -365,6 +366,12 @@ From lowest to highest:
   - an ambiguous argument without parentheses (F2, F2a): `sin 2x` → "write sin(2x) or sin(2)·x",
     `sin x^2` → "write sin(x^2) or sin(x)^2", `sin -x` → "write sin(-x)"; both readings are valid
     input;
+  - `log10(u)` and `log2(u)` in character mode, which N2 reads as `log` with the simple argument
+    `10`/`2` followed by `(u)` (F2): `log10(x)` → "write log(x, 10)", `log2(8)` → "write log(8, 2)",
+    with `u` as typed; a user-defined `log10`/`log2` is called as usual and gets no hint;
+  - a malformed number made of digits and a `.` directly followed by a name, `(` or `[` (M3a):
+    the whole input with that `.` replaced by `*` — `2.v` → "write 2*v", `m^2.v` → "write m^2*v";
+    a trailing `.` (`1.`) gets no hint;
   - `:=` not at top level → "a definition must be the whole input: name := value";
   - an unknown `#n` → "the entries are #1 to #5", or "there are no entries yet".
 

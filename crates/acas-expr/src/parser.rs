@@ -10,7 +10,10 @@ use crate::ast::{
     BoundValue, ChainKind, Expr, Head, Name, bound_value, build, interval_of_ends, range_end,
 };
 use crate::error::{Hint, ParseError, ParseErrorKind};
-use crate::lexer::{Token, TokenKind, contains_declare_operator, lex};
+use crate::lexer::{
+    LexError, LexErrorKind, Token, TokenKind, contains_declare_operator, digit_value,
+    is_name_start, lex,
+};
 use crate::names::{
     CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, PAREN_FUNCTION_SPELLINGS, PIECEWISE_FUNCTION,
     TRANSPOSE_FUNCTION, UserName, UserNames, builtin_accepts, canonical_constant,
@@ -212,7 +215,8 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
             if contains_declare_operator(input) {
                 return Err(bad_declaration(0..input.len()));
             }
-            return Err(err.into());
+            let hint = malformed_number_hint(input, &err, ctx.radix_in);
+            return Err(ParseError { hint, ..err.into() });
         }
     };
     // A `:∈` switches to declaration parsing: a declaration is only the whole input.
@@ -245,6 +249,31 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
     );
     let expr = parse_relation(&mut parser)?;
     Ok(expr)
+}
+
+/// The hint for a lex error on `input`: a malformed number made of digits of the base `radix`
+/// and a `.` — the dot is the last char of the error span — directly followed by a name, `(` or
+/// `[` (`2.v`, `2.(a+b)`, `m^2.v`) reads as a product with `*` in the dot's place, so the hint
+/// is the whole input with that `.` replaced by `*`. A trailing `.` (`1.`) has nothing after it
+/// and gets no hint, and neither does a dot with no digits before it (`.a`).
+fn malformed_number_hint(input: &str, err: &LexError, radix: u32) -> Option<Hint> {
+    if err.kind != LexErrorKind::BadNumber {
+        return None;
+    }
+    let digits = input.get(err.span.clone())?.strip_suffix('.')?;
+    if digits.is_empty() || !digits.chars().all(|c| digit_value(c, radix).is_some()) {
+        return None;
+    }
+    let next = input.get(err.span.end..)?.chars().next()?;
+    if !is_name_start(next) && !matches!(next, '(' | '[') {
+        return None;
+    }
+    let dot = err.span.end - 1;
+    Some(Hint::Write(format!(
+        "{}*{}",
+        &input[..dot],
+        &input[dot + 1..]
+    )))
 }
 
 /// Whether implicit multiplication binds tighter than `*` and `/` (level 4b).
@@ -1514,7 +1543,9 @@ impl<'a> Parser<'a> {
         if let Some(next) = self.peek()
             && self.ambiguous_after_simple_arg(next)
         {
-            let hint = self.ambiguous_hint(&span, &arg_span, next);
+            let hint = self
+                .log_base_hint(&span, &arg_span, next)
+                .or_else(|| self.ambiguous_hint(&span, &arg_span, next));
             return Err(ParseError {
                 kind: ParseErrorKind::AmbiguousArgument,
                 span: span.start..next.span.end,
@@ -1550,6 +1581,48 @@ impl<'a> Parser<'a> {
             }
             _ => false,
         }
+    }
+
+    /// The hint for an input that reads as `log10(u)` or `log2(u)`: in character mode the run
+    /// splits into `log` and the number `10`/`2`, which [`Self::simple_call`] takes as the
+    /// simple argument, and the `(` after it makes that argument ambiguous. The intended call
+    /// is `log(u, 10)`/`log(u, 2)` with `u` as typed between the parentheses. `span` is the
+    /// `log` token's and `arg_span` the number's — they must touch, so `log 10(u)` keeps the
+    /// ambiguous-argument hint — and `next` is the `(`. `None` for any other shape.
+    fn log_base_hint(
+        &self,
+        span: &Range<usize>,
+        arg_span: &Range<usize>,
+        next: &Token,
+    ) -> Option<Hint> {
+        if next.kind != TokenKind::LParen
+            || arg_span.start != span.end
+            || self.text(span.clone())? != "log"
+        {
+            return None;
+        }
+        let base = match self.text(arg_span.clone())? {
+            "10" => "10",
+            "2" => "2",
+            _ => return None,
+        };
+        // The typed text between the `(` and its matching `)`.
+        let mut depth = 0usize;
+        for tok in &self.tokens[self.pos..] {
+            match tok.kind {
+                TokenKind::LParen => depth += 1,
+                TokenKind::RParen => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        let inner = self.text(next.span.end..tok.span.start)?;
+                        return (!inner.is_empty())
+                            .then(|| Hint::Write(format!("log({inner}, {base})")));
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
     }
 
     /// The hint for an `AmbiguousArgument` error after the simple argument `arg_span` of the

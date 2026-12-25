@@ -138,6 +138,7 @@ pub fn syntax_page() -> HelpPage {
             ("2(x+1)", "A factor before parentheses multiplies.", "M1"),
             ("2 3", "Two adjacent numbers multiply: 2·3.", "M3"),
             ("a*b", "`*`, `·` and juxtaposition are the same operation.", "M2"),
+            ("m².v", "A `.` with no digit after it is the product, as `*`: m·m, and m²·v after a superscript power, which holds no decimal point.", "M3a"),
         ]),
         ("Functions", &[
             ("sin(x)", "A function application.", "F1"),
