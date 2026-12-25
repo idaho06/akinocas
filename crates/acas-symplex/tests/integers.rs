@@ -9,6 +9,7 @@ use acas_engine::{
     AngleUnit, CancelToken, Engine, EngineOp, EngineResponse, EvalSettings, FactorAmount,
     Precision, SimplifyOptions,
 };
+use acas_expr::{Expr, Head, Name, print_canonical};
 use acas_symplex::SymplexEngine;
 
 fn run_simplify(text: &str) -> EngineResponse {
@@ -277,4 +278,17 @@ fn a_comb_beyond_the_cap_answers_promptly() {
     let response = run_simplify("comb(10^9, 5*10^8)");
     assert!(response.is_ok(), "{response:?}");
     assert!(started.elapsed().as_secs() < 10);
+}
+
+#[test]
+fn a_call_named_binomial_is_not_comb() {
+    let expr = Expr::Node(
+        Head::Call(Name::new("binomial")),
+        vec![typed("x"), typed("2")],
+    );
+    let response = run_default(EngineOp::Simplify {
+        expr: expr.clone(),
+        options: SimplifyOptions::default(),
+    });
+    assert_eq!(canonical_one(response), print_canonical(&expr));
 }
