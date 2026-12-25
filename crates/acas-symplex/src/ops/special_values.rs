@@ -261,7 +261,15 @@ fn analyze_matrix(
         _ => GenericResult::Entries(Vec::new()),
     };
     if parameters.len() == 1 {
-        one_parameter(call, m, rank, &parameters[0], settings, &generic, &candidates)
+        one_parameter(
+            call,
+            m,
+            rank,
+            &parameters[0],
+            settings,
+            &generic,
+            &candidates,
+        )
     } else {
         condition_form(call, m, rank, &candidates)
     }
@@ -591,7 +599,7 @@ fn push_candidate(candidates: &mut Vec<Candidate>, ex: &Ex) -> Result<(), Engine
     }
     let candidate = Candidate {
         equation: present(from_ex(&simplified)?),
-        condition: present(from_ex(&numerator)?),
+        condition: unsigned(present(from_ex(&numerator)?)),
         numerator,
     };
     let same = |seen: &Candidate| {
@@ -627,6 +635,14 @@ fn push_denominators<'a>(
         push_denominator(candidates, entry)?;
     }
     Ok(())
+}
+
+/// `condition` without a leading minus, which says nothing about where it vanishes.
+fn unsigned(condition: Expr) -> Expr {
+    match condition {
+        Expr::Node(Head::Neg, mut inner) if inner.len() == 1 => inner.remove(0),
+        other => other,
+    }
 }
 
 /// Whether `ex` is undefined (`zoo` or `nan`): `Some(true)` certainly, `Some(false)` certainly
