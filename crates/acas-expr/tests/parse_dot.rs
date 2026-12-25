@@ -97,3 +97,25 @@ fn a_dot_that_is_neither_still_fails() {
         ParseErrorKind::Lex(LexErrorKind::BadNumber)
     );
 }
+
+#[test]
+fn a_dot_after_a_superscript_power_is_a_product() {
+    // A superscript holds no decimal point, so the dot after it cannot be one.
+    assert_eq!(p("m².v"), p("m^2*v"));
+    assert_eq!(p("m³. v"), p("m^3*v"));
+    assert_eq!(p("m².(a+b)"), p("m^2*(a+b)"));
+    assert_eq!(p("m².[1, 2]"), p("m^2*[1, 2]"));
+    let ctx = ParseContext::default();
+    assert_eq!(parse_ok("m².v", &ctx), parse_ok("m^2*v", &ctx));
+}
+
+#[test]
+fn a_dot_after_a_typed_exponent_is_no_product() {
+    for input in ["m^2.v", "m^-1.v", "x^2."] {
+        assert_eq!(
+            err(input).kind,
+            ParseErrorKind::Lex(LexErrorKind::BadNumber),
+            "{input}"
+        );
+    }
+}
