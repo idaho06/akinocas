@@ -5,7 +5,7 @@
 
 use acas_engine::{EngineError, EngineOutput, EngineResponse, EvalSettings};
 use acas_expr::build::{div, func, mul, node, sym};
-use acas_expr::{ChainKind, Expr, Head, Name};
+use acas_expr::{Expr, Head, Name};
 use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::context::Context;
@@ -15,7 +15,7 @@ use symplex::{Interval, IntervalKind};
 use crate::context::{declare, declare_forced, declared_in_request, from_ex, new_context, to_ex};
 use crate::present::{infinity, present};
 
-use super::declared::Declared;
+use super::declared::{Declared, range_relation};
 use super::solve::{no_solutions, solution_entry, unknown_of};
 
 /// Solves one inequality `l < r`, `l <= r`, `l > r` or `l >= r` for the unknown — the one
@@ -75,23 +75,16 @@ pub(crate) fn solve_inequality(
     let unchecked = declaration
         .as_ref()
         .and_then(Declared::could_not_check_warning);
-    // The pieces and whether the declared range was cut into them: a set symplex leaves
-    // unevaluated has no pieces; the cut serves when it evaluates to a union of intervals,
-    // the uncut pieces otherwise.
-    let (pieces, applied) = if set.has_unevaluated() {
-        (None, false)
-    } else {
-        let cut = declaration
-            .as_ref()
-            .and_then(|declared| declared.interval(&ctx))
-            .map(|range| set.intersection(&range).simplify())
-            .filter(|cut| !cut.has_unevaluated())
-            .and_then(|cut| cut.as_intervals());
-        let applied = cut.is_some();
-        (cut.or_else(|| set.as_intervals()), applied)
-    };
-    let Some(pieces) = pieces else {
-        return linear_or_echo(expr, &f, &var, unknown, head.clone(), unchecked);
+    // A set symplex leaves unevaluated has no pieces.
+    let solved = (!set.has_unevaluated()).then_some(&set);
+    let cut = solved.and_then(|set| {
+        let range = declaration.as_ref()?.interval(&ctx)?;
+        let cut = set.intersection(&range).simplify();
+        (!cut.has_unevaluated()).then(|| cut.as_intervals())?
+    });
+    let warning = if cut.is_some() { None } else { unchecked };
+    let Some(pieces) = cut.or_else(|| solved?.as_intervals()) else {
+        return linear_or_echo(expr, &f, &var, unknown, head.clone(), warning);
     };
     if pieces.is_empty() {
         return no_solutions();
@@ -103,7 +96,7 @@ pub(crate) fn solve_inequality(
     Ok(EngineOutput {
         results,
         note: None,
-        warning: if applied { None } else { unchecked },
+        warning,
     })
 }
 
@@ -119,30 +112,15 @@ fn piece_entry(unknown: &str, piece: &Interval<Ex>, ctx: &Context) -> Result<Exp
     let upper_closed = matches!(piece.kind, IntervalKind::Closed | IntervalKind::LeftOpen);
     let lo = end(&piece.lower)?;
     let hi = end(&piece.upper)?;
-    let lo_inf = infinity(&lo);
-    let hi_inf = infinity(&hi);
-    if matches!(lo_inf, Some(Sign::Minus)) {
-        if matches!(hi_inf, Some(Sign::Plus)) {
-            return solution_entry(unknown, &ctx.symbol("@1"));
-        }
-        return Ok(node(
-            if upper_closed { Head::Le } else { Head::Lt },
-            vec![x, hi],
-        ));
-    }
-    if matches!(hi_inf, Some(Sign::Plus)) {
-        return Ok(node(
-            if lower_closed { Head::Ge } else { Head::Gt },
-            vec![x, lo],
-        ));
-    }
-    if piece.lower == piece.upper {
+    let lower = (!matches!(infinity(&lo), Some(Sign::Minus))).then_some((lo, lower_closed));
+    let upper = (!matches!(infinity(&hi), Some(Sign::Plus))).then_some((hi, upper_closed));
+    if lower.is_some() && upper.is_some() && piece.lower == piece.upper {
         return solution_entry(unknown, &piece.lower);
     }
-    Ok(node(
-        Head::Chain(ChainKind::new(lower_closed, upper_closed)),
-        vec![lo, x, hi],
-    ))
+    match range_relation(x, lower, upper) {
+        Some(relation) => Ok(relation),
+        None => solution_entry(unknown, &ctx.symbol("@1")),
+    }
 }
 
 /// One interval end converted back and presented.

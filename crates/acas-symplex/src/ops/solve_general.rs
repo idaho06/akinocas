@@ -67,98 +67,110 @@ pub(crate) fn run(
     if let Some((lower, upper)) = interval {
         return solve_in_interval(expr, &equation_ast, unknown, lower, upper, settings);
     }
-    match attempt(expr, &equation_ast, unknown, settings)? {
-        // Not periodic: Solve's own answer, which cuts by the declaration itself.
-        Attempt::NotPeriodic => solve::run(expr, expr, &vars, settings),
-        Attempt::Solved(ctx, solved) => {
-            // A range with two finite ends declared for the unknown is the interval to list
-            // the solutions in; when they cannot be listed there, the answer falls through.
-            if let Some(answer) = solve_in_declared(expr, &equation_ast, unknown, settings)? {
-                return Ok(answer);
-            }
-            match solved {
-                Ok(general) => {
-                    let (values, _) = family_values(&ctx, &general, expr)?;
-                    declared_answer(&ctx, settings, unknown, values, None, solution_output)
-                }
-                Err(SymplexError::NoSolution { .. }) => no_solutions(),
-                Err(_) => solve_answer(expr, &vars, settings),
-            }
+    let Some(periodic) = periodic_equation(expr, &equation_ast, unknown, settings)? else {
+        // Solve's own answer cuts by the declaration itself.
+        return solve::run(expr, expr, &vars, settings);
+    };
+    // A range with two finite ends declared for the unknown is the interval to list the
+    // solutions in; when they cannot be listed there, the answer falls through.
+    if let Some(answer) = solve_in_declared(expr, &equation_ast, unknown, settings)? {
+        return Ok(answer);
+    }
+    match general_solution(expr, &equation_ast, unknown, settings, periodic)? {
+        (ctx, Ok(general)) => {
+            let (values, _) = family_values(&ctx, &general, expr)?;
+            declared_answer(&ctx, settings, unknown, values, None, solution_output)
         }
+        (_, Err(SymplexError::NoSolution { .. })) => no_solutions(),
+        (_, Err(_)) => solve_answer(expr, &vars, settings),
     }
 }
 
-/// What the general solver makes of an equation.
-enum Attempt {
-    /// The equation is not periodic in the unknown, so the solver is not asked.
-    NotPeriodic,
-    /// The solver's answer and the context its values live in.
-    Solved(Context, Result<GeneralSolution, SymplexError>),
-}
+/// The general solver's answer and the context its values live in.
+type Solved = (Context, Result<GeneralSolution, SymplexError>);
 
-/// Runs the general solver on a periodic equation (see [`attempt_as_written`]), and on its
-/// scaled form (see [`AngleScale`]) when it cannot solve the equation as written.
-fn attempt(
+/// The equation as `l - r`, simplified, in a new context: the unknown declared real, or complex
+/// when `complex`, whatever range the request declares for it — the declaration cuts the
+/// answer, not the solve (see [`run`]) — and the other names keeping theirs.
+fn prepare(
     expr: &Expr,
     equation_ast: &Equation,
     unknown: &str,
     settings: &EvalSettings,
-) -> Result<Attempt, EngineError> {
-    let direct = attempt_as_written(expr, equation_ast, unknown, settings)?;
-    if !matches!(
-        direct,
-        Attempt::Solved(_, Err(SymplexError::ComputationFailed { .. }))
-    ) {
+    complex: bool,
+) -> Result<(Context, Ex), EngineError> {
+    let ctx = new_context();
+    if complex {
+        declare_except(&ctx, expr, settings, &[unknown])?;
+    } else {
+        declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
+    }
+    let simplified = equation_ast.to_ex(&ctx)?.simplify();
+    Ok((ctx, simplified))
+}
+
+/// The equation prepared for the general solver (see [`prepare`]), complex when
+/// [`complex_for`] the unknown; `None` when it is not periodic in the unknown.
+fn periodic_equation(
+    expr: &Expr,
+    equation_ast: &Equation,
+    unknown: &str,
+    settings: &EvalSettings,
+) -> Result<Option<(Context, Ex)>, EngineError> {
+    let complex = complex_for(settings, unknown);
+    let (ctx, simplified) = prepare(expr, equation_ast, unknown, settings, complex)?;
+    Ok(is_periodic(&simplified, unknown).then_some((ctx, simplified)))
+}
+
+/// Runs the general solver on the `periodic` equation (see [`solve_as_written`]), and on its
+/// scaled form (see [`AngleScale`]) when it cannot solve the equation as written.
+fn general_solution(
+    expr: &Expr,
+    equation_ast: &Equation,
+    unknown: &str,
+    settings: &EvalSettings,
+    periodic: (Context, Ex),
+) -> Result<Solved, EngineError> {
+    let direct = solve_as_written(expr, equation_ast, unknown, settings, periodic)?;
+    if !matches!(direct.1, Err(SymplexError::ComputationFailed { .. })) {
         return Ok(direct);
     }
     let Some(scale) = AngleScale::of(expr, unknown) else {
         return Ok(direct);
     };
     let scaled_ast = equation(&scale.equation)?;
-    match attempt_as_written(&scale.equation, &scaled_ast, unknown, settings)? {
-        Attempt::Solved(ctx, Ok(mut general)) => {
+    let Some(scaled) = periodic_equation(&scale.equation, &scaled_ast, unknown, settings)? else {
+        return Ok(direct);
+    };
+    match solve_as_written(&scale.equation, &scaled_ast, unknown, settings, scaled)? {
+        (ctx, Ok(mut general)) => {
             general.solutions = scale.unscale(&ctx, &general.solutions)?;
-            Ok(Attempt::Solved(ctx, Ok(general)))
+            Ok((ctx, Ok(general)))
         }
         _ => Ok(direct),
     }
 }
 
-/// Runs the general solver on a periodic equation: the unknown declared real, or complex when
-/// [`complex_for`], whatever range the request declares for it — the declaration cuts
-/// the answer, not the solve (see [`run`]) — and the other names keeping theirs.
-fn attempt_as_written(
+/// Runs the general solver on the `periodic` equation, and again with the unknown complex when
+/// a parameter keeps it from deciding a real family.
+fn solve_as_written(
     expr: &Expr,
     equation_ast: &Equation,
     unknown: &str,
     settings: &EvalSettings,
-) -> Result<Attempt, EngineError> {
-    let prepare = |complex: bool| -> Result<(Context, Ex), EngineError> {
-        let ctx = new_context();
-        if complex {
-            declare_except(&ctx, expr, settings, &[unknown])?;
-        } else {
-            declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
-        }
-        let simplified = equation_ast.to_ex(&ctx)?.simplify();
-        Ok((ctx, simplified))
-    };
-    let complex = complex_for(settings, unknown);
-    let (ctx, simplified) = prepare(complex)?;
-    if !is_periodic(&simplified, unknown) {
-        return Ok(Attempt::NotPeriodic);
-    }
+    (ctx, simplified): (Context, Ex),
+) -> Result<Solved, EngineError> {
     let solved = simplified.solve_general(&ctx.symbol(unknown));
     // `sin(x) = a` has no real family symplex can decide, but a complex one.
     if matches!(solved, Err(SymplexError::ComputationFailed { .. }))
-        && !complex
+        && !complex_for(settings, unknown)
         && free_names(expr).iter().any(|name| *name != unknown)
     {
-        let (ctx, simplified) = prepare(true)?;
+        let (ctx, simplified) = prepare(expr, equation_ast, unknown, settings, true)?;
         let solved = simplified.solve_general(&ctx.symbol(unknown));
-        return Ok(Attempt::Solved(ctx, solved));
+        return Ok((ctx, solved));
     }
-    Ok(Attempt::Solved(ctx, solved))
+    Ok((ctx, solved))
 }
 
 /// Solves the equation in the closed interval `[lower, upper]`: the limits converted like the
@@ -405,7 +417,10 @@ fn interval_holds_too_many(
     let (Ok(lo), Ok(hi)) = (lo_ex.eval_f64(), hi_ex.eval_f64()) else {
         return false;
     };
-    let Ok(Attempt::Solved(ctx, Ok(general))) = attempt(expr, equation_ast, unknown, settings)
+    let Ok(Some(periodic)) = periodic_equation(expr, equation_ast, unknown, settings) else {
+        return false;
+    };
+    let Ok((ctx, Ok(general))) = general_solution(expr, equation_ast, unknown, settings, periodic)
     else {
         return false;
     };

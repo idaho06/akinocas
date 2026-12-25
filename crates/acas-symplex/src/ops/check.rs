@@ -307,8 +307,8 @@ fn decide_declared(expr: &Expr, lhs_ex: &Ex, rhs_ex: &Ex, settings: &EvalSetting
 /// of the relation and its negation, solved in a fresh context where the variable is plain real —
 /// with its request declarations symplex would narrow the sets to the range itself and prove
 /// nothing. An inequality is true when the range is a proved subset of its set, false when of
-/// its negation's; `≠` and `=` are decided by the sides differing throughout the range — true
-/// and false alike; `None` otherwise. An unevaluated set or an undecided set operation proves
+/// its negation's; `≠` holds and `=` fails when the sides differ throughout the range; `None`
+/// otherwise. An unevaluated set or an undecided set operation proves
 /// nothing, and neither does an empty intersection: where a side is not real, neither set holds
 /// the point.
 fn by_range(expr: &Expr, settings: &EvalSettings) -> Option<Verdict> {
@@ -333,30 +333,28 @@ fn by_range(expr: &Expr, settings: &EvalSettings) -> Option<Verdict> {
     };
     let d = (to_ex(&ctx, lhs).ok()? - to_ex(&ctx, rhs).ok()?).simplify();
     let var = ctx.symbol(name);
-    // A proved subset test on an evaluated set; anything else decides nothing.
-    let within = |set: &SetEx| !set.has_unevaluated() && range.is_subset(set) == Some(true);
-    // The sides differ throughout the range: `≠` holds, `=` fails.
-    if matches!(head, Head::Ne | Head::Eq) {
-        let verdict = if *head == Head::Ne {
-            Verdict::True
-        } else {
-            Verdict::False
-        };
-        return (within(&d.solve_lt(&var)) || within(&d.solve_gt(&var))).then_some(verdict);
-    }
-    // The relation's set and its negation's — the negation solved only when the first proves
-    // nothing.
-    let (set, negation): (SetSolver, SetSolver) = match head {
+    // Whether the range is a proved subset of the set `solve` gives.
+    let proves = |solve: SetSolver| {
+        let set = solve(&d, &var);
+        !set.has_unevaluated() && range.is_subset(&set) == Some(true)
+    };
+    let differ = || proves(Ex::solve_lt) || proves(Ex::solve_gt);
+    let (holds, fails): (SetSolver, SetSolver) = match head {
+        Head::Ne => return differ().then_some(Verdict::True),
+        Head::Eq => return differ().then_some(Verdict::False),
         Head::Lt => (Ex::solve_lt, Ex::solve_ge),
         Head::Le => (Ex::solve_le, Ex::solve_gt),
         Head::Gt => (Ex::solve_gt, Ex::solve_le),
         Head::Ge => (Ex::solve_ge, Ex::solve_lt),
         _ => return None,
     };
-    // The relation's set proves True, its negation's — solved only then — proves False.
-    within(&set(&d, &var))
-        .then_some(Verdict::True)
-        .or_else(|| within(&negation(&d, &var)).then_some(Verdict::False))
+    if proves(holds) {
+        Some(Verdict::True)
+    } else if proves(fails) {
+        Some(Verdict::False)
+    } else {
+        None
+    }
 }
 
 /// Whether a converted side is NaN — an undefined value (`0/0`, `inf - inf`, `x + 0/0`) that no

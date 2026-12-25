@@ -48,6 +48,24 @@ impl Bound {
     }
 }
 
+/// `x` between two ends, each its value and whether it is closed: `x > l`, `x <= u` or
+/// `l < x < u`; `None` when neither end is given.
+pub(crate) fn range_relation(
+    x: Expr,
+    lower: Option<(Expr, bool)>,
+    upper: Option<(Expr, bool)>,
+) -> Option<Expr> {
+    Some(match (lower, upper) {
+        (Some((l, l_closed)), Some((u, u_closed))) => node(
+            Head::Chain(ChainKind::new(l_closed, u_closed)),
+            vec![l, x, u],
+        ),
+        (Some((l, closed)), None) => node(if closed { Head::Ge } else { Head::Gt }, vec![x, l]),
+        (None, Some((u, closed))) => node(if closed { Head::Le } else { Head::Lt }, vec![x, u]),
+        (None, None) => return None,
+    })
+}
+
 /// The three-valued AND of lazy `queries`: `Some(false)` at the first certainly false query
 /// — the iteration stops there — `Some(true)` when all hold, `None` when any is undecided.
 fn all_three(queries: impl IntoIterator<Item = Option<bool>>) -> Option<bool> {
@@ -195,23 +213,9 @@ impl Declared {
     /// The range as the messages write it: `x > 0`, `x <= -2`, `0 < x < 3`,
     /// `-2 <= x <= 1/2` — one relation node printed; `None` when no bound is declared.
     fn range_text(&self) -> Option<String> {
-        let x = sym(&self.name);
-        let relation = match (&self.lower, &self.upper) {
-            (Some(lower), Some(upper)) => node(
-                Head::Chain(ChainKind::new(lower.closed, upper.closed)),
-                vec![lower.value.clone(), x, upper.value.clone()],
-            ),
-            (Some(lower), None) => node(
-                if lower.closed { Head::Ge } else { Head::Gt },
-                vec![x, lower.value.clone()],
-            ),
-            (None, Some(upper)) => node(
-                if upper.closed { Head::Le } else { Head::Lt },
-                vec![x, upper.value.clone()],
-            ),
-            (None, None) => return None,
-        };
-        Some(print_canonical(&relation))
+        let end = |bound: &Option<Bound>| bound.as_ref().map(|b| (b.value.clone(), b.closed));
+        range_relation(sym(&self.name), end(&self.lower), end(&self.upper))
+            .map(|relation| print_canonical(&relation))
     }
 
     /// The words of this declaration's messages.
@@ -465,10 +469,9 @@ pub(crate) fn declared_answer(
     let checked = check_solutions(ctx, settings, &candidates);
     checked.answer(periodic, |keep| {
         let kept: Vec<Ex> = values
-            .iter()
+            .into_iter()
             .zip(keep)
-            .filter(|(_, stays)| **stays)
-            .map(|(value, _)| value.clone())
+            .filter_map(|(value, stays)| stays.then_some(value))
             .collect();
         output(unknown, &kept)
     })
