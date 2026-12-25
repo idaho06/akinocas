@@ -384,7 +384,7 @@ impl Printer<'_> {
     /// name through the child-0 path, so a selection on it still works, then
     /// `<mo>:∈</mo>`, `<mi mathvariant="normal">ℝ</mi>` (`ℤ`, `ℂ`) for the domain,
     /// and for one of the four intervals a space (`<mspace width="0.333em"/>`), the brackets as `<mo>`, `<mn>0</mn>`, `<mo>,</mo>`
-    /// and `<mi>∞</mi>` — with `<mo>−</mo>` before the `∞` when the interval is negative —
+    /// and `<mi>∞</mi>` — with a prefix `<mo>−</mo>` before the `∞` when the interval is negative —
     /// or, for a range, the space, each end's bracket as `<mo>`, its bound printed as an
     /// ordinary expression and `<mo>,</mo>` between the two ends.
     /// `all` shows no interval.
@@ -410,8 +410,9 @@ impl Printer<'_> {
                         self.out.push(shape.open);
                         self.out.push_str("</mo>");
                         if shape.negative {
-                            self.out
-                                .push_str("<mo>−</mo><mi>∞</mi><mo>,</mo><mn>0</mn>");
+                            self.out.push_str(
+                                "<mo form=\"prefix\">−</mo><mi>∞</mi><mo>,</mo><mn>0</mn>",
+                            );
                         } else {
                             self.out.push_str("<mn>0</mn><mo>,</mo><mi>∞</mi>");
                         }
@@ -442,14 +443,15 @@ impl Printer<'_> {
 
     /// Appends one bound of a range declaration at path `index` (the end node's child 0):
     /// a negation prints its minus without the wrapping `<mrow>` a standalone negation
-    /// gets, so the two ends read as one row (`-∞, 5]`).
+    /// gets, so the two ends read as one row (`-∞, 5]`), and states the prefix form, which
+    /// its place in that row does not imply.
     fn write_range_bound(&mut self, index: usize, bound: &Expr, in_exp: bool) {
         self.path.push(index);
         self.path.push(0);
         if let Expr::Node(Head::Neg, children) = bound
             && let [u] = children.as_slice()
         {
-            self.out.push_str("<mo>−</mo>");
+            self.out.push_str("<mo form=\"prefix\">−</mo>");
             self.path.push(0);
             self.write_loose(u, Level::Product, in_exp);
             self.path.pop();
