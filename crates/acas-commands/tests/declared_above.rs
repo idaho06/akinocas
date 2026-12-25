@@ -226,6 +226,10 @@ fn a_plot_takes_only_the_ranges_of_its_own_variables() {
     assert_eq!(domain(&declared, 3), ["x > 0"]);
     let both = ["x :∈ Real (0, inf)", "y :∈ Real [0, inf)", "x^2 + y^2 = 9"];
     assert_eq!(domain(&both, 3), ["x > 0", "y >= 0"]);
+    let solved = ["x :∈ Real (0, inf)", "y :∈ Real [0, inf)", "y = x^2"];
+    assert_eq!(domain(&solved, 3), ["x > 0", "y >= 0"]);
+    let constant = ["x :∈ Real (0, inf)", "y = 5"];
+    assert_eq!(domain(&constant, 2), ["x > 0"]);
 }
 
 #[test]

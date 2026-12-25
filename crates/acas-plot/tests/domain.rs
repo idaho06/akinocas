@@ -84,6 +84,15 @@ fn an_implicit_curve_is_cut_on_both_axes() {
 }
 
 #[test]
+fn an_equation_solved_for_y_is_cut_by_the_range_of_y() {
+    let lines = sampled("y = x^3", &["y >= 0", "x < 1"]);
+    let (left, right) = extent(&lines, 0);
+    assert_near(left, 0.0, 1e-6);
+    assert_near(right, 1.0, 1e-6);
+    assert!(extent(&lines, 1).0 >= 0.0);
+}
+
+#[test]
 fn no_domain_changes_nothing() {
     assert_eq!(sampled("x^2", &[]), {
         let kind = classify(&typed("x^2")).expect("a curve");
