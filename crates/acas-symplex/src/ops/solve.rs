@@ -29,7 +29,6 @@ use crate::context::{
 use crate::present::{contains_sym, present};
 
 use super::matrix::is_matrix;
-use super::simplify::joined_warnings;
 use super::{poly_roots, rational, same_shape_cells};
 
 /// The matrix functions that evaluate, with parameters, to their value for general parameters:
@@ -37,7 +36,7 @@ use super::{poly_roots, rational, same_shape_cells};
 const GENERIC_CALLS: [&str; 4] = ["rank", "nullspace", "row_reduce", "eigenvectors"];
 
 /// The warning of a solution list that a periodic equation leaves partial.
-pub(crate) const PERIODIC_WARNING: &str =
+const PERIODIC_WARNING: &str =
     "periodic equation: only its principal solutions are listed; try General solve";
 
 /// What this operation adds to the engine's capabilities: the operation itself.
@@ -72,9 +71,9 @@ pub(crate) fn run(
             [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
                 solve_system(&vector_equation(lhs, rhs)?, asked, vars, settings)
             }
-            _ => solve_equation(expr, vars, settings),
+            _ => solve_equation(expr, vars, settings, PERIODIC_WARNING),
         },
-        _ => solve_equation(expr, vars, settings),
+        _ => solve_equation(expr, vars, settings, PERIODIC_WARNING),
     }
 }
 
@@ -224,10 +223,8 @@ fn matrix_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 /// that simplifies to `0 = 0` — is every value of the unknown and answers one result
 /// `unknown = @1`.
 /// Every root gives one `unknown = root` result, in symplex's order; no solution gives an empty
-/// result with a note. A root outside what the request declares for the unknown is left out and
-/// counted in the note when no root stays, in the warning otherwise, and a root the check
-/// cannot decide stays with a warning that says so (see [`super::declared`]). When symplex
-/// refuses the equation (`ComputationFailed` — a cubic or
+/// result with a note. The roots are answered through what the request declares for the unknown
+/// (see [`super::declared`]). When symplex refuses the equation (`ComputationFailed` — a cubic or
 /// quartic with symbolic coefficients), the polynomial is factored and each factor solved (see
 /// [`poly_roots::symbolic_poly_roots`]); when that gives not all the roots, the original
 /// error stands. When symplex succeeds with an incomplete answer — fewer distinct roots
@@ -239,12 +236,18 @@ fn matrix_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 /// solved in a scaled unknown where that applies (see [`scaled_roots`]), and otherwise echoed
 /// as one result entry instead of an error (see [`echo_entry`]).
 /// Solutions of an equation that is periodic in the unknown (see [`is_periodic`])
-/// are only the principal ones, and carry a warning that says so.
+/// are only the principal ones, and carry `periodic_warning` — Solve's own text, or General
+/// solve's own when it falls back here.
 /// An equation with exactly one `abs` call in the real domain keeps the unknown real, so symplex
 /// solves both branches — declared plain real when the request declares the unknown with a range
 /// or integer, so the filter counts what symplex would drop silently; every root is checked
 /// against the equation (see [`checked_abs_roots`]).
-fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
+pub(crate) fn solve_equation(
+    expr: &Expr,
+    vars: &[Name],
+    settings: &EvalSettings,
+    periodic_warning: &str,
+) -> EngineResponse {
     // A lone inequality is solved piece by piece, not as an equation.
     if let Expr::Node(head, _) = expr
         && matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge)
@@ -301,11 +304,8 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
         return no_solutions();
     }
     // The roots against the request's own declaration of the unknown (see [`super::declared`]).
-    let extra: Vec<String> = is_periodic(&simplified, unknown)
-        .then(|| PERIODIC_WARNING.to_owned())
-        .into_iter()
-        .collect();
-    declared_answer(&ctx, settings, unknown, roots, &extra, solution_output)
+    let periodic = is_periodic(&simplified, unknown).then_some(periodic_warning);
+    declared_answer(&ctx, settings, unknown, roots, periodic, solution_output)
 }
 
 /// The roots of `equation_ex = 0`, empty when there is no solution. `None` when symplex
@@ -395,10 +395,8 @@ pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
 /// result with a note. Any `linsolve` error — a nonlinear system or an undecided pivot — falls
 /// through to the general path. Every solution of the general path gives one result
 /// `vector([v1 = value1, v2 = value2, …])` in the unknowns' order; no solution gives an empty
-/// result with a note. A solution with a value outside what the request declares for its
-/// unknown is left out and counted in the note when no solution stays, in the warning
-/// otherwise, and a value the check cannot decide — an arbitrary constant's included — stays
-/// with a warning that says so (see [`super::declared`]).
+/// result with a note. Each solution is answered through the unknowns' declarations (see
+/// [`super::declared`]).
 fn solve_system(
     system: &Expr,
     asked: &Expr,
@@ -450,30 +448,25 @@ fn solve_system(
         .iter()
         .map(|solution| pair_solution(&unknowns, solution))
         .collect::<Result<Vec<_>, EngineError>>()?;
-    let (keep, warning) = if let Some(checked) = check_solutions(&ctx, settings, &candidates) {
-        if let Some(answer) = checked.all_left_out() {
-            return answer;
-        }
-        (checked.keep, joined_warnings(&checked.warnings))
-    } else {
-        (vec![true; candidates.len()], None)
-    };
-    let results = candidates
-        .iter()
-        .zip(&keep)
-        .filter(|(_, stays)| **stays)
-        .map(|(pairs, _)| {
-            let entries = pairs
-                .iter()
-                .map(|&(name, value)| solution_entry(name, value))
-                .collect::<Result<Vec<_>, EngineError>>()?;
-            Ok(vector(entries))
+    let checked = check_solutions(&ctx, settings, &candidates);
+    checked.answer(None, |keep| {
+        let results = candidates
+            .iter()
+            .zip(keep)
+            .filter(|(_, stays)| **stays)
+            .map(|(pairs, _)| {
+                let entries = pairs
+                    .iter()
+                    .map(|&(name, value)| solution_entry(name, value))
+                    .collect::<Result<Vec<_>, EngineError>>()?;
+                Ok(vector(entries))
+            })
+            .collect::<Result<Vec<_>, EngineError>>()?;
+        Ok(EngineOutput {
+            results,
+            note: None,
+            warning: None,
         })
-        .collect::<Result<Vec<_>, EngineError>>()?;
-    Ok(EngineOutput {
-        results,
-        note: None,
-        warning,
     })
 }
 
@@ -511,9 +504,8 @@ fn system_error(error: &SymplexError, unnamed: bool) -> EngineError {
 /// parametric answer each free unknown becomes an arbitrary constant — `@1`, `@2`, … numbered
 /// in the order of the user's unknowns (see [`arbitrary_constants`]) — substituted into every
 /// value, so the free unknown's own entry reads `x = @1`. `Inconsistent` gives the "No
-/// solutions found" note. The one solution is checked against the unknowns' declarations like
-/// the general path's (see [`super::declared`]); a value that holds an arbitrary constant
-/// counts as undecided, so a parametric family stays.
+/// solutions found" note. The one solution is answered through the unknowns' declarations (see
+/// [`super::declared`]).
 fn linear_solution(
     ctx: &Context,
     unknowns: &[&str],
@@ -539,22 +531,17 @@ fn linear_solution(
     }
     let candidates: Vec<Vec<(&str, &Ex)>> =
         vec![values.iter().map(|(name, value)| (*name, value)).collect()];
-    let warning = if let Some(checked) = check_solutions(ctx, settings, &candidates) {
-        if let Some(answer) = checked.all_left_out() {
-            return answer;
-        }
-        joined_warnings(&checked.warnings)
-    } else {
-        None
-    };
-    let entries = values
-        .iter()
-        .map(|(name, value)| Ok(presented_entry(name, clean_value(ctx, value)?)))
-        .collect::<Result<Vec<_>, EngineError>>()?;
-    Ok(EngineOutput {
-        results: vec![vector(entries)],
-        note: None,
-        warning,
+    let checked = check_solutions(ctx, settings, &candidates);
+    checked.answer(None, |_| {
+        let entries = values
+            .iter()
+            .map(|(name, value)| Ok(presented_entry(name, clean_value(ctx, value)?)))
+            .collect::<Result<Vec<_>, EngineError>>()?;
+        Ok(EngineOutput {
+            results: vec![vector(entries)],
+            note: None,
+            warning: None,
+        })
     })
 }
 

@@ -30,7 +30,9 @@ use super::solve::{no_solutions, solution_entry, unknown_of};
 /// result with the "No solutions found" note. A set symplex could not solve — a `ConditionSet`,
 /// or an `ImageSet` for a periodic case — first gets the symbolic linear attempt (see
 /// [`linear_or_echo`]), and echoes the inequality as typed when that does not apply (see
-/// [`echo`]).
+/// [`echo`]). An answer given without the range cut into it warns that not every solution was
+/// checked against it, when the declaration narrows the unknown (see
+/// [`Declared::could_not_check_warning`]); the echo carries none.
 pub(crate) fn solve_inequality(
     expr: &Expr,
     vars: &[Name],
@@ -68,29 +70,28 @@ pub(crate) fn solve_inequality(
             ));
         }
     };
-    // A set symplex leaves unevaluated, or that is not a union of intervals (a periodic
-    // ImageSet), gets the symbolic linear attempt before the echo as typed.
-    let pieces = if set.has_unevaluated() {
-        None
+    let declaration = Declared::of(settings, unknown);
+    // The warning of an answer given without the declared range cut into it.
+    let unchecked = declaration
+        .as_ref()
+        .and_then(Declared::could_not_check_warning);
+    // The pieces and whether the declared range was cut into them: a set symplex leaves
+    // unevaluated has no pieces; the cut serves when it evaluates to a union of intervals,
+    // the uncut pieces otherwise.
+    let (pieces, applied) = if set.has_unevaluated() {
+        (None, false)
     } else {
-        // symplex honours only the sign of a declaration, so the set is cut by the whole
-        // declared range; the uncut pieces stay when the cut is unevaluated or is not a
-        // union of intervals.
-        let uncut = || set.as_intervals();
-        match Declared::of(settings, unknown).and_then(|declared| declared.interval(&ctx)) {
-            Some(range) => {
-                let cut = set.intersection(&range).simplify();
-                if cut.has_unevaluated() {
-                    uncut()
-                } else {
-                    cut.as_intervals().or_else(uncut)
-                }
-            }
-            None => uncut(),
-        }
+        let cut = declaration
+            .as_ref()
+            .and_then(|declared| declared.interval(&ctx))
+            .map(|range| set.intersection(&range).simplify())
+            .filter(|cut| !cut.has_unevaluated())
+            .and_then(|cut| cut.as_intervals());
+        let applied = cut.is_some();
+        (cut.or_else(|| set.as_intervals()), applied)
     };
     let Some(pieces) = pieces else {
-        return linear_or_echo(expr, &f, &var, unknown, head.clone());
+        return linear_or_echo(expr, &f, &var, unknown, head.clone(), unchecked);
     };
     if pieces.is_empty() {
         return no_solutions();
@@ -102,7 +103,7 @@ pub(crate) fn solve_inequality(
     Ok(EngineOutput {
         results,
         note: None,
-        warning: None,
+        warning: if applied { None } else { unchecked },
     })
 }
 
@@ -159,16 +160,23 @@ fn echo(expr: &Expr) -> EngineResponse {
 }
 
 /// The symbolic linear attempt where symplex left the inequality unevaluated, else the echo:
-/// `f rel 0` linear in the unknown answers one relation (see [`linear_entry`]), anything else
-/// echoes the inequality as typed (see [`echo`]).
-fn linear_or_echo(expr: &Expr, f: &Ex, var: &Ex, unknown: &str, head: Head) -> EngineResponse {
+/// `f rel 0` linear in the unknown answers one relation (see [`linear_entry`]) with the
+/// warning, anything else echoes as typed (see [`echo`]) — an echo carries no warning.
+fn linear_or_echo(
+    expr: &Expr,
+    f: &Ex,
+    var: &Ex,
+    unknown: &str,
+    head: Head,
+    warning: Option<String>,
+) -> EngineResponse {
     let Some(entry) = linear_entry(f, var, unknown, head)? else {
         return echo(expr);
     };
     Ok(EngineOutput {
         results: vec![entry],
         note: None,
-        warning: None,
+        warning,
     })
 }
 

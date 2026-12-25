@@ -3,15 +3,14 @@
 //! variables, "could not decide" otherwise; the engine echoes the relation as asked for an
 //! undecided verdict. A relation with a free variable is decided from what the request's
 //! declarations prove — the sign of the sides' difference, then the declared range of the one
-//! variable (see [`decide_declared`]) — and stays undecided when they prove neither it nor its
-//! negation. A vector or matrix has no symplex tree, so list relations are decided from the
-//! shapes.
+//! variable (see [`decide_declared`], [`check_eq`]) — and stays undecided when they prove neither
+//! it nor its negation. A vector or matrix has no symplex tree, so list relations are decided from
+//! the shapes.
 
 use acas_engine::{Capability, EngineError, EvalSettings, OpKind};
 use acas_expr::build::eq;
 use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head};
-use symplex::IntervalKind;
 use symplex::assumptions::Assumption;
 use symplex::eq::Equation;
 use symplex::expr::{Ex, SetEx};
@@ -26,6 +25,9 @@ use crate::context::{
 
 /// The note for a relation with an undefined side.
 const UNDEFINED: &str = "undefined";
+
+/// A relation's solution set in one variable, as a function pointer (see [`by_range`]).
+type SetSolver = fn(&Ex, &Ex) -> SetEx;
 
 /// What Check can do: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
@@ -61,7 +63,7 @@ pub(crate) fn decide(expr: &Expr, settings: &EvalSettings) -> Result<Verdict, En
     };
     let ctx = declared_context(expr, settings)?;
     match head {
-        Head::Eq => check_equality(expr, lhs, rhs, &ctx),
+        Head::Eq => check_equality(expr, lhs, rhs, &ctx, settings),
         Head::Ne => check_ne(expr, lhs, rhs, &ctx, settings),
         Head::Lt | Head::Le | Head::Gt | Head::Ge => check_order(expr, lhs, rhs, &ctx, settings),
         // Unreachable after the `is_relation` check above, but the match must stay exhaustive.
@@ -88,14 +90,15 @@ fn check_equality(
     lhs: &Expr,
     rhs: &Expr,
     ctx: &symplex::context::Context,
+    settings: &EvalSettings,
 ) -> Result<Verdict, EngineError> {
     if let Some(cells) = same_shape_cells(lhs, rhs) {
-        return check_cells(&cells, ctx);
+        return check_cells(&cells, ctx, settings);
     }
     let lhs_list = holds_list(lhs);
     let rhs_list = holds_list(rhs);
     if !lhs_list && !rhs_list {
-        return check_eq(expr, lhs, rhs, ctx);
+        return check_eq(expr, lhs, rhs, ctx, settings);
     }
     // An undefined side is no value of any shape. A side that does not convert is left to the
     // shapes, without an error.
@@ -121,12 +124,15 @@ fn check_equality(
 /// `=`: a NaN side is undecided with [`UNDEFINED`] — symplex's equality holds on structurally
 /// identical values, NaN included, which would call `0/0 = 0/0` true. `Ex::equals` and
 /// `Equation::is_identity` decide; an identity that fails at a sample point is undecided with
-/// "depends on …", one they leave open is true when [`expands_to_zero`].
+/// "depends on …", one they leave open is true when [`expands_to_zero`]. Undecided by the
+/// sides, the range may still prove the sides different throughout it (see [`by_range`]) —
+/// `=` is then false; the note stays otherwise.
 fn check_eq(
     expr: &Expr,
     lhs: &Expr,
     rhs: &Expr,
     ctx: &symplex::context::Context,
+    settings: &EvalSettings,
 ) -> Result<Verdict, EngineError> {
     let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx)? else {
         return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
@@ -135,16 +141,22 @@ fn check_eq(
     let equal = lhs_ex.equals(&rhs_ex);
     let identity = Equation::new(lhs_ex, rhs_ex).is_identity();
     if equal == Some(true) || identity == Some(true) {
-        Ok(Verdict::True)
-    } else if equal == Some(false) {
-        Ok(Verdict::False)
-    } else if identity == Some(false) {
-        Ok(Verdict::Undecided(depends_note(expr)))
-    } else if expands_to_zero(expr, &difference, ctx) {
-        Ok(Verdict::True)
-    } else {
-        Ok(Verdict::Undecided("could not decide".to_owned()))
+        return Ok(Verdict::True);
     }
+    if equal == Some(false) {
+        return Ok(Verdict::False);
+    }
+    if identity != Some(false) && expands_to_zero(expr, &difference, ctx) {
+        return Ok(Verdict::True);
+    }
+    if matches!(by_range(expr, settings), Some(Verdict::False)) {
+        return Ok(Verdict::False);
+    }
+    Ok(if identity == Some(false) {
+        Verdict::Undecided(depends_note(expr))
+    } else {
+        Verdict::Undecided("could not decide".to_owned())
+    })
 }
 
 /// `=` between two lists of one shape: true when every pair of `cells` is, false when one pair
@@ -153,12 +165,13 @@ fn check_eq(
 fn check_cells(
     cells: &[(&Expr, &Expr)],
     ctx: &symplex::context::Context,
+    settings: &EvalSettings,
 ) -> Result<Verdict, EngineError> {
     let mut all_true = true;
     let mut any_undefined = false;
     for &(lhs, rhs) in cells {
         let relation = eq(lhs.clone(), rhs.clone());
-        match check_equality(&relation, lhs, rhs, ctx)? {
+        match check_equality(&relation, lhs, rhs, ctx, settings)? {
             Verdict::True => {}
             Verdict::False => return Ok(Verdict::False),
             Verdict::Undecided(note) => {
@@ -207,7 +220,7 @@ fn check_ne(
 ) -> Result<Verdict, EngineError> {
     if holds_list(lhs) || holds_list(rhs) {
         let relation = eq(lhs.clone(), rhs.clone());
-        return match check_equality(&relation, lhs, rhs, ctx)? {
+        return match check_equality(&relation, lhs, rhs, ctx, settings)? {
             Verdict::True => Ok(Verdict::False),
             Verdict::False => Ok(Verdict::True),
             Verdict::Undecided(note) => Ok(Verdict::Undecided(note)),
@@ -269,31 +282,33 @@ fn decide_declared(expr: &Expr, lhs_ex: &Ex, rhs_ex: &Ex, settings: &EvalSetting
     let d = (lhs_ex.clone() - rhs_ex.clone()).simplify();
     let positive = d.is_positive() == Some(true);
     let negative = d.is_negative() == Some(true);
-    let nonnegative = d.is_nonnegative() == Some(true);
-    let nonpositive = d.is_nonpositive() == Some(true);
-    let by_sign = match head {
-        Head::Gt if positive => Some(Verdict::True),
-        Head::Gt if negative || nonpositive => Some(Verdict::False),
-        Head::Ge if positive || nonnegative => Some(Verdict::True),
-        Head::Ge if negative => Some(Verdict::False),
-        Head::Lt if negative => Some(Verdict::True),
-        Head::Lt if positive || nonnegative => Some(Verdict::False),
-        Head::Le if negative || nonpositive => Some(Verdict::True),
-        Head::Le if positive => Some(Verdict::False),
-        Head::Ne if positive || negative => Some(Verdict::True),
-        Head::Ne if lhs_ex.equals(rhs_ex) == Some(true) => Some(Verdict::False),
-        _ => None,
+    // Certainly positive implies certainly nonnegative, and likewise negative and nonpositive.
+    let nonnegative = positive || d.is_nonnegative() == Some(true);
+    let nonpositive = negative || d.is_nonpositive() == Some(true);
+    // What the sign of the difference proves for the head: the relation holds, or it fails.
+    let (holds, fails) = match head {
+        Head::Gt => (positive, nonpositive),
+        Head::Ge => (nonnegative, negative),
+        Head::Lt => (negative, nonnegative),
+        Head::Le => (nonpositive, positive),
+        Head::Ne => (positive || negative, lhs_ex.equals(rhs_ex) == Some(true)),
+        _ => (false, false),
     };
-    by_sign
-        .or_else(|| by_range(expr, settings))
-        .unwrap_or_else(undecided)
+    if holds {
+        Verdict::True
+    } else if fails {
+        Verdict::False
+    } else {
+        by_range(expr, settings).unwrap_or_else(undecided)
+    }
 }
 
 /// The range step: with exactly one free variable, its declared range against the solution sets
 /// of the relation and its negation, solved in a fresh context where the variable is plain real —
 /// with its request declarations symplex would narrow the sets to the range itself and prove
-/// nothing. True when the range is a proved subset of the relation's set, false when of the
-/// negation's; `None` otherwise. An unevaluated set or an undecided set operation proves
+/// nothing. An inequality is true when the range is a proved subset of its set, false when of
+/// its negation's; `≠` and `=` are decided by the sides differing throughout the range — true
+/// and false alike; `None` otherwise. An unevaluated set or an undecided set operation proves
 /// nothing, and neither does an empty intersection: where a side is not real, neither set holds
 /// the point.
 fn by_range(expr: &Expr, settings: &EvalSettings) -> Option<Verdict> {
@@ -313,34 +328,35 @@ fn by_range(expr: &Expr, settings: &EvalSettings) -> Option<Verdict> {
             if complex_for(settings, name) {
                 return None;
             }
-            ctx.interval(&ctx.neg_infinity(), &ctx.infinity(), IntervalKind::Open)
+            ctx.reals()
         }
     };
     let d = (to_ex(&ctx, lhs).ok()? - to_ex(&ctx, rhs).ok()?).simplify();
     let var = ctx.symbol(name);
     // A proved subset test on an evaluated set; anything else decides nothing.
     let within = |set: &SetEx| !set.has_unevaluated() && range.is_subset(set) == Some(true);
-    match head {
-        Head::Ne => {
-            (within(&d.solve_lt(&var)) || within(&d.solve_gt(&var))).then_some(Verdict::True)
-        }
-        Head::Lt | Head::Le | Head::Gt | Head::Ge => {
-            let (set, negation) = match head {
-                Head::Lt => (d.solve_lt(&var), d.solve_ge(&var)),
-                Head::Le => (d.solve_le(&var), d.solve_gt(&var)),
-                Head::Gt => (d.solve_gt(&var), d.solve_le(&var)),
-                _ => (d.solve_ge(&var), d.solve_lt(&var)),
-            };
-            if within(&set) {
-                Some(Verdict::True)
-            } else if within(&negation) {
-                Some(Verdict::False)
-            } else {
-                None
-            }
-        }
-        _ => None,
+    // The sides differ throughout the range: `≠` holds, `=` fails.
+    if matches!(head, Head::Ne | Head::Eq) {
+        let verdict = if *head == Head::Ne {
+            Verdict::True
+        } else {
+            Verdict::False
+        };
+        return (within(&d.solve_lt(&var)) || within(&d.solve_gt(&var))).then_some(verdict);
     }
+    // The relation's set and its negation's — the negation solved only when the first proves
+    // nothing.
+    let (set, negation): (SetSolver, SetSolver) = match head {
+        Head::Lt => (Ex::solve_lt, Ex::solve_ge),
+        Head::Le => (Ex::solve_le, Ex::solve_gt),
+        Head::Gt => (Ex::solve_gt, Ex::solve_le),
+        Head::Ge => (Ex::solve_ge, Ex::solve_lt),
+        _ => return None,
+    };
+    // The relation's set proves True, its negation's — solved only then — proves False.
+    within(&set(&d, &var))
+        .then_some(Verdict::True)
+        .or_else(|| within(&negation(&d, &var)).then_some(Verdict::False))
 }
 
 /// Whether a converted side is NaN — an undefined value (`0/0`, `inf - inf`, `x + 0/0`) that no

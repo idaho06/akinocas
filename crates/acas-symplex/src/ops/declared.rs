@@ -6,8 +6,8 @@
 //! computed in, so a parameter's own declaration decides a symbolic value.
 
 use acas_engine::{Domain, EngineOutput, EngineResponse, EvalSettings, VarDomain};
-use acas_expr::build::int;
-use acas_expr::{Expr, print_canonical};
+use acas_expr::build::{int, node, sym};
+use acas_expr::{ChainKind, Expr, Head, print_canonical};
 use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
@@ -48,6 +48,20 @@ impl Bound {
     }
 }
 
+/// The three-valued AND of lazy `queries`: `Some(false)` at the first certainly false query
+/// — the iteration stops there — `Some(true)` when all hold, `None` when any is undecided.
+fn all_three(queries: impl IntoIterator<Item = Option<bool>>) -> Option<bool> {
+    let mut undecided = false;
+    for query in queries {
+        match query {
+            Some(false) => return Some(false),
+            Some(true) => {}
+            None => undecided = true,
+        }
+    }
+    (!undecided).then_some(true)
+}
+
 impl Declared {
     /// The declaration of `name` in `settings`: `None` when the request declares nothing for
     /// it or declares it complex — no filter then. A later bound on the same side replaces
@@ -64,7 +78,6 @@ impl Declared {
             any = true;
             match &assumption.domain {
                 VarDomain::Complex => return None,
-                // Every entry implies real, so a `Real` entry records nothing.
                 VarDomain::Real => {}
                 VarDomain::Integer => integer = true,
                 VarDomain::Positive => lower = Some(Bound::at(int(0), false)),
@@ -97,15 +110,19 @@ impl Declared {
         self.integer || self.lower.is_some() || self.upper.is_some()
     }
 
+    /// The warning of an answer not checked against this declaration, when it narrows the
+    /// unknown; `None` when it does not, so there is nothing to warn about.
+    pub(crate) fn could_not_check_warning(&self) -> Option<String> {
+        self.narrows().then(|| self.words().could_not_check())
+    }
+
     /// Three-valued: `Some(false)` when one condition is certainly broken, `Some(true)` when
     /// all certainly hold, `None` when any cannot be decided — never a guess.
     pub(crate) fn allows(&self, ctx: &Context, value: &Ex) -> Option<bool> {
-        let mut undecided = false;
-        // Any entry implies real, so the realness check is unconditional.
-        match value.is_real() {
-            Some(false) => return Some(false),
-            Some(true) => {}
-            None => undecided = true,
+        // Realness first: a certainly non-real value is out even holding a family parameter.
+        let real = value.is_real();
+        if real == Some(false) {
+            return Some(false);
         }
         // A value holding a solution family's integer parameter: its realness is decidable,
         // but no range or integer check could decide it for every value the parameter stands
@@ -113,21 +130,14 @@ impl Declared {
         if self.narrows() && holds_integer_parameter(value) {
             return None;
         }
-        if self.integer {
-            match integer_value(value) {
-                Some(false) => return Some(false),
-                Some(true) => {}
-                None => undecided = true,
-            }
-        }
-        if self.lower.is_some() || self.upper.is_some() {
-            match self.within(ctx, value) {
-                Some(false) => return Some(false),
-                Some(true) => {}
-                None => undecided = true,
-            }
-        }
-        (!undecided).then_some(true)
+        all_three(
+            [real]
+                .into_iter()
+                .chain(self.integer.then(|| integer_value(value)))
+                .chain(
+                    (self.lower.is_some() || self.upper.is_some()).then(|| self.within(ctx, value)),
+                ),
+        )
     }
 
     /// The declared range as a set of `ctx`, a missing end being the matching infinity: the
@@ -169,71 +179,59 @@ impl Declared {
             return Some(decided);
         }
         // Per bound, by the sign of `value - c`; a declared bound that does not convert is
-        // undecided.
-        let mut undecided = false;
-        for (bound, lower) in [(self.lower.as_ref(), true), (self.upper.as_ref(), false)] {
-            let Some(bound) = bound else {
-                continue;
-            };
-            let Ok(c) = to_ex(ctx, &bound.value) else {
-                undecided = true;
-                continue;
-            };
-            match sign_of_difference(value, &c, lower, bound.closed) {
-                Some(false) => return Some(false),
-                Some(true) => {}
-                None => undecided = true,
-            }
-        }
-        (!undecided).then_some(true)
+        // undecided, a missing one certainly holds.
+        all_three(
+            [(self.lower.as_ref(), true), (self.upper.as_ref(), false)]
+                .into_iter()
+                .map(|(bound, lower)| match bound {
+                    Some(bound) => to_ex(ctx, &bound.value)
+                        .ok()
+                        .and_then(|c| sign_of_difference(value, &c, lower, bound.closed)),
+                    None => Some(true),
+                }),
+        )
     }
 
     /// The range as the messages write it: `x > 0`, `x <= -2`, `0 < x < 3`,
-    /// `-2 <= x <= 1/2` — the bounds as canonical text; `None` when no bound is declared.
+    /// `-2 <= x <= 1/2` — one relation node printed; `None` when no bound is declared.
     fn range_text(&self) -> Option<String> {
-        match (&self.lower, &self.upper) {
-            (Some(lower), Some(upper)) => Some(format!(
-                "{} {} {} {} {}",
-                print_canonical(&lower.value),
-                if lower.closed { "<=" } else { "<" },
-                self.name,
-                if upper.closed { "<=" } else { "<" },
-                print_canonical(&upper.value)
-            )),
-            (Some(lower), None) => Some(format!(
-                "{} {} {}",
-                self.name,
-                if lower.closed { ">=" } else { ">" },
-                print_canonical(&lower.value)
-            )),
-            (None, Some(upper)) => Some(format!(
-                "{} {} {}",
-                self.name,
-                if upper.closed { "<=" } else { "<" },
-                print_canonical(&upper.value)
-            )),
-            (None, None) => None,
-        }
+        let x = sym(&self.name);
+        let relation = match (&self.lower, &self.upper) {
+            (Some(lower), Some(upper)) => node(
+                Head::Chain(ChainKind::new(lower.closed, upper.closed)),
+                vec![lower.value.clone(), x, upper.value.clone()],
+            ),
+            (Some(lower), None) => node(
+                if lower.closed { Head::Ge } else { Head::Gt },
+                vec![x, lower.value.clone()],
+            ),
+            (None, Some(upper)) => node(
+                if upper.closed { Head::Le } else { Head::Lt },
+                vec![x, upper.value.clone()],
+            ),
+            (None, None) => return None,
+        };
+        Some(print_canonical(&relation))
     }
 
     /// The words of this declaration's messages.
     fn words(&self) -> Words {
         match (self.integer, self.range_text()) {
             (true, Some(range)) => Words {
+                preposition: "in",
                 outside: format!("the integers with {range}"),
-                no_solutions: format!("in the integers with {range}"),
             },
             (true, None) => Words {
+                preposition: "in",
                 outside: "the integers".into(),
-                no_solutions: "in the integers".into(),
             },
             (false, Some(range)) => Words {
-                outside: range.clone(),
-                no_solutions: format!("with {range}"),
+                preposition: "with",
+                outside: range,
             },
             (false, None) => Words {
+                preposition: "in",
                 outside: "the real numbers".into(),
-                no_solutions: "in the real numbers".into(),
             },
         }
     }
@@ -250,21 +248,19 @@ pub(crate) fn complex_for(settings: &EvalSettings, name: &str) -> bool {
             .any(|a| a.var.as_str() == name && matches!(a.domain, VarDomain::Complex))
 }
 
-/// The words of the messages: the phrase after "outside" and "against", and the phrase
-/// after "No solutions" — a range takes "with", a named domain "in".
+/// The words of the messages: the phrase after "outside" and "against", and the preposition
+/// of the "No solutions" note — "with" for a bare range, "in" for a named domain.
 struct Words {
+    /// `with` for a bare range, `in` otherwise.
+    preposition: &'static str,
     /// `x > 0`, `the real numbers`, `the integers with n > 0`, `the declared domains`.
     outside: String,
-    /// `with x > 0`, `in the real numbers`, `in the integers with n > 0`,
-    /// `in the declared domains`.
-    no_solutions: String,
 }
 
-/// The words when two or more unknowns are declared: the messages name no single one.
-fn declared_domains_words() -> Words {
-    Words {
-        outside: "the declared domains".into(),
-        no_solutions: "in the declared domains".into(),
+impl Words {
+    /// The warning that not every solution could be checked against the declaration.
+    fn could_not_check(&self) -> String {
+        format!("could not check every solution against {}", self.outside)
     }
 }
 
@@ -325,41 +321,59 @@ fn holds_integer_parameter(value: &Ex) -> bool {
 /// The outcome of checking the candidate solutions against the request's declarations.
 pub(crate) struct Checked {
     /// Which candidates stay, in the candidates' order.
-    pub(crate) keep: Vec<bool>,
-    /// The note when every candidate is left out: `No solutions … (n left out)`.
-    pub(crate) note: Option<String>,
+    keep: Vec<bool>,
+    /// The note's parts when every candidate is left out: the count and the words.
+    note: Option<(usize, Words)>,
     /// The warning texts: the count left out and the values the check could not decide.
-    pub(crate) warnings: Vec<String>,
+    warnings: Vec<String>,
 }
 
 impl Checked {
-    /// The early answer when every candidate is left out: empty results with the note.
-    pub(crate) fn all_left_out(&self) -> Option<EngineResponse> {
-        self.note.clone().map(|note| {
-            Ok(EngineOutput {
+    /// The candidates' answer: the note when every candidate is left out (`No principal
+    /// solutions …; <periodic>` with a periodic text — the equation has more solutions),
+    /// else `output` with the keep flags and the warnings joined, the periodic appended.
+    pub(crate) fn answer(
+        &self,
+        periodic: Option<&str>,
+        output: impl FnOnce(&[bool]) -> EngineResponse,
+    ) -> EngineResponse {
+        if let Some((left_out, words)) = &self.note {
+            let note = match periodic {
+                Some(text) => format!(
+                    "No principal solutions {} {} ({left_out} left out); {text}",
+                    words.preposition, words.outside
+                ),
+                None => format!(
+                    "No solutions {} {} ({left_out} left out)",
+                    words.preposition, words.outside
+                ),
+            };
+            return Ok(EngineOutput {
                 results: Vec::new(),
                 note: Some(note),
                 warning: None,
-            })
-        })
+            });
+        }
+        let mut answer = output(&self.keep)?;
+        let mut warnings = self.warnings.clone();
+        warnings.extend(periodic.map(str::to_owned));
+        answer.warning = joined_warnings(&warnings);
+        Ok(answer)
     }
 }
 
 /// Checks each candidate — a list of (unknown, value) pairs — against the request's
-/// declarations for those unknowns, and returns which stay plus the messages; `None` when no
-/// unknown of the candidates is declared, so nothing filters. A candidate stays unless one
-/// of its values is certainly outside its unknown's declaration; a value that holds an
-/// arbitrary constant or that the check cannot decide counts as undecided and stays, with a
-/// warning. One declared unknown names its own declaration in the messages, two or more
-/// read `the declared domains`.
+/// declarations for those unknowns, and returns which stay plus the messages. A candidate
+/// stays unless one of its values is certainly outside its unknown's declaration; a value
+/// that holds an arbitrary constant or that the check cannot decide counts as undecided and
+/// stays, with a warning. One declared unknown names its own declaration in the messages,
+/// two or more read `the declared domains`; with nothing declared every candidate stays,
+/// without a message.
 pub(crate) fn check_solutions(
     ctx: &Context,
     settings: &EvalSettings,
     candidates: &[Vec<(&str, &Ex)>],
-) -> Option<Checked> {
-    if candidates.is_empty() {
-        return None;
-    }
+) -> Checked {
     // The distinct declared unknowns of the candidates, in order of first appearance.
     let mut declared: Vec<(&str, Declared)> = Vec::new();
     for candidate in candidates {
@@ -371,13 +385,21 @@ pub(crate) fn check_solutions(
             }
         }
     }
-    if declared.is_empty() {
-        return None;
-    }
+    let Some((_, first)) = declared.first() else {
+        return Checked {
+            keep: vec![true; candidates.len()],
+            note: None,
+            warnings: Vec::new(),
+        };
+    };
+    // The messages name no single unknown when two or more are declared.
     let words = if declared.len() >= 2 {
-        declared_domains_words()
+        Words {
+            preposition: "in",
+            outside: "the declared domains".into(),
+        }
     } else {
-        declared[0].1.words()
+        first.words()
     };
     let mut keep = Vec::with_capacity(candidates.len());
     let mut undecided = false;
@@ -416,56 +438,38 @@ pub(crate) fn check_solutions(
         ));
     }
     if undecided {
-        warnings.push(format!(
-            "could not check every solution against {}",
-            words.outside
-        ));
+        warnings.push(words.could_not_check());
     }
-    let note = (left_out > 0 && !kept).then(|| {
-        format!(
-            "No solutions {} ({} left out)",
-            words.no_solutions, left_out
-        )
-    });
-    Some(Checked {
+    let note = (left_out > 0 && !kept).then_some((left_out, words));
+    Checked {
         keep,
         note,
         warnings,
-    })
+    }
 }
 
 /// The values of one unknown answered through the request's declaration of it (see
 /// [`check_solutions`]): the note when no value stays, else one result per survivor from
-/// `output`, carrying the warnings of what is left out or could not be checked, then `extra`.
-/// The values answered as they are, with only `extra` warned, when the unknown is not
-/// declared.
+/// `output` with the warnings joined — what is left out, what could not be checked, and the
+/// periodic text when one is given.
 pub(crate) fn declared_answer(
     ctx: &Context,
     settings: &EvalSettings,
     unknown: &str,
     values: Vec<Ex>,
-    extra: &[String],
+    periodic: Option<&str>,
     output: impl FnOnce(&str, &[Ex]) -> EngineResponse,
 ) -> EngineResponse {
     let candidates: Vec<Vec<(&str, &Ex)>> =
         values.iter().map(|value| vec![(unknown, value)]).collect();
-    let Some(checked) = check_solutions(ctx, settings, &candidates) else {
-        let mut answer = output(unknown, &values)?;
-        answer.warning = joined_warnings(extra);
-        return Ok(answer);
-    };
-    if let Some(answer) = checked.all_left_out() {
-        return answer;
-    }
-    let kept: Vec<Ex> = values
-        .iter()
-        .zip(&checked.keep)
-        .filter(|(_, stays)| **stays)
-        .map(|(value, _)| value.clone())
-        .collect();
-    let mut answer = output(unknown, &kept)?;
-    let mut warnings = checked.warnings;
-    warnings.extend_from_slice(extra);
-    answer.warning = joined_warnings(&warnings);
-    Ok(answer)
+    let checked = check_solutions(ctx, settings, &candidates);
+    checked.answer(periodic, |keep| {
+        let kept: Vec<Ex> = values
+            .iter()
+            .zip(keep)
+            .filter(|(_, stays)| **stays)
+            .map(|(value, _)| value.clone())
+            .collect();
+        output(unknown, &kept)
+    })
 }

@@ -52,8 +52,9 @@ const MAX_INTERVAL_SOLUTIONS: usize = 1000;
 /// the solutions in it are listed and cut by the declaration (see [`solve_in_interval`]).
 /// Without one, a periodic equation whose unknown declares a range with two finite ends lists
 /// the solutions in that range (see [`solve_in_declared`]); any other periodic equation gives
-/// its families, checked against the declaration, and a non-periodic one what [`solve::run`]
-/// answers, as does a periodic one the general solver refuses (see [`solve_answer`]).
+/// its families through the declaration (see [`super::declared`]), and a non-periodic one what
+/// [`solve::run`] answers, as does a periodic one the general solver refuses (see
+/// [`solve_answer`]).
 pub(crate) fn run(
     expr: &Expr,
     var: Option<&Name>,
@@ -78,7 +79,7 @@ pub(crate) fn run(
             match solved {
                 Ok(general) => {
                     let (values, _) = family_values(&ctx, &general, expr)?;
-                    declared_answer(&ctx, settings, unknown, values, &[], solution_output)
+                    declared_answer(&ctx, settings, unknown, values, None, solution_output)
                 }
                 Err(SymplexError::NoSolution { .. }) => no_solutions(),
                 Err(_) => solve_answer(expr, &vars, settings),
@@ -175,17 +176,23 @@ fn solve_in_interval(
 ) -> EngineResponse {
     let window = window_context(expr, equation_ast, unknown, lower, upper, settings)?;
     check_limits(&window.lo_ex, &window.hi_ex)?;
-    match list_solutions(
-        expr,
-        equation_ast,
-        unknown,
-        &window,
-        IntervalKind::Closed,
-        settings,
-    )? {
-        Listed::Solutions(values) => listed_answer(&window, unknown, values, settings),
-        Listed::TooMany => Err(too_many_solutions()),
-        Listed::Unknown => Err(EngineError::Unsupported(
+    match list_solutions(expr, unknown, &window, IntervalKind::Closed)? {
+        Some(values) if values.len() > MAX_INTERVAL_SOLUTIONS => Err(too_many_solutions()),
+        Some(values) => listed_answer(&window, unknown, values, settings),
+        // symplex does not enumerate very many solutions, so "not known" gives way to the
+        // too-many refusal when the families show that this is why.
+        None if interval_holds_too_many(
+            expr,
+            equation_ast,
+            unknown,
+            &window.lo_ex,
+            &window.hi_ex,
+            settings,
+        ) =>
+        {
+            Err(too_many_solutions())
+        }
+        None => Err(EngineError::Unsupported(
             "the solutions in this interval are not known".into(),
         )),
     }
@@ -211,10 +218,13 @@ fn solve_in_declared(
     if check_limits(&window.lo_ex, &window.hi_ex).is_err() {
         return Ok(None);
     }
-    match list_solutions(expr, equation_ast, unknown, &window, kind, settings)? {
-        // The window holds the range; the declaration can ask for an integer too.
-        Listed::Solutions(values) => listed_answer(&window, unknown, values, settings).map(Some),
-        Listed::TooMany | Listed::Unknown => Ok(None),
+    match list_solutions(expr, unknown, &window, kind)? {
+        // The window holds the range; the declaration can ask for an integer too. Too many
+        // to list falls through to the families, like a set symplex cannot list.
+        Some(values) if values.len() <= MAX_INTERVAL_SOLUTIONS => {
+            listed_answer(&window, unknown, values, settings).map(Some)
+        }
+        _ => Ok(None),
     }
 }
 
@@ -234,7 +244,7 @@ fn listed_answer(
             settings,
             unknown,
             values,
-            &[],
+            None,
             interval_results,
         )
     }
@@ -277,29 +287,17 @@ fn window_context(
     })
 }
 
-/// What listing the solutions in a window gives.
-enum Listed {
-    /// The solutions, possibly none.
-    Solutions(Vec<Ex>),
-    /// More than [`MAX_INTERVAL_SOLUTIONS`].
-    TooMany,
-    /// symplex cannot list them.
-    Unknown,
-}
-
 /// The solutions of the window's equation in the window from `lo_ex` to `hi_ex` of `kind`,
 /// tried again in the scaled unknown when symplex cannot list them as written (see
-/// [`AngleScale`]; the scale is positive, so the ends and their order stand). `TooMany` when
-/// the list would exceed [`MAX_INTERVAL_SOLUTIONS`] — listed, or estimated from the families
-/// when symplex does not enumerate them (see [`interval_holds_too_many`]).
+/// [`AngleScale`]; the scale is positive, so the ends and their order stand). `None` when
+/// symplex cannot list them — whether that means too many or not known is the caller's to
+/// decide.
 fn list_solutions(
     expr: &Expr,
-    equation_ast: &Equation,
     unknown: &str,
     window: &Window,
     kind: IntervalKind,
-    settings: &EvalSettings,
-) -> Result<Listed, EngineError> {
+) -> Result<Option<Vec<Ex>>, EngineError> {
     let ctx = &window.ctx;
     let var_ex = ctx.symbol(unknown);
     let mut solutions = finite_solutions(
@@ -320,24 +318,7 @@ fn list_solutions(
             solutions = Some(scale.unscale(ctx, &values)?);
         }
     }
-    // symplex does not enumerate very many solutions, so "not known" gives way to the
-    // too-many refusal when the families show that this is why.
-    Ok(match solutions {
-        Some(values) if values.len() > MAX_INTERVAL_SOLUTIONS => Listed::TooMany,
-        Some(values) => Listed::Solutions(values),
-        None if interval_holds_too_many(
-            expr,
-            equation_ast,
-            unknown,
-            &window.lo_ex,
-            &window.hi_ex,
-            settings,
-        ) =>
-        {
-            Listed::TooMany
-        }
-        None => Listed::Unknown,
-    })
+    Ok(solutions)
 }
 
 /// The solutions of `equation_ex = 0` in the window from `lo_ex` to `hi_ex` of `kind`, when
@@ -449,15 +430,11 @@ fn one_equation(expr: &Expr) -> Result<Equation<'_>, EngineError> {
     equation(expr).map_err(|_| refused())
 }
 
-/// Solve's own answer for a periodic equation the general solver refuses: the periodic part
-/// of its warning (see [`solve::PERIODIC_WARNING`]) replaced by this operation's own, any
-/// other part — solutions the declaration left out — kept.
+/// Solve's own answer for a periodic equation the general solver refuses, with this
+/// operation's own periodic text (see [`PRINCIPAL_ONLY_WARNING`]) in place of Solve's. The
+/// input is one equation, so [`solve::solve_equation`] answers what [`solve::run`] would.
 fn solve_answer(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
-    let mut output = solve::run(expr, expr, vars, settings)?;
-    if let Some(warning) = output.warning.take() {
-        output.warning = Some(warning.replace(solve::PERIODIC_WARNING, PRINCIPAL_ONLY_WARNING));
-    }
-    Ok(output)
+    solve::solve_equation(expr, vars, settings, PRINCIPAL_ONLY_WARNING)
 }
 
 /// The cleaned family values of a general solution and the integer parameter they are
