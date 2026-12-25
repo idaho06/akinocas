@@ -27,6 +27,7 @@ use crate::present::contains_sym;
 use super::angle_scale::AngleScale;
 use super::declared::{Declared, complex_for, declared_answer};
 use super::families;
+use super::matrix::holds_list;
 use super::solve::{
     self, Equation, equation, is_periodic, is_vector, no_solutions, solution_output,
     substitute_constants, unknown_of,
@@ -62,6 +63,13 @@ pub(crate) fn run(
     settings: &EvalSettings,
 ) -> EngineResponse {
     let equation_ast = one_equation(expr)?;
+    // A node holding a list where a scalar is expected — one the matrix pass left unevaluated
+    // — has no symplex tree, so the equation cannot be solved.
+    if holds_list(expr) {
+        return Err(EngineError::Unsupported(
+            "the equation holds a vector or matrix that cannot be evaluated".into(),
+        ));
+    }
     let vars: Vec<Name> = var.cloned().into_iter().collect();
     let unknown = unknown_of(expr, &vars)?;
     if let Some((lower, upper)) = interval {

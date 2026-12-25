@@ -28,7 +28,7 @@ use crate::context::{
 };
 use crate::present::{contains_sym, present};
 
-use super::matrix::is_matrix;
+use super::matrix::{holds_list, is_matrix};
 use super::{poly_roots, rational, same_shape_cells};
 
 /// The matrix functions that evaluate, with parameters, to their value for general parameters:
@@ -258,6 +258,13 @@ pub(crate) fn solve_equation(
     // The sides are decided before the context is created (error precedence): `≠` is refused
     // even when declaring the unknown would fail.
     let equation_ast = equation(expr)?;
+    // A node holding a list where a scalar is expected — one the matrix pass left unevaluated
+    // — has no symplex tree, so the equation cannot be solved.
+    if holds_list(expr) {
+        return Err(EngineError::Unsupported(
+            "the equation holds a vector or matrix that cannot be evaluated".into(),
+        ));
+    }
     let ctx = new_context();
     // One absolute value over the reals is two linear branches, so the unknown keeps real;
     // declared complex, `abs(x - 1) = 3` is a circle symplex cannot list. A request that
@@ -427,7 +434,15 @@ fn solve_system(
     declare_except(&ctx, system, settings, &unknowns)?;
     let mut equations = Vec::with_capacity(items.len());
     for item in items {
-        equations.push(equation(item)?.to_ex(&ctx)?);
+        let equation = equation(item)?;
+        // An equation holding a list where a scalar is expected — one the matrix pass left
+        // unevaluated — has no symplex tree, so the system cannot be solved.
+        if holds_list(item) {
+            return Err(EngineError::Unsupported(
+                "the equation holds a vector or matrix that cannot be evaluated".into(),
+            ));
+        }
+        equations.push(equation.to_ex(&ctx)?);
     }
     let var_exs: Vec<Ex> = unknowns.iter().map(|&name| ctx.symbol(name)).collect();
     // The linear attempt first, with the unknowns reversed (see the function docs); the

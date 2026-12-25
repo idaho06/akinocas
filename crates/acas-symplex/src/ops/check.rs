@@ -17,7 +17,7 @@ use symplex::expr::{Ex, SetEx};
 use symplex::tree::ExprTree;
 
 use super::declared::{Declared, complex_for};
-use super::matrix::is_matrix;
+use super::matrix::{holds_list, is_matrix};
 use super::same_shape_cells;
 use crate::context::{
     declare_forced, declared_context, free_names, has_free_variable, new_context, single_var, to_ex,
@@ -105,11 +105,6 @@ fn resolve_all(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError
 /// The refusal for an input that is not a relation.
 fn not_a_relation() -> EngineError {
     EngineError::Unsupported("Check needs a relation".into())
-}
-
-/// Whether `expr` is or contains a vector or matrix node, a value with no symplex tree.
-fn holds_list(expr: &Expr) -> bool {
-    expr.any(is_matrix)
 }
 
 /// `=`: same-shape lists decide cell by cell (see [`check_cells`]), list-free sides between
@@ -270,10 +265,12 @@ fn check_ne(
     }
 }
 
-/// `<`, `≤`, `>`, `≥`: refused when a side holds a list — vectors and matrices have no order.
-/// Between numbers: a NaN side is undecided with [`UNDEFINED`]; with a free variable,
-/// [`decide_declared`] decides what the declarations prove, else "could not decide"; without
-/// one, symplex's `True`/`False` is the verdict, anything else "could not decide".
+/// `<`, `≤`, `>`, `≥`: refused when a side is a vector or matrix — vectors and matrices have no
+/// order. A side that merely holds a list where a scalar is expected (a node the matrix pass
+/// left unevaluated) is undecided with "could not decide". Between numbers: a NaN side is
+/// undecided with [`UNDEFINED`]; with a free variable, [`decide_declared`] decides what the
+/// declarations prove, else "could not decide"; without one, symplex's `True`/`False` is the
+/// verdict, anything else "could not decide".
 fn check_order(
     expr: &Expr,
     lhs: &Expr,
@@ -281,10 +278,13 @@ fn check_order(
     ctx: &symplex::context::Context,
     settings: &EvalSettings,
 ) -> Result<Verdict, EngineError> {
-    if holds_list(lhs) || holds_list(rhs) {
+    if is_matrix(lhs) || is_matrix(rhs) {
         return Err(EngineError::Unsupported(
             "Check cannot order vectors or matrices".into(),
         ));
+    }
+    if holds_list(lhs) || holds_list(rhs) {
+        return Ok(Verdict::Undecided("could not decide".to_owned()));
     }
     let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx)? else {
         return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
