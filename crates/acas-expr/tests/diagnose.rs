@@ -1,0 +1,163 @@
+//! `diagnose`: the warnings about an input that may not say what its writer means. In character
+//! mode, a number glued to a variable (`x0`) is a product, and the warning offers the subscript
+//! name (`x_0`).
+
+use std::ops::Range;
+
+use acas_expr::names::{UserName, UserNames};
+use acas_expr::parser::{ImplicitMul, ParseContext};
+use acas_expr::{Diagnostic, DiagnosticKind, diagnose};
+
+mod common;
+use common::{user_names, word_ctx};
+
+/// The default context: character mode, base 10, no user names.
+fn character() -> ParseContext<'static> {
+    ParseContext::default()
+}
+
+fn with_user(user: &UserNames) -> ParseContext<'_> {
+    ParseContext {
+        user_names: user,
+        ..Default::default()
+    }
+}
+
+/// The subscript names offered for `input` and the span of the warning, which there is at most
+/// one of.
+fn offered(input: &str, ctx: &ParseContext) -> Option<(Vec<String>, Range<usize>)> {
+    let mut found = diagnose(input, ctx);
+    assert!(found.len() <= 1, "{input}: {found:?}");
+    found.pop().map(|Diagnostic { kind, span, .. }| {
+        let DiagnosticKind::Subscript { names } = kind;
+        (names, span)
+    })
+}
+
+fn names(input: &str, ctx: &ParseContext) -> Vec<String> {
+    offered(input, ctx)
+        .map(|(names, _)| names)
+        .unwrap_or_default()
+}
+
+fn assert_silent(inputs: &[&str], ctx: &ParseContext) {
+    for input in inputs {
+        assert_eq!(diagnose(input, ctx), [], "{input}");
+    }
+}
+
+#[test]
+fn a_digit_after_a_variable_offers_the_subscript() {
+    assert_eq!(
+        offered("x0+1", &character()),
+        Some((vec!["x_0".into()], 0..2))
+    );
+    assert_eq!(
+        offered("1 + v12", &character()),
+        Some((vec!["v_12".into()], 4..7))
+    );
+}
+
+#[test]
+fn a_greek_name_takes_a_subscript_too() {
+    assert_eq!(names("alpha1", &character()), ["alpha_1"]);
+}
+
+#[test]
+fn a_variable_inside_a_longer_run_is_found() {
+    assert_eq!(
+        offered("ab1", &character()),
+        Some((vec!["b_1".into()], 1..3))
+    );
+    assert_eq!(names("x2y", &character()), ["x_2"]);
+    assert_eq!(names("sin(x1)", &character()), ["x_1"]);
+}
+
+#[test]
+fn several_splits_make_one_warning_without_repeats() {
+    assert_eq!(
+        offered("a1*b1 + a1", &character()),
+        Some((vec!["a_1".into(), "b_1".into()], 0..2))
+    );
+}
+
+#[test]
+fn a_guess_a_relation_and_tight_mode_warn_too() {
+    assert_eq!(names("x1 + 1 =", &character()), ["x_1"]);
+    assert_eq!(names("x1 = 2", &character()), ["x_1"]);
+    let tight = ParseContext {
+        implicit_mul: ImplicitMul::Tight,
+        ..Default::default()
+    };
+    assert_eq!(names("1/x1", &tight), ["x_1"]);
+}
+
+#[test]
+fn a_number_after_a_function_or_a_constant_is_silent() {
+    assert_silent(&["sqrt25", "sin2", "pi2", "e2 + i2", "deg2"], &character());
+}
+
+#[test]
+fn what_is_no_split_name_is_silent() {
+    assert_silent(
+        &[
+            "x_0 + 1", "x 0", "x*0", "2x", "x^2", "x²", "2e3", "@1 + @n1", "",
+        ],
+        &character(),
+    );
+}
+
+#[test]
+fn word_mode_and_another_input_radix_are_silent() {
+    assert_silent(&["x0", "a1*b1"], &word_ctx());
+    let hex = ParseContext {
+        radix_in: 16,
+        ..Default::default()
+    };
+    assert_silent(&["x0"], &hex);
+}
+
+#[test]
+fn a_defined_name_is_read_whole_and_is_silent() {
+    let user = user_names(&[("x0", UserName::Variable)]);
+    assert_silent(&["x0 + 1"], &with_user(&user));
+}
+
+#[test]
+fn a_number_after_a_defined_function_is_silent() {
+    let user = user_names(&[("f", UserName::Function { arity: 1 })]);
+    assert_silent(&["f2"], &with_user(&user));
+}
+
+#[test]
+fn names_introduced_by_the_input_itself_are_silent() {
+    assert_silent(
+        &[
+            "x0 := 3",
+            "f(x0) := x0^2",
+            "x0 :∈ Real",
+            "f(a1, b1) := a1 b1",
+        ],
+        &character(),
+    );
+    assert_eq!(names("y := a1 + 1", &character()), ["a_1"]);
+}
+
+#[test]
+fn an_input_that_does_not_lex_is_silent() {
+    assert_silent(&["x0 + $"], &character());
+}
+
+#[test]
+fn the_message_names_every_subscript() {
+    let message = |input: &str| diagnose(input, &character())[0].to_string();
+    assert_eq!(message("x0"), "did you mean a subscript `x_0`?");
+    assert_eq!(
+        message("a1 b1"),
+        "did you mean the subscripts `a_1` and `b_1`?"
+    );
+    assert_eq!(
+        message("a1 b1 c1"),
+        "did you mean the subscripts `a_1`, `b_1` and `c_1`?"
+    );
+}
