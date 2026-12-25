@@ -4,7 +4,7 @@
 //! root where a real one exists. No computation here fails the operation: any
 //! error gives no warning.
 
-use acas_engine::{Domain, EvalSettings};
+use acas_engine::{Domain, EvalSettings, UNBOUNDED_WARNING, UNDEFINED_WARNING};
 use acas_expr::{Expr, print_canonical};
 use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
@@ -14,19 +14,13 @@ use super::simplify::{numeric_root, real_value};
 use crate::context::from_ex;
 use crate::present::present;
 
-/// The warning for a result that holds `zoo` though the expression as asked does not.
-pub(crate) const UNBOUNDED: &str = "`±∞` (`zoo`) is unbounded with no sign, as in 1/0";
-
-/// The warning for a result that holds `nan` though the expression as asked does not.
-pub(crate) const UNDEFINED: &str = "`?` (`nan`) is undefined, as in 0/0";
-
 /// The most poles a warning names; symplex lists them in ascending order.
 const MAX_POLES: usize = 3;
 
 /// The unbounded/undefined warnings for `results` that hold a special constant the
 /// expression as asked does not hold.
 pub(crate) fn special_value_warnings(asked: &Expr, results: &[Expr]) -> Vec<String> {
-    [("zoo", UNBOUNDED), ("nan", UNDEFINED)]
+    [("zoo", UNBOUNDED_WARNING), ("nan", UNDEFINED_WARNING)]
         .into_iter()
         .filter(|(name, _)| {
             !holds_const(asked, name) && results.iter().any(|r| holds_const(r, name))
