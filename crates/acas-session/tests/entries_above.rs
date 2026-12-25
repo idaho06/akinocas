@@ -134,3 +134,27 @@ fn the_parser_knows_every_name_of_the_session() {
         Some(UserName::Function { arity: 1 })
     );
 }
+
+#[test]
+fn a_declaration_replaces_the_settings_assumptions_of_its_name() {
+    let mut s = Session::new();
+    s.set_settings(SessionSettings {
+        assumptions: ["x > 0", "x1 > 2", " x<5", "n integer"]
+            .map(String::from)
+            .to_vec(),
+        ..SessionSettings::default()
+    });
+    let above = typed(&mut s, sym("y"));
+    typed(&mut s, declare("x", "real", "negative"));
+    let below = typed(&mut s, sym("z"));
+    typed(&mut s, declare("n", "complex", "all"));
+    assert_eq!(
+        s.assumptions_for(Some(above)),
+        ["x > 0", "x1 > 2", " x<5", "n integer"]
+    );
+    assert_eq!(
+        s.assumptions_for(Some(below)),
+        ["x1 > 2", "n integer", "x < 0"]
+    );
+    assert_eq!(s.assumptions(), ["x1 > 2", "x < 0", "n complex"]);
+}
