@@ -7,9 +7,9 @@
 //! expression to symplex therefore keeps a `piecewise` holding such a condition away from it:
 //! [`holds_undefined`] detects the case, [`decide`] decides a condition between numbers, and
 //! [`map_held`] maps an expression past the held nodes to the operation's own work, so only
-//! the parts with nothing held reach symplex. [`map_unevaluable`] widens the guard to nodes
-//! holding a list where a scalar is expected (see [`super::matrix::holds_list`]), and
-//! [`map_unevaluable_flattened`] also flattens the rebuilt groups.
+//! the parts with nothing held reach symplex. [`map_unevaluable_flattened`] widens the guard
+//! to nodes holding a list where a scalar is expected (see [`super::matrix::holds_list`]) and
+//! flattens the rebuilt groups.
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::names::is_piecewise_function;
@@ -18,10 +18,9 @@ use acas_expr::{Expr, Head};
 use crate::context::{declared_context, has_free_variable, to_ex};
 use crate::present::flatten_groups;
 
-/// Whether `expr` is or contains a `piecewise` with a condition that has an undefined side —
-/// a side that converts to NaN (see [`super::check::is_undefined`]), which no relation
-/// decides.
-pub(crate) fn holds_undefined(expr: &Expr, settings: &EvalSettings) -> bool {
+/// Whether `node` is a `piecewise` call with a condition that has an undefined side — a side
+/// that converts to NaN (see [`super::check::is_undefined`]), which no relation decides.
+fn node_holds_undefined(node: &Expr, settings: &EvalSettings) -> bool {
     let undefined = |condition: &Expr| {
         let Expr::Node(head, sides) = condition else {
             return false;
@@ -33,11 +32,16 @@ pub(crate) fn holds_undefined(expr: &Expr, settings: &EvalSettings) -> bool {
                     .any(|side| to_ex(&ctx, side).is_ok_and(|ex| super::check::is_undefined(&ex)))
             })
     };
-    expr.any(|node| {
-        matches!(node, Expr::Node(head, args)
-            if is_piecewise_head(head)
-                && args.iter().skip(1).step_by(2).any(undefined))
-    })
+    matches!(node, Expr::Node(head, args)
+        if is_piecewise_head(head)
+            && args.iter().skip(1).step_by(2).any(undefined))
+}
+
+/// Whether `expr` is or contains a `piecewise` with a condition that has an undefined side —
+/// a side that converts to NaN (see [`super::check::is_undefined`]), which no relation
+/// decides.
+pub(crate) fn holds_undefined(expr: &Expr, settings: &EvalSettings) -> bool {
+    expr.any(|node| node_holds_undefined(node, settings))
 }
 
 /// Whether a condition between numbers holds; `None` when it has a free variable or Check
@@ -58,6 +62,48 @@ pub(crate) fn is_piecewise_head(head: &Head) -> bool {
     matches!(head, Head::Fn(name) if is_piecewise_function(name.as_str()))
 }
 
+/// Whether any value argument of a `piecewise` call with arguments `args` — the even-indexed
+/// ones, the `else` value included — holds a list (see [`super::matrix::holds_list`]).
+pub(crate) fn values_hold_list(args: &[Expr]) -> bool {
+    args.iter().step_by(2).any(super::matrix::holds_list)
+}
+
+/// The guard a map keeps symplex away from: what its test detects, and whether a list node is
+/// kept whole.
+#[derive(Clone, Copy)]
+enum Held {
+    /// A `piecewise` with an undefined condition (see [`holds_undefined`]); a vector or matrix
+    /// node is mapped into like any other node.
+    Undefined,
+    /// Also a list where a scalar is expected (see [`holds_unevaluable`]); a vector or matrix
+    /// node is kept whole — its entries are part of a list no symplex conversion can take, not
+    /// independent scalar expressions.
+    Unevaluable,
+}
+
+impl Held {
+    /// Whether `expr` holds a node this guard keeps away from symplex.
+    fn holds(self, expr: &Expr, settings: &EvalSettings) -> bool {
+        match self {
+            Held::Undefined => holds_undefined(expr, settings),
+            Held::Unevaluable => holds_unevaluable(expr, settings),
+        }
+    }
+
+    /// Whether a vector or matrix node is kept whole rather than mapped into.
+    fn keeps_lists_whole(self) -> bool {
+        matches!(self, Held::Unevaluable)
+    }
+}
+
+/// Whether `expr` holds a node that no symplex conversion can take: a vector or matrix node
+/// anywhere (see [`super::matrix::holds_list`]) or a `piecewise` with an undefined condition
+/// (see [`holds_undefined`]). Both tests share one walk, since the map runs this test at every
+/// node it descends into.
+fn holds_unevaluable(expr: &Expr, settings: &EvalSettings) -> bool {
+    expr.any(|node| super::matrix::is_matrix(node) || node_holds_undefined(node, settings))
+}
+
 /// Maps `expr` past every node that holds a `piecewise` with an undefined condition: a part
 /// with nothing held goes to `f`; a held `piecewise` is resolved (see [`resolve_piecewise`],
 /// with the values mapped through this same map); any other held node keeps its head with its
@@ -67,94 +113,64 @@ pub(crate) fn map_held(
     settings: &EvalSettings,
     f: &dyn Fn(&Expr) -> Result<Expr, EngineError>,
 ) -> Result<Expr, EngineError> {
-    if !holds_undefined(expr, settings) {
-        return f(expr);
-    }
-    map_held_inner(expr, settings, f)
+    map_past(expr, settings, f, Held::Undefined)
 }
 
-/// The map of [`map_held`] on a node already known to hold an undefined condition, so the test
-/// is not run on it again.
-fn map_held_inner(
-    expr: &Expr,
-    settings: &EvalSettings,
-    f: &dyn Fn(&Expr) -> Result<Expr, EngineError>,
-) -> Result<Expr, EngineError> {
-    match expr {
-        Expr::Node(head, _) if is_piecewise_head(head) => {
-            resolve_piecewise(expr, settings, &|value| map_held(value, settings, f))
-        }
-        Expr::Node(head, children) => {
-            let children = children
-                .iter()
-                .map(|child| map_held(child, settings, f))
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(Expr::Node(head.clone(), children))
-        }
-        // A leaf holds no `piecewise`, so [`map_held`]'s test already sent it to `f`.
-        leaf => f(leaf),
-    }
-}
-
-/// Whether `expr` holds a node that no symplex conversion can take: a vector or matrix node
-/// anywhere (see [`super::matrix::holds_list`]) or a `piecewise` with an undefined condition
-/// (see [`holds_undefined`]).
-fn holds_unevaluable(expr: &Expr, settings: &EvalSettings) -> bool {
-    super::matrix::holds_list(expr) || holds_undefined(expr, settings)
-}
-
-/// Maps `expr` past every node that no symplex conversion can take: a part with nothing held
-/// goes to `f`; a held `piecewise` is resolved (see [`resolve_piecewise`], with the values
-/// mapped through this same map); any other held node keeps its head with its children mapped.
-/// Conditions never reach `f` — they are left exactly as typed.
-pub(crate) fn map_unevaluable(
-    expr: &Expr,
-    settings: &EvalSettings,
-    f: &dyn Fn(&Expr) -> Result<Expr, EngineError>,
-) -> Result<Expr, EngineError> {
-    if !holds_unevaluable(expr, settings) {
-        return f(expr);
-    }
-    map_unevaluable_inner(expr, settings, f)
-}
-
-/// [`map_unevaluable`] with the result flattened: a part with nothing held goes to `f` whole,
-/// as `f` returns it; a held node is mapped past and the result flattened (see
-/// [`crate::present::flatten_groups`]).
+/// [`map_held`] widened to the nodes no symplex conversion can take (see [`holds_unevaluable`]),
+/// with the result flattened: a part with nothing held goes to `f` whole, as `f` returns it; a
+/// held node is mapped past and the result flattened. A vector or matrix node is kept whole,
+/// its entries not mapped independently. The map rebuilds same-head groups nested, and
+/// [`present`](crate::present::present) would reorder what the map placed in place — an echo of
+/// `f` included — so only the groups are flattened (see [`crate::present::flatten_groups`]).
 pub(crate) fn map_unevaluable_flattened(
     expr: &Expr,
     settings: &EvalSettings,
     f: &dyn Fn(&Expr) -> Result<Expr, EngineError>,
 ) -> Result<Expr, EngineError> {
-    if !holds_unevaluable(expr, settings) {
+    if !Held::Unevaluable.holds(expr, settings) {
         return f(expr);
     }
-    map_unevaluable_inner(expr, settings, f).map(flatten_groups)
+    map_past_inner(expr, settings, f, Held::Unevaluable).map(flatten_groups)
 }
 
-/// The map of [`map_unevaluable`] on a node already known to hold an unevaluable part, so the
-/// test is not run on it again.
-fn map_unevaluable_inner(
+/// The shared map under the guard `held`: a part with nothing held goes to `f`; a held
+/// `piecewise` is resolved (see [`resolve_piecewise`], with the values mapped through this
+/// same map); any other held node keeps its head with its children mapped — a vector or matrix
+/// node kept whole when the guard widens to lists. Conditions never reach `f` — they are left
+/// exactly as typed.
+fn map_past(
     expr: &Expr,
     settings: &EvalSettings,
     f: &dyn Fn(&Expr) -> Result<Expr, EngineError>,
+    held: Held,
+) -> Result<Expr, EngineError> {
+    if !held.holds(expr, settings) {
+        return f(expr);
+    }
+    map_past_inner(expr, settings, f, held)
+}
+
+/// The map of [`map_past`] on a node already known to hold a guarded node, so the test is not
+/// run on it again.
+fn map_past_inner(
+    expr: &Expr,
+    settings: &EvalSettings,
+    f: &dyn Fn(&Expr) -> Result<Expr, EngineError>,
+    held: Held,
 ) -> Result<Expr, EngineError> {
     match expr {
-        // A vector or matrix node is kept whole: its entries are part of a list no symplex
-        // conversion can take, not independent scalar expressions.
-        Expr::Node(Head::Vector | Head::Matrix, _) => Ok(expr.clone()),
         Expr::Node(head, _) if is_piecewise_head(head) => {
-            resolve_piecewise(expr, settings, &|value| map_unevaluable(value, settings, f))
+            resolve_piecewise(expr, settings, &|value| map_past(value, settings, f, held))
         }
+        Expr::Node(Head::Vector | Head::Matrix, _) if held.keeps_lists_whole() => Ok(expr.clone()),
         Expr::Node(head, children) => {
             let children = children
                 .iter()
-                .map(|child| map_unevaluable(child, settings, f))
+                .map(|child| map_past(child, settings, f, held))
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(Expr::Node(head.clone(), children))
         }
-        // A leaf holds no list and no `piecewise`, so [`map_unevaluable`]'s test already sent
-        // it to `f`.
+        // A leaf holds no `piecewise` and no list, so [`map_past`]'s test already sent it to `f`.
         leaf => f(leaf),
     }
 }

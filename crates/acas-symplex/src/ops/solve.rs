@@ -258,13 +258,7 @@ pub(crate) fn solve_equation(
     // The sides are decided before the context is created (error precedence): `≠` is refused
     // even when declaring the unknown would fail.
     let equation_ast = equation(expr)?;
-    // A node holding a list where a scalar is expected — one the matrix pass left unevaluated
-    // — has no symplex tree, so the equation cannot be solved.
-    if holds_list(expr) {
-        return Err(EngineError::Unsupported(
-            "the equation holds a vector or matrix that cannot be evaluated".into(),
-        ));
-    }
+    refuse_held_list(expr)?;
     let ctx = new_context();
     // One absolute value over the reals is two linear branches, so the unknown keeps real;
     // declared complex, `abs(x - 1) = 3` is a circle symplex cannot list. A request that
@@ -435,13 +429,7 @@ fn solve_system(
     let mut equations = Vec::with_capacity(items.len());
     for item in items {
         let equation = equation(item)?;
-        // An equation holding a list where a scalar is expected — one the matrix pass left
-        // unevaluated — has no symplex tree, so the system cannot be solved.
-        if holds_list(item) {
-            return Err(EngineError::Unsupported(
-                "the equation holds a vector or matrix that cannot be evaluated".into(),
-            ));
-        }
+        refuse_held_list(item)?;
         equations.push(equation.to_ex(&ctx)?);
     }
     let var_exs: Vec<Ex> = unknowns.iter().map(|&name| ctx.symbol(name)).collect();
@@ -668,6 +656,17 @@ pub(crate) fn equation(item: &Expr) -> Result<Equation<'_>, EngineError> {
         )),
         _ => Ok(Equation::Whole(item)),
     }
+}
+
+/// Refuses an equation holding a list where a scalar is expected — one the matrix pass left
+/// unevaluated: no symplex tree holds it, so the equation cannot be solved.
+pub(crate) fn refuse_held_list(expr: &Expr) -> Result<(), EngineError> {
+    if holds_list(expr) {
+        return Err(EngineError::Unsupported(
+            "the equation holds a vector or matrix that cannot be evaluated".into(),
+        ));
+    }
+    Ok(())
 }
 
 impl Equation<'_> {

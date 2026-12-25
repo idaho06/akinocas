@@ -12,10 +12,9 @@
 //! scalar.
 //!
 //! A list-valued `piecewise` whose conditions decide is resolved to its selected value before
-//! anything else, since its values are lists no symplex tree holds. A node that still holds a
-//! list where a scalar is expected — an undecided list-valued `piecewise`, an `element` or
-//! other matrix call with a free index — stays as typed (see [`holds_pending_list`]): a later
-//! substitution by a generator resolves the list, and the final walk evaluates the node then.
+//! anything else, since its values are lists no symplex tree holds (see
+//! [`super::piecewise::resolve_piecewise`]). A node that still holds a list where a scalar is
+//! expected stays as typed (see [`holds_pending_list`]).
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{
@@ -55,20 +54,12 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
     if !may_evaluate(&expr) || contains_empty_list(&expr) {
         return Ok(expr);
     }
-    // A list-valued `piecewise` whose conditions decide is the selected value: its values are
-    // lists, which no symplex tree holds, so the call cannot stay for the engine to decide.
     if let Expr::Node(head, args) = &expr
         && super::piecewise::is_piecewise_head(head)
-        && args
-            .iter()
-            .enumerate()
-            .any(|(i, arg)| i % 2 == 0 && holds_list(arg))
+        && super::piecewise::values_hold_list(args)
     {
         return super::piecewise::resolve_piecewise(&expr, settings, &|value| Ok(value.clone()));
     }
-    // A node that still holds a list where a scalar is expected — an undecided list-valued
-    // `piecewise`, an `element` or other matrix call with a free index — stays as typed: a
-    // later substitution resolves the list, and the final walk evaluates the node then.
     if holds_pending_list(&expr) {
         return Ok(expr);
     }
@@ -693,14 +684,10 @@ pub(crate) fn holds_list(expr: &Expr) -> bool {
 /// entry that is itself a list is a row or a nested list, which the node's own shape check
 /// ([`refuse_nested_lists`]) refuses.
 fn entries_hold_list(expr: &Expr) -> bool {
-    fn below(expr: &Expr) -> bool {
-        match expr {
-            Expr::Node(_, children) => children
-                .iter()
-                .any(|child| is_matrix(child) || below(child)),
-            _ => false,
-        }
-    }
+    let below = |entry: &Expr| match entry {
+        Expr::Node(_, children) => children.iter().any(holds_list),
+        _ => false,
+    };
     match expr {
         Expr::Node(Head::Vector, items) => items.iter().any(below),
         Expr::Node(Head::Matrix, rows) => rows.iter().any(|row| match row {
@@ -712,41 +699,40 @@ fn entries_hold_list(expr: &Expr) -> bool {
 }
 
 /// Whether `expr` holds a list where a scalar is expected: an operand or entry that still
-/// contains a vector or matrix node, which no symplex conversion can hold. Such a node stays
-/// as typed until a substitution resolves the list and the final walk evaluates it. A child
-/// that is itself a vector or matrix node is a matrix operand, not a scalar one — its own
-/// entries are checked at its own node, bottom-up.
+/// contains a vector or matrix node — an undecided list-valued `piecewise`, an `element` or
+/// other matrix call with a free index —, which no symplex conversion can hold. Such a node
+/// stays as typed until a substitution resolves the list and the final walk evaluates it. A
+/// child that is itself a vector or matrix node is a matrix operand, not a scalar one — its
+/// own entries are checked at its own node, bottom-up. The arms mirror [`eval`]'s dispatch:
+/// each head `eval` rewrites has the arm that guards its operands.
 fn holds_pending_list(expr: &Expr) -> bool {
+    // The operand a child stands for: a `Neg` of a matrix is that matrix.
+    fn operand(child: &Expr) -> &Expr {
+        negated_matrix(child).unwrap_or(child)
+    }
+    // A matrix operand still waits when its entries hold a list, any other operand when it
+    // holds one anywhere.
+    let pending = |e: &Expr| {
+        if is_matrix(e) {
+            entries_hold_list(e)
+        } else {
+            holds_list(e)
+        }
+    };
     match expr {
         Expr::Node(Head::Vector | Head::Matrix, _) => entries_hold_list(expr),
-        Expr::Node(Head::Add, children) => children.iter().any(|child| {
-            let operand = negated_matrix(child).unwrap_or(child);
-            is_matrix(operand) && entries_hold_list(operand)
-        }),
-        Expr::Node(Head::Mul, children) => children.iter().any(|child| {
-            let operand = negated_matrix(child).unwrap_or(child);
-            if is_matrix(operand) {
-                entries_hold_list(operand)
-            } else {
-                holds_list(child)
-            }
-        }),
-        Expr::Node(Head::Neg | Head::Transpose, children) => children
+        // A scalar among the matrices is never converted (see [`eval_add`]), so only a matrix
+        // operand's entries can still wait here.
+        Expr::Node(Head::Add, children) => children
             .iter()
-            .any(|child| is_matrix(child) && entries_hold_list(child)),
-        Expr::Node(Head::Pow, children) => matches!(children.as_slice(),
-            [base, _] if is_matrix(base) && entries_hold_list(base)),
+            .any(|child| entries_hold_list(operand(child))),
+        Expr::Node(Head::Mul, children) => children.iter().any(|child| pending(operand(child))),
+        Expr::Node(Head::Neg | Head::Transpose, children) => children.iter().any(entries_hold_list),
+        Expr::Node(Head::Pow, children) => {
+            matches!(children.as_slice(), [base, _] if entries_hold_list(base))
+        }
         Expr::Node(Head::Div, children) => match children.as_slice() {
-            [a, b] => {
-                let side = |e: &Expr| {
-                    if is_matrix(e) {
-                        entries_hold_list(e)
-                    } else {
-                        holds_list(e)
-                    }
-                };
-                side(a) || side(b)
-            }
+            [a, b] => pending(a) || pending(b),
             _ => false,
         },
         // A call's arguments are guarded where they are converted: the matrix functions by

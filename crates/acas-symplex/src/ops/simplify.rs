@@ -82,8 +82,9 @@ pub(crate) fn joined_warnings(warnings: &[String]) -> Option<String> {
     (!distinct.is_empty()).then(|| distinct.join("; "))
 }
 
-/// Walks `expr` bottom-up (children first), running the calculus, then the matrix, then the
-/// integer pass on every node. The calculus pass collects its warnings in `warnings`.
+/// Walks `expr` bottom-up (children first), running on every node the calculus pass, then —
+/// for a binder node — the integer evaluation of its value, then the matrix pass, then the
+/// integer pass. The calculus pass collects its warnings in `warnings`.
 fn walk(
     expr: &Expr,
     settings: &EvalSettings,
@@ -94,9 +95,10 @@ fn walk(
         let node = super::calculus::eval(node, settings, warnings)?;
         // A binder's value can hold integer calls anywhere below its top node, such as the
         // terms of a sum.
-        let node = match binder.then(|| super::integers::evaluate(&node, settings)) {
-            Some(Some(evaluated)) => evaluated,
-            _ => node,
+        let node = if binder {
+            super::integers::evaluate(&node, settings).unwrap_or(node)
+        } else {
+            node
         };
         let node = super::matrix::eval(node, settings)?;
         Ok(super::integers::eval(&node, settings).unwrap_or(node))
@@ -115,7 +117,7 @@ fn simplify_one(
     // sum of a matrix and a scalar) — has no symplex tree: it is simplified structurally, entry
     // by entry, keeping its head and shape.
     if let Expr::Node(head, children) = expr
-        && expr.any(super::matrix::is_matrix)
+        && super::matrix::holds_list(expr)
     {
         if super::piecewise::is_piecewise_head(head) {
             return super::piecewise::resolve_piecewise(expr, settings, &|value| {

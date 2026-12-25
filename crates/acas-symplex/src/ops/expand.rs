@@ -16,8 +16,7 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 /// (symplex has no "expand with respect to" call); it only chooses the variable of partial
 /// fractions. A relation is expanded side by side, keeping the head the user typed. A node
 /// holding a `piecewise` with an undefined condition or a list where a scalar is expected is
-/// mapped past the shared guard, its rebuilt groups flattened (see
-/// [`super::piecewise::map_unevaluable_flattened`]).
+/// mapped past the shared guard (see [`super::piecewise::map_unevaluable_flattened`]).
 pub(crate) fn expand(
     expr: &Expr,
     vars: &[Name],
