@@ -761,7 +761,7 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     };
     let mut args = default_args(spec, &expr);
     args.extend(explicit);
-    let Some(effects) = apply_command(state, spec, expr, Some(entry), None, args) else {
+    let Some(effects) = apply_command(state, spec, expr, Some(entry), None, args, None) else {
         not_available(state, &spec.name);
         step_failed(state);
         return Vec::new();

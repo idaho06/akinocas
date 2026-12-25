@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use acas_expr::parser::{Input, parse_input};
 use acas_expr::print::mathml::MathTheme;
 use acas_expr::{
-    Expr, Head, NumberStyle, ParseError, ParseErrorKind, Path, print_canonical, print_latex_in,
-    print_mathml_in,
+    Expr, Head, NumberStyle, ParseError, ParseErrorKind, Path, diagnose, print_canonical,
+    print_latex_in, print_mathml_in,
 };
 use acas_session::{
     ArgValue, Body, EntryId, Provenance, Session, comment_edit_line, comment_line, comment_typed,
@@ -433,6 +433,8 @@ pub(crate) fn highlighted_comment_ref(state: &AppState) -> Option<(EntryId, &str
 /// job (`run::run_built_then`), an engine command's results are each simplified in turn
 /// (`run::run_op` with `then`); a re-evaluate replays the recorded `then` for free. A command run
 /// from Select mode leaves it: mode Home, selection `None`, the new entry highlighted as usual.
+/// `parse_warning` is the warning of the author line whose accept runs the command, carried on
+/// the job's target so the answer does not lose it; `None` for runs no author accept started.
 /// Returns `None` when `spec` is neither, so the caller can say `<Name>: not available yet`.
 pub(crate) fn apply_command(
     state: &mut AppState,
@@ -441,6 +443,7 @@ pub(crate) fn apply_command(
     source: Option<EntryId>,
     selection: Option<Path>,
     args: BTreeMap<String, ArgValue>,
+    parse_warning: Option<String>,
 ) -> Option<Vec<Effect>> {
     let mut op_target = Some(target);
     let then = run::wants_simplify(&args);
@@ -457,6 +460,7 @@ pub(crate) fn apply_command(
         refs: Vec::new(),
         settings: state.session.settings().clone(),
         scope: run::Scope::of(&state.session, source),
+        parse_warning,
     };
     let effects = if let Some(op) = op {
         Some(run::run_op(state, spec, op, job_target, then))
@@ -578,7 +582,7 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
     } else {
         (expr, target.selection().cloned())
     };
-    match apply_command(state, spec, expr, target.source(), selection, args) {
+    match apply_command(state, spec, expr, target.source(), selection, args, None) {
         Some(effects) => effects,
         None => {
             not_available(state, &spec.name);
@@ -840,26 +844,30 @@ fn parse_typed(state: &mut AppState, text: &str) -> Result<Parsed, ParseError> {
 }
 
 /// Starts a trailing `=`'s guess job — [`run::start_guess`] with the `algebra.simplify`
-/// spec — and returns its effects; no spec, no effects.
+/// spec — and returns its effects; no spec, no effects. `parse_warning` is carried on the
+/// job's target so the answer does not lose it.
 fn guess_effects(
     state: &mut AppState,
     registry: &Registry,
     expr: Expr,
     input: String,
+    parse_warning: Option<String>,
 ) -> Vec<Effect> {
     match registry.get(run::SIMPLIFY_ID) {
-        Some(spec) => run::start_guess(state, spec, expr, input),
+        Some(spec) => run::start_guess(state, spec, expr, input, parse_warning),
         None => Vec::new(),
     }
 }
 
 /// Parses and accepts `text` as a typed entry (see [`parse_typed`]); a trailing `=`'s guess job
 /// is refused while a job already runs, with the busy message and
-/// [`Typed::Busy`], so the caller keeps the line and the Author mode.
+/// [`Typed::Busy`], so the caller keeps the line and the Author mode. `parse_warning` is
+/// carried on a started guess job's target.
 fn append_typed(
     state: &mut AppState,
     registry: &Registry,
     text: &str,
+    parse_warning: Option<String>,
 ) -> Result<Typed, ParseError> {
     Ok(match parse_typed(state, text)? {
         Parsed::Appended(_) => Typed::Appended,
@@ -867,7 +875,7 @@ fn append_typed(
             if refuse_if_busy(state) {
                 Typed::Busy
             } else {
-                Typed::Guess(guess_effects(state, registry, expr, input))
+                Typed::Guess(guess_effects(state, registry, expr, input, parse_warning))
             }
         }
     })
@@ -912,20 +920,48 @@ fn expression_line(state: &mut AppState) -> Option<String> {
     Some(text)
 }
 
+/// The warnings [`diagnose`] has for the author line `text` in the session's current parse
+/// context, joined by `; `; `None` when there are none. Computed before the line is appended,
+/// which changes the parse context.
+fn parse_warning(state: &AppState, text: &str) -> Option<String> {
+    let diagnostics = diagnose(text, &state.session.parse_context());
+    if diagnostics.is_empty() {
+        None
+    } else {
+        Some(
+            diagnostics
+                .iter()
+                .map(|d| d.to_string())
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
+    }
+}
+
 /// `author.accept`: accepts the line (see [`author_line`]) — while the line edits a comment,
 /// by [`accept_edit`]; otherwise a comment is taken by [`accept_comment`], and any other line
 /// goes through [`append_typed`]: a parsed line is appended or guessed, then cleared and Home;
 /// a line that does not parse stays, in Author mode (the author line shows the error); a
-/// trailing `=` refused while a job runs keeps the line and the Author mode.
+/// trailing `=` refused while a job runs keeps the line and the Author mode. The line's parse
+/// warning is diagnosed before the append: shown on the status line when no job starts,
+/// carried on the guess job's target when one does.
 fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(text) = expression_line(state) else {
         return Vec::new();
     };
-    match append_typed(state, registry, &text) {
+    let warning = parse_warning(state, &text);
+    match append_typed(state, registry, &text, warning.clone()) {
         Ok(Typed::Busy) => Vec::new(),
-        Ok(typed) => {
+        Ok(Typed::Appended) => {
             leave_author(state);
-            typed.into_effects()
+            if let Some(warning) = warning {
+                state.warn(warning);
+            }
+            Vec::new()
+        }
+        Ok(Typed::Guess(effects)) => {
+            leave_author(state);
+            effects
         }
         Err(_) => Vec::new(),
     }
@@ -936,7 +972,8 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
 /// the appended entry as `S` would; a trailing `=`'s guess job is started as it is. While a job
 /// runs the whole accept is refused first — before the typed entry is appended — keeping the
 /// line and the Author mode; with nothing running, a trailing `=` cannot be refused, so its
-/// guess job starts at once (see [`parse_typed`]).
+/// guess job starts at once (see [`parse_typed`]). The line's parse warning is diagnosed
+/// before the append and carried on the started job's target.
 fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(text) = expression_line(state) else {
         return Vec::new();
@@ -944,15 +981,16 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     if refuse_if_busy(state) {
         return Vec::new();
     }
+    let warning = parse_warning(state, &text);
     match parse_typed(state, &text) {
         Err(_) => Vec::new(),
         Ok(Parsed::Appended(id)) => {
             leave_author(state);
-            simplify_entry(state, registry, id)
+            simplify_entry(state, registry, id, warning)
         }
         Ok(Parsed::Guess(expr, input)) => {
             leave_author(state);
-            guess_effects(state, registry, expr, input)
+            guess_effects(state, registry, expr, input, warning)
         }
     }
 }
@@ -1000,8 +1038,14 @@ fn insert_entry(state: &mut AppState, paren: bool) -> Vec<Effect> {
 
 /// Simplifies the entry `id` as `S` would: the `algebra.simplify` command applied to its
 /// expression with its default arguments (see [`apply_command`]); no entry or no spec, no
-/// effects.
-fn simplify_entry(state: &mut AppState, registry: &Registry, id: EntryId) -> Vec<Effect> {
+/// effects. `parse_warning` is the warning of the author line whose accept appended the entry,
+/// carried on the job's target so the answer does not lose it.
+fn simplify_entry(
+    state: &mut AppState,
+    registry: &Registry,
+    id: EntryId,
+    parse_warning: Option<String>,
+) -> Vec<Effect> {
     let Some(expr) = entry_expr(state, id) else {
         return Vec::new();
     };
@@ -1009,7 +1053,7 @@ fn simplify_entry(state: &mut AppState, registry: &Registry, id: EntryId) -> Vec
         return Vec::new();
     };
     let args = default_args(spec, &expr);
-    apply_command(state, spec, expr, Some(id), None, args).unwrap_or_default()
+    apply_command(state, spec, expr, Some(id), None, args, parse_warning).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------- navigation
@@ -1343,7 +1387,7 @@ fn reevaluate(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
 /// appended with the same input and highlighted; a trailing `=` starts a guess job as
 /// `author.accept` does. A parse error sets `Reevaluate: <error>`.
 fn reevaluate_authored(state: &mut AppState, registry: &Registry, input: &str) -> Vec<Effect> {
-    match append_typed(state, registry, input) {
+    match append_typed(state, registry, input, None) {
         Ok(typed) => typed.into_effects(),
         Err(error) => {
             state.error(format!("Reevaluate: {error}"));
@@ -1382,7 +1426,7 @@ fn reevaluate_command(
         return match args.get("target") {
             Some(ArgValue::Expr(expr)) => {
                 let expr = expr.clone();
-                apply_command(state, spec, expr, None, None, args).unwrap_or_default()
+                apply_command(state, spec, expr, None, None, args, None).unwrap_or_default()
             }
             _ => {
                 state.error(REEVALUATE_GONE);
@@ -1409,5 +1453,5 @@ fn reevaluate_command(
     }
     let (target, selection) = select::command_target(&expr, selection.as_ref());
     state.highlight = Some(source);
-    apply_command(state, spec, target, Some(source), selection, args).unwrap_or_default()
+    apply_command(state, spec, target, Some(source), selection, args, None).unwrap_or_default()
 }
