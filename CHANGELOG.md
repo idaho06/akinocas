@@ -19,7 +19,9 @@
 - General solve with no limits lists the solutions in the declared range when it has two finite
   ends, and leaves out the ones outside the declaration when limits are given.
 - `check` decides `<`, `<=`, `>`, `>=` and `/=` with variables when the declarations prove them, as
-  in `x > 0` with `x` declared in `(1, inf)`. `x^2 >= 0` is true for a real `x`.
+  in `x > 0` with `x` declared in `(1, inf)`. `x^2 >= 0` is true for a real `x`. An equation with no
+  solution in the declared range is false, as in `x = 5` with `x` in `(1, 3)`, and so is
+  `sin(x) = 2` for a real `x`.
 
 ## 1.1.2 — 2026-12-24
 
