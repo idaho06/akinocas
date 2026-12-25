@@ -103,7 +103,10 @@ recorded in the result's `provenance.args`.
 Rules:
 
 - `plots`: one plot in v1; each curve keeps a copy of its expression in
-  canonical text, the source entry id (for the legend) and, for a parametric curve, `"range"`. The
+  canonical text, the source entry id (for the legend) and, for a parametric curve, `"range"`. A
+  curve plotted from variables with a declared range has `"domain"`, a list of relations in canonical
+  text (`["x > 0", "x <= 3"]`), and is drawn only where all of them hold; an older AkinoCAS ignores
+  the field and draws the whole curve. The
   curve kind is classified again on load. The field is written only when the plot is not the
   default, so the format stays at version 1. The plot may also carry `"last_pane"`
   (`"beside"`/`"under"`), where the plot pane was last shown: it is left out when

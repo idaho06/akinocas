@@ -265,7 +265,8 @@ From lowest to highest:
   minus, or `inf` / `-inf`; the left bound is less than the right one; an infinite end is open (`[1, inf]` is
   an error); `(-inf, inf)` is All. Bad bounds are `BadDeclaration`. Canonical text: the input form,
   `b :∈ Real (1, inf)`. The entry and the preview show the domain as `ℝ`, `ℤ` or `ℂ`.
-  A declaration applies to the entries below it, like a definition (S3).
+  A declaration applies to the entries below it, like a definition (S3). A plot draws a curve only
+  where its variables are in their declared ranges.
 - **S4** Entry references: `#3` is replaced by **a copy** of entry 3's expression at parse time
   (snapshot semantics). Referencing a missing entry → error.
 

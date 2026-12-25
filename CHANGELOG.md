@@ -22,6 +22,8 @@
   in `x > 0` with `x` declared in `(1, inf)`. `x^2 >= 0` is true for a real `x`. An equation with no
   solution in the declared range is false, as in `x = 5` with `x` in `(1, 3)`, and so is
   `sin(x) = 2` for a real `x`.
+- A plot draws a curve only where its variables are in their declared ranges, and the legend shows
+  the range: `x^3, x < 0`. A curve keeps the range it was plotted with.
 
 ## 1.1.2 — 2026-12-24
 
