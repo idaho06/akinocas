@@ -166,11 +166,15 @@ impl<E: Engine> Walker<'_, E> {
                 if !kept && matches!(roles[i], None | Some(BinderRole::Outside)) {
                     // The conditions of a `piecewise` call are its odd-indexed arguments.
                     let condition = (piecewise && i % 2 == 1).then(|| child.clone());
+                    let warnings_before = self.warnings.len();
                     self.reduce(child)?;
                     if let Some(typed) = condition
                         && has_undefined_side(child)
                     {
+                        // The condition stays as typed: the sub-requests' warnings are about
+                        // values that were discarded, so they are dropped too.
                         *child = typed;
+                        self.warnings.truncate(warnings_before);
                     }
                 }
             }
@@ -193,7 +197,8 @@ impl<E: Engine> Walker<'_, E> {
     }
 
     /// Attaches the collected sub-response warnings to an `Ok` output, combined with any
-    /// warning the output already carries. An `Err` passes through unchanged.
+    /// warning the output already carries, each distinct warning once. An `Err` passes
+    /// through unchanged.
     fn merge_warnings(&self, response: EngineResponse) -> EngineResponse {
         if self.warnings.is_empty() {
             return response;
@@ -204,6 +209,11 @@ impl<E: Engine> Walker<'_, E> {
                 if let Some(warning) = output.warning.take() {
                     all.push(warning);
                 }
+                let mut seen = std::collections::BTreeSet::new();
+                let all: Vec<String> = all
+                    .into_iter()
+                    .filter(|warning| seen.insert(warning.clone()))
+                    .collect();
                 output.warning = Some(all.join("; "));
                 Ok(output)
             }
