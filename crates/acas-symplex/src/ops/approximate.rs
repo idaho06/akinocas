@@ -5,13 +5,15 @@ use acas_engine::{
     Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind, Precision,
     SimplifyOptions,
 };
+use acas_expr::build::{add, div, func, mul, neg};
 use acas_expr::lexer::LexErrorKind;
-use acas_expr::{Decimal, Expr, Head, ParseErrorKind, parse_canonical, print_canonical};
+use acas_expr::{Decimal, Expr, Head, Name, ParseErrorKind, parse_canonical, print_canonical};
 use num_bigint::Sign;
 use num_rational::BigRational;
+use symplex::context::Context;
 use symplex::prelude::Ex;
 
-use super::simplify::rational_literal;
+use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
     declared_context, has_free_variable, math, radian_settings, to_ex, to_radians,
 };
@@ -25,7 +27,8 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 /// Approximates `expr` to `digits` significant digits. A relation is approximated side by
 /// side and keeps the head the user typed; any other expression is walked whole (see
 /// [`walk`]). The result is the one expression with every maximal numeric subterm that is not
-/// an integer replaced by its decimal value.
+/// an integer replaced by its decimal value; an integer call with no value is kept and its
+/// arguments approximated (see [`subterm_value`]).
 pub(crate) fn approximate(
     expr: &Expr,
     digits: u32,
@@ -88,10 +91,10 @@ enum Value {
 
 /// Walks `expr` in a single bottom-up pass (see [`walk_node`]): a maximal numeric subterm that
 /// is not an integer is replaced by its value (see [`subterm_value`]); an integer stays
-/// exact, and anything else keeps its shape with its children walked, so a sum keeps its order
-/// and nothing is reordered or re-simplified. The shared guard is tested once, here at the
-/// root, by [`super::piecewise::map_held`]: the test is existential over the subtree, so a
-/// false answer clears every node below and no node below is tested.
+/// exact, and anything else keeps its shape with its children walked, so a sum keeps its order and nothing is reordered or
+/// re-simplified. The shared guard is tested once, here at the root, by
+/// [`super::piecewise::map_held`]: the test is existential over the subtree, so a false answer
+/// clears every node below and no node below is tested.
 fn walk(
     expr: &Expr,
     value: Value,
@@ -118,30 +121,45 @@ fn walk_held_free(
     }
 }
 
-/// The value of one maximal numeric subterm under `value`.
+/// The value of one maximal numeric subterm under `value`. A subterm holding an integer call
+/// that has no value (`gcd` of non-integers, say) is not an error: its head is kept and each
+/// child walked, down to the call itself. Any other failure is reported.
 fn subterm_value(
     expr: &Expr,
     value: Value,
     digits: u32,
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
-    match value {
+    let result = match value {
         Value::Decimal => decimal_value(expr, digits, settings),
         Value::Mixed => mixed_value(expr, digits, settings),
+    };
+    let Err(error) = result else {
+        return result;
+    };
+    match expr {
+        Expr::Node(head, children) if holds_integer_call(expr) => {
+            let children = children
+                .iter()
+                .map(|child| walk_held_free(child, value, digits, settings))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Expr::Node(head.clone(), children))
+        }
+        _ => Err(error),
     }
 }
 
 /// The value of one maximal numeric subterm under `Precision::Mixed`, computed from a radians
-/// copy of the subterm (see [`to_radians`]). An exact rational is left as it is (`1/3` stays
-/// `1/3`) — the original expression, not the copy. A complex number whose real part is
-/// rational keeps that part exact and approximates the imaginary one, so a root of
-/// `x^2 - 5x + 7 = 0` becomes `5/2 - 0.866025*i`. Any other number is approximated as a whole
-/// (see [`decimal_value`]), so `3*sqrt(2)` becomes `4.24264` and a sum of a rational and a
-/// real irrational (`1/3 + sqrt(2)`) becomes `1.74755`.
+/// copy of the subterm (see [`to_radians`]) converted by [`to_ex_numeric`]. An exact rational
+/// is left as it is (`1/3` stays `1/3`) — the original expression, not the copy. A complex
+/// number whose real part is rational keeps that part exact and approximates the imaginary
+/// one, so a root of `x^2 - 5x + 7 = 0` becomes `5/2 - 0.866025*i`. Any other number is
+/// approximated as a whole (see [`decimal_value`]), so `3*sqrt(2)` becomes `4.24264` and a
+/// sum of a rational and a real irrational (`1/3 + sqrt(2)`) becomes `1.74755`.
 fn mixed_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = declared_context(expr, settings)?;
     let radians = to_radians(expr, settings).into_owned();
-    let value = to_ex(&ctx, &radians)?.eval();
+    let value = to_ex_numeric(&ctx, &radians)?.eval();
     if value.as_rational().is_some() || value.is_rational() == Some(true) {
         return Ok(expr.clone());
     }
@@ -255,10 +273,48 @@ fn is_numeric(expr: &Expr) -> bool {
     !has_free_variable(expr)
 }
 
+/// Whether `expr` holds a `mod`, `gcd`, `lcm`, `comb` or `perm` call (see [`super::integers`]).
+fn holds_integer_call(expr: &Expr) -> bool {
+    expr.any(|node| {
+        matches!(node, Expr::Node(Head::Fn(name), _)
+            if matches!(name.as_str(), "mod" | "gcd" | "lcm" | "comb" | "perm"))
+    })
+}
+
+/// Converts a numeric subterm to a symplex value (see [`to_ex`]), with every `mod`, `comb` and
+/// `perm` call written in a form symplex values for non-integer arguments too (see
+/// [`valuable_call`]).
+fn to_ex_numeric(ctx: &Context, expr: &Expr) -> Result<Ex, EngineError> {
+    to_ex(ctx, &expr.map_bottom_up(valuable_call))
+}
+
+/// `comb(n, k)` as symplex's `binomial`, `perm(n, k)` as its `falling_factorial`, and
+/// `mod(a, b)` as the floor remainder `a - b*floor(a/b)`, or `a` for a zero `b`. Any other
+/// node is returned unchanged.
+fn valuable_call(node: Expr) -> Expr {
+    let Expr::Node(Head::Fn(name), children) = &node else {
+        return node;
+    };
+    let [a, b] = children.as_slice() else {
+        return node;
+    };
+    let call = |to: &str| Expr::Node(Head::Call(Name::new(to)), children.clone());
+    match name.as_str() {
+        "comb" => call("binomial"),
+        "perm" => call("falling_factorial"),
+        "mod" if numeric_value(b).is_some_and(|b| b.numer().sign() == Sign::NoSign) => a.clone(),
+        "mod" => {
+            let floor = func("floor", vec![div(a.clone(), b.clone())]);
+            add(vec![a.clone(), neg(mul(vec![b.clone(), floor]))])
+        }
+        _ => node,
+    }
+}
+
 /// The decimal value of one numeric subterm in a fresh symplex context with the subterm's
 /// free variables declared (see [`declared_context`]): the subterm alone is converted to
-/// radians (see [`to_radians`]) and to a symplex value (see [`to_ex`]), then evaluated to
-/// `digits` significant digits, correctly rounded by symplex, with no padding (`1/8` →
+/// radians (see [`to_radians`]) and to a symplex value (see [`to_ex_numeric`]), then evaluated
+/// to `digits` significant digits, correctly rounded by symplex, with no padding (`1/8` →
 /// `0.125`). An infinite or undefined value (`1/0`, `0/0`, `inf`) has no finite decimal form,
 /// so `eval_decimal` fails on it: the subterm is then simplified exactly (see [`exact_value`])
 /// and kept as that value (`zoo`, `nan`, `inf`, `-inf`); any other evaluation failure is a
@@ -267,7 +323,7 @@ fn decimal_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Ex
     let ctx = declared_context(expr, settings)?;
     let radian = radian_settings(settings);
     let radians = to_radians(expr, settings).into_owned();
-    let ex = to_ex(&ctx, &radians)?;
+    let ex = to_ex_numeric(&ctx, &radians)?;
     let text = match ex.eval_decimal(digits) {
         Ok(text) => text,
         Err(e) => return exact_value(&radians, &radian).ok_or_else(|| math(e)),
