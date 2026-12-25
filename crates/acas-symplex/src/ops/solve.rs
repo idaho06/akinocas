@@ -1,6 +1,8 @@
 //! Solve: one entry per solution. A linear system is answered with its generic solution —
 //! unique, parametric with the free unknowns as arbitrary constants `@1`, `@2`, …, or
-//! inconsistent — and a single equation that is an identity answers `unknown = @1`.
+//! inconsistent — and a single equation that is an identity answers `unknown = @1`. A solution
+//! outside what the request declares for its unknown is left out and counted in the message
+//! (see [`super::declared`]).
 
 use std::collections::BTreeSet;
 
@@ -12,15 +14,17 @@ use acas_expr::build::{add, div, eq, int, mul, neg, sym, vector};
 use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head, Name};
 use num_bigint::Sign;
+use symplex::assumptions::Assumption;
 use symplex::context::Context;
 use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 use symplex::polysys::{LinearSolution, linsolve, solve_system_ex};
 
 use super::angle_scale::AngleScale;
+use super::declared::{Declared, check_solutions, declared_answer};
 use crate::context::{
-    declare, declare_except, free_names, from_ex, has_free_variable, math, new_context, single_var,
-    target_vars, to_ex,
+    declare, declare_except, declare_forced, free_names, from_ex, has_free_variable, math,
+    new_context, single_var, target_vars, to_ex,
 };
 use crate::present::{contains_sym, present};
 
@@ -67,9 +71,9 @@ pub(crate) fn run(
             [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
                 solve_system(&vector_equation(lhs, rhs)?, asked, vars, settings)
             }
-            _ => solve_equation(expr, vars, settings),
+            _ => solve_equation(expr, vars, settings, PERIODIC_WARNING),
         },
-        _ => solve_equation(expr, vars, settings),
+        _ => solve_equation(expr, vars, settings, PERIODIC_WARNING),
     }
 }
 
@@ -219,7 +223,8 @@ fn matrix_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 /// that simplifies to `0 = 0` — is every value of the unknown and answers one result
 /// `unknown = @1`.
 /// Every root gives one `unknown = root` result, in symplex's order; no solution gives an empty
-/// result with a note. When symplex refuses the equation (`ComputationFailed` — a cubic or
+/// result with a note. The roots are answered through what the request declares for the unknown
+/// (see [`super::declared`]). When symplex refuses the equation (`ComputationFailed` — a cubic or
 /// quartic with symbolic coefficients), the polynomial is factored and each factor solved (see
 /// [`poly_roots::symbolic_poly_roots`]); when that gives not all the roots, the original
 /// error stands. When symplex succeeds with an incomplete answer — fewer distinct roots
@@ -231,10 +236,18 @@ fn matrix_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 /// solved in a scaled unknown where that applies (see [`scaled_roots`]), and otherwise echoed
 /// as one result entry instead of an error (see [`echo_entry`]).
 /// Solutions of an equation that is periodic in the unknown (see [`is_periodic`])
-/// are only the principal ones, and carry a warning that says so.
+/// are only the principal ones, and carry `periodic_warning` — Solve's own text, or General
+/// solve's own when it falls back here.
 /// An equation with exactly one `abs` call in the real domain keeps the unknown real, so symplex
-/// solves both branches; every root is checked against the equation (see [`checked_abs_roots`]).
-fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
+/// solves both branches — declared plain real when the request declares the unknown with a range
+/// or integer, so the filter counts what symplex would drop silently; every root is checked
+/// against the equation (see [`checked_abs_roots`]).
+pub(crate) fn solve_equation(
+    expr: &Expr,
+    vars: &[Name],
+    settings: &EvalSettings,
+    periodic_warning: &str,
+) -> EngineResponse {
     // A lone inequality is solved piece by piece, not as an equation.
     if let Expr::Node(head, _) = expr
         && matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge)
@@ -246,11 +259,18 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     // even when declaring the unknown would fail.
     let equation_ast = equation(expr)?;
     let ctx = new_context();
-    // One absolute value over the reals is two linear branches, so the unknown keeps the
-    // request's own domain; declared complex, `abs(x - 1) = 3` is a circle symplex cannot list.
+    // One absolute value over the reals is two linear branches, so the unknown keeps real;
+    // declared complex, `abs(x - 1) = 3` is a circle symplex cannot list. A request that
+    // declares the unknown with a range or integer gets it plain real instead: symplex would
+    // enforce the declaration silently and drop roots the filter counts.
     let real_abs = abs_calls(expr) == 1 && settings.domain == Domain::Real;
     if real_abs {
-        declare(&ctx, expr, settings)?;
+        match Declared::of(settings, unknown) {
+            Some(declared) if declared.narrows() => {
+                declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
+            }
+            _ => declare(&ctx, expr, settings)?,
+        }
     } else {
         declare_except(&ctx, expr, settings, &[unknown])?;
     }
@@ -283,9 +303,9 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     if roots.is_empty() {
         return no_solutions();
     }
-    let mut output = solution_output(unknown, &roots)?;
-    output.warning = is_periodic(&simplified, unknown).then(|| PERIODIC_WARNING.to_owned());
-    Ok(output)
+    // The roots against the request's own declaration of the unknown (see [`super::declared`]).
+    let periodic = is_periodic(&simplified, unknown).then_some(periodic_warning);
+    declared_answer(&ctx, settings, unknown, roots, periodic, solution_output)
 }
 
 /// The roots of `equation_ex = 0`, empty when there is no solution. `None` when symplex
@@ -375,7 +395,8 @@ pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
 /// result with a note. Any `linsolve` error — a nonlinear system or an undecided pivot — falls
 /// through to the general path. Every solution of the general path gives one result
 /// `vector([v1 = value1, v2 = value2, …])` in the unknowns' order; no solution gives an empty
-/// result with a note.
+/// result with a note. Each solution is answered through the unknowns' declarations (see
+/// [`super::declared`]).
 fn solve_system(
     system: &Expr,
     asked: &Expr,
@@ -413,7 +434,7 @@ fn solve_system(
     // pairs come back mapped to the user's order by symbol (see [`linear_solution`]).
     let reversed: Vec<Ex> = var_exs.iter().rev().cloned().collect();
     if let Ok(solution) = linsolve(&equations, &reversed) {
-        return linear_solution(&ctx, &unknowns, &var_exs, solution);
+        return linear_solution(&ctx, &unknowns, &var_exs, solution, settings);
     }
     let solutions = or_no_solution(
         || solve_system_ex(&equations, &var_exs),
@@ -422,20 +443,30 @@ fn solve_system(
     if solutions.is_empty() {
         return no_solutions();
     }
-    let results = solutions
+    // Each solution against the unknowns' declarations (see [`super::declared`]).
+    let candidates = solutions
         .iter()
-        .map(|solution| {
-            let entries = pair_solution(&unknowns, solution)?
-                .into_iter()
-                .map(|(name, value)| solution_entry(name, value))
-                .collect::<Result<Vec<_>, EngineError>>()?;
-            Ok(vector(entries))
-        })
+        .map(|solution| pair_solution(&unknowns, solution))
         .collect::<Result<Vec<_>, EngineError>>()?;
-    Ok(EngineOutput {
-        results,
-        note: None,
-        warning: None,
+    let checked = check_solutions(&ctx, settings, &candidates);
+    checked.answer(None, |keep| {
+        let results = candidates
+            .iter()
+            .zip(keep)
+            .filter(|(_, stays)| **stays)
+            .map(|(pairs, _)| {
+                let entries = pairs
+                    .iter()
+                    .map(|&(name, value)| solution_entry(name, value))
+                    .collect::<Result<Vec<_>, EngineError>>()?;
+                Ok(vector(entries))
+            })
+            .collect::<Result<Vec<_>, EngineError>>()?;
+        Ok(EngineOutput {
+            results,
+            note: None,
+            warning: None,
+        })
     })
 }
 
@@ -473,12 +504,14 @@ fn system_error(error: &SymplexError, unnamed: bool) -> EngineError {
 /// parametric answer each free unknown becomes an arbitrary constant — `@1`, `@2`, … numbered
 /// in the order of the user's unknowns (see [`arbitrary_constants`]) — substituted into every
 /// value, so the free unknown's own entry reads `x = @1`. `Inconsistent` gives the "No
-/// solutions found" note.
+/// solutions found" note. The one solution is answered through the unknowns' declarations (see
+/// [`super::declared`]).
 fn linear_solution(
     ctx: &Context,
     unknowns: &[&str],
     var_exs: &[Ex],
     solution: LinearSolution,
+    settings: &EvalSettings,
 ) -> EngineResponse {
     let (pairs, free) = match solution {
         LinearSolution::Unique(pairs) => (pairs, Vec::new()),
@@ -486,20 +519,29 @@ fn linear_solution(
         LinearSolution::Inconsistent => return no_solutions(),
     };
     let constants = arbitrary_constants(ctx, var_exs, &free);
-    let mut entries = Vec::with_capacity(unknowns.len());
+    // The values with the free unknowns as their arbitrary constants, in the user's order.
+    let mut values: Vec<(&str, Ex)> = Vec::with_capacity(unknowns.len());
     for (&name, var) in unknowns.iter().zip(var_exs) {
         let Some((_, value)) = pairs.iter().find(|(p, _)| p == var) else {
             return Err(EngineError::Internal(format!(
                 "solve: no value for the unknown {name}"
             )));
         };
-        let value = substitute_constants(value, &constants);
-        entries.push(presented_entry(name, clean_value(ctx, &value)?));
+        values.push((name, substitute_constants(value, &constants)));
     }
-    Ok(EngineOutput {
-        results: vec![vector(entries)],
-        note: None,
-        warning: None,
+    let candidates: Vec<Vec<(&str, &Ex)>> =
+        vec![values.iter().map(|(name, value)| (*name, value)).collect()];
+    let checked = check_solutions(ctx, settings, &candidates);
+    checked.answer(None, |_| {
+        let entries = values
+            .iter()
+            .map(|(name, value)| Ok(presented_entry(name, clean_value(ctx, value)?)))
+            .collect::<Result<Vec<_>, EngineError>>()?;
+        Ok(EngineOutput {
+            results: vec![vector(entries)],
+            note: None,
+            warning: None,
+        })
     })
 }
 

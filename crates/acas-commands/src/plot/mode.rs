@@ -164,7 +164,7 @@ pub(crate) fn trace(state: &mut AppState) {
     clamp_current(state);
     match traced(state) {
         Err(error) => state.error(format!("Trace: {error}")),
-        Ok(CompiledCurve::Implicit(_)) => state.error("Trace: not for implicit curves"),
+        Ok(CompiledCurve::Implicit(..)) => state.error("Trace: not for implicit curves"),
         Ok(CompiledCurve::Points(_)) => state.error("Trace: not for point sets"),
         Ok(CompiledCurve::ParametricDots(..)) => state.error("Trace: not for discrete curves"),
         Ok(CompiledCurve::Explicit(f)) => {

@@ -1,6 +1,7 @@
-//! The definitions environment: every `definition` entry in the
-//! session, the later entry (higher position) winning for a name defined twice. It also gives
-//! the parser the names the definitions and declarations introduce.
+//! The definitions environment: the `definition` entries it is built from, the later entry
+//! (higher position) winning for a name defined twice — a whole session's entries, or just
+//! the entries above one entry. It also gives the parser the names the definitions and
+//! declarations introduce.
 
 use std::collections::BTreeMap;
 
@@ -20,7 +21,7 @@ pub struct Definition {
     pub value: Expr,
 }
 
-/// The session's definitions by name, and the parser's view of them.
+/// The definitions of the entries it is built from, by name, and the parser's view of them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Definitions {
     by_name: BTreeMap<String, Definition>,

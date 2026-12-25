@@ -416,7 +416,15 @@ fn define_and_declare_section() -> HelpSection {
                 label: "Declare a variable's domain.".to_string(),
                 detail: "Real, Integer or Complex, with an optional interval: \
                          `x :∈ Real (0, inf)`; Complex takes no interval. Also typed \
-                         `x :epsilon Real (0, inf)`."
+                         `x :epsilon Real (0, inf)`. Solve leaves out the solutions \
+                         outside the declaration, and a plot shows only the declared range."
+                    .to_string(),
+            },
+            HelpRow {
+                keys: "Alt+↓".to_string(),
+                label: "Definitions and declarations apply to the entries below them.".to_string(),
+                detail: "With several of one name, the nearest one above an entry counts. \
+                         Alt+↓ moves an entry below one; then run the command again."
                     .to_string(),
             },
         ],

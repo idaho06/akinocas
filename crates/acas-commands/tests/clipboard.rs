@@ -106,6 +106,7 @@ fn plotted(pane: PanePlace) -> AppState {
         source: None,
         range: None,
         discrete: None,
+        domain: Vec::new(),
     });
     state.session.set_pane(pane);
     state

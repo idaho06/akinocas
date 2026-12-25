@@ -480,8 +480,8 @@ fn plot_file(session: &Session) -> Option<Vec<PlotV1>> {
 }
 
 /// One curve as written and read: the expression in canonical text (parsed on read), the
-/// source entry id, the parametric range and the discrete point count, each left out when
-/// absent.
+/// source entry id, the parametric range, the discrete point count and the domain relations in
+/// canonical text, each left out when absent.
 #[derive(Serialize, Deserialize)]
 struct CurveV1 {
     expr: String,
@@ -491,6 +491,8 @@ struct CurveV1 {
     range: Option<(String, String)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     discrete: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    domain: Vec<String>,
 }
 
 impl CurveV1 {
@@ -503,6 +505,7 @@ impl CurveV1 {
                 .as_ref()
                 .map(|(min, max)| (print_canonical(min), print_canonical(max))),
             discrete: curve.discrete,
+            domain: curve.domain.iter().map(print_canonical).collect(),
         }
     }
 
@@ -532,11 +535,17 @@ impl CurveV1 {
             }
             None => None,
         };
+        let domain = self
+            .domain
+            .iter()
+            .map(|text| parse_plot_expr(text, "a curve's domain"))
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Curve {
             expr: parse_plot_expr(&self.expr, "a curve's expr")?,
             source: self.source.map(EntryId),
             range,
             discrete,
+            domain,
         })
     }
 }

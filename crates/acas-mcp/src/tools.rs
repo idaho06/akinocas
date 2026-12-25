@@ -1366,7 +1366,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Declare a name's domain — real, complex, integer, positive, nonnegative, negative or nonpositive — as a session entry, so the engine assumes it; with the domain real or integer, the optional `interval` of exact bounds such as `(1, inf)` declares a range (`b :∈ Real (1, inf)`), which lets integrals such as `int(1/x^b, x, 1, inf)` answer; it does not filter `solve`'s solutions; returns the entry's `#n` line."
+        description = "Declare a name's domain — real, complex, integer, positive, nonnegative, negative or nonpositive — as a session entry, so the engine assumes it; with the domain real or integer, the optional `interval` of exact bounds such as `(1, inf)` declares a range (`b :∈ Real (1, inf)`), which lets integrals such as `int(1/x^b, x, 1, inf)` answer; `solve` leaves out the solutions outside the declaration; declaring a name again replaces its declaration for every later call; returns the entry's `#n` line."
     )]
     async fn declare(
         &self,

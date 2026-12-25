@@ -1,16 +1,17 @@
 //! General solve: every solution of one periodic equation, as families in an integer
-//! parameter, or the solutions in a closed interval. An equation whose simplified form keeps
-//! the unknown inside an angle function is solved with symplex's general solver, each family
-//! presented as one `unknown = value` result; any other equation answers what [`super::solve`]
-//! answers, with a warning when that answer lists only the principal solutions. With an
-//! interval, the solution set is intersected with the closed window and listed ascending, one
-//! result per solution. One equation only: a system, an inequality and `≠` are refused.
+//! parameter, or the solutions in an interval — the limits given, or the range the request
+//! declares for the unknown when it has two finite ends. An equation whose simplified form
+//! keeps the unknown inside an angle function is solved with symplex's general solver, each
+//! family presented as one `unknown = value` result; any other equation answers what
+//! [`super::solve`] answers, with a warning when that answer lists only the principal
+//! solutions. A solution outside what the request declares for the unknown is left out and
+//! counted in the message (see [`super::declared`]). With an interval, the solution set is
+//! intersected with the window and listed ascending, one result per solution. One equation
+//! only: a system, an inequality and `≠` are refused.
 
 use std::cmp::Ordering;
 
-use acas_engine::{
-    Capability, Domain, EngineError, EngineResponse, EvalSettings, OpKind, VarDomain,
-};
+use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
 use acas_expr::build::vector;
 use acas_expr::{Expr, Head, Name};
 use symplex::assumptions::{Assumption, Props};
@@ -24,6 +25,7 @@ use crate::context::{declare_except, declare_forced, free_names, math, new_conte
 use crate::present::contains_sym;
 
 use super::angle_scale::AngleScale;
+use super::declared::{Declared, complex_for, declared_answer};
 use super::families;
 use super::solve::{
     self, Equation, equation, is_periodic, is_vector, no_solutions, solution_output,
@@ -47,9 +49,12 @@ const MAX_INTERVAL_SOLUTIONS: usize = 1000;
 
 /// Solves one equation for every solution of the unknown — `var`, else the only free variable
 /// (see [`unknown_of`]). A non-relation expression `e` is solved as `e = 0`. With an interval,
-/// the solutions in it are listed (see [`solve_in_interval`]). Without one, a periodic equation
-/// gives its families and any other equation what [`solve::run`] answers, as does a periodic
-/// one the general solver refuses (see [`solve_answer`]).
+/// the solutions in it are listed and cut by the declaration (see [`solve_in_interval`]).
+/// Without one, a periodic equation whose unknown declares a range with two finite ends lists
+/// the solutions in that range (see [`solve_in_declared`]); any other periodic equation gives
+/// its families through the declaration (see [`super::declared`]), and a non-periodic one what
+/// [`solve::run`] answers, as does a periodic one the general solver refuses (see
+/// [`solve_answer`]).
 pub(crate) fn run(
     expr: &Expr,
     var: Option<&Name>,
@@ -62,94 +67,117 @@ pub(crate) fn run(
     if let Some((lower, upper)) = interval {
         return solve_in_interval(expr, &equation_ast, unknown, lower, upper, settings);
     }
-    match attempt(expr, &equation_ast, unknown, settings)? {
-        Attempt::NotPeriodic => solve::run(expr, expr, &vars, settings),
-        Attempt::Solved(ctx, Ok(general)) => {
+    let Some(periodic) = periodic_equation(expr, &equation_ast, unknown, settings)? else {
+        // Solve's own answer cuts by the declaration itself.
+        return solve::run(expr, expr, &vars, settings);
+    };
+    // A range with two finite ends declared for the unknown is the interval to list the
+    // solutions in; when they cannot be listed there, the answer falls through.
+    if let Some(answer) = solve_in_declared(expr, &equation_ast, unknown, settings)? {
+        return Ok(answer);
+    }
+    match general_solution(expr, &equation_ast, unknown, settings, periodic)? {
+        (ctx, Ok(general)) => {
             let (values, _) = family_values(&ctx, &general, expr)?;
-            solution_output(unknown, &values)
+            declared_answer(&ctx, settings, unknown, values, None, solution_output)
         }
-        Attempt::Solved(_, Err(SymplexError::NoSolution { .. })) => no_solutions(),
-        Attempt::Solved(..) => solve_answer(expr, &vars, settings),
+        (_, Err(SymplexError::NoSolution { .. })) => no_solutions(),
+        (_, Err(_)) => solve_answer(expr, &vars, settings),
     }
 }
 
-/// What the general solver makes of an equation.
-enum Attempt {
-    /// The equation is not periodic in the unknown, so the solver is not asked.
-    NotPeriodic,
-    /// The solver's answer and the context its values live in.
-    Solved(Context, Result<GeneralSolution, SymplexError>),
-}
+/// The general solver's answer and the context its values live in.
+type Solved = (Context, Result<GeneralSolution, SymplexError>);
 
-/// Runs the general solver on a periodic equation (see [`attempt_as_written`]), and on its
-/// scaled form (see [`AngleScale`]) when it cannot solve the equation as written.
-fn attempt(
+/// The equation as `l - r`, simplified, in a new context: the unknown declared real, or complex
+/// when `complex`, whatever range the request declares for it — the declaration cuts the
+/// answer, not the solve (see [`run`]) — and the other names keeping theirs.
+fn prepare(
     expr: &Expr,
     equation_ast: &Equation,
     unknown: &str,
     settings: &EvalSettings,
-) -> Result<Attempt, EngineError> {
-    let direct = attempt_as_written(expr, equation_ast, unknown, settings)?;
-    if !matches!(
-        direct,
-        Attempt::Solved(_, Err(SymplexError::ComputationFailed { .. }))
-    ) {
+    complex: bool,
+) -> Result<(Context, Ex), EngineError> {
+    let ctx = new_context();
+    if complex {
+        declare_except(&ctx, expr, settings, &[unknown])?;
+    } else {
+        declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
+    }
+    let simplified = equation_ast.to_ex(&ctx)?.simplify();
+    Ok((ctx, simplified))
+}
+
+/// The equation prepared for the general solver (see [`prepare`]), complex when
+/// [`complex_for`] the unknown; `None` when it is not periodic in the unknown.
+fn periodic_equation(
+    expr: &Expr,
+    equation_ast: &Equation,
+    unknown: &str,
+    settings: &EvalSettings,
+) -> Result<Option<(Context, Ex)>, EngineError> {
+    let complex = complex_for(settings, unknown);
+    let (ctx, simplified) = prepare(expr, equation_ast, unknown, settings, complex)?;
+    Ok(is_periodic(&simplified, unknown).then_some((ctx, simplified)))
+}
+
+/// Runs the general solver on the `periodic` equation (see [`solve_as_written`]), and on its
+/// scaled form (see [`AngleScale`]) when it cannot solve the equation as written.
+fn general_solution(
+    expr: &Expr,
+    equation_ast: &Equation,
+    unknown: &str,
+    settings: &EvalSettings,
+    periodic: (Context, Ex),
+) -> Result<Solved, EngineError> {
+    let direct = solve_as_written(expr, equation_ast, unknown, settings, periodic)?;
+    if !matches!(direct.1, Err(SymplexError::ComputationFailed { .. })) {
         return Ok(direct);
     }
     let Some(scale) = AngleScale::of(expr, unknown) else {
         return Ok(direct);
     };
     let scaled_ast = equation(&scale.equation)?;
-    match attempt_as_written(&scale.equation, &scaled_ast, unknown, settings)? {
-        Attempt::Solved(ctx, Ok(mut general)) => {
+    let Some(scaled) = periodic_equation(&scale.equation, &scaled_ast, unknown, settings)? else {
+        return Ok(direct);
+    };
+    match solve_as_written(&scale.equation, &scaled_ast, unknown, settings, scaled)? {
+        (ctx, Ok(mut general)) => {
             general.solutions = scale.unscale(&ctx, &general.solutions)?;
-            Ok(Attempt::Solved(ctx, Ok(general)))
+            Ok((ctx, Ok(general)))
         }
         _ => Ok(direct),
     }
 }
 
-/// Runs the general solver on a periodic equation: the unknown declared real, or complex when
-/// [`unknown_is_complex`], its own declared range ignored and the other names keeping theirs.
-fn attempt_as_written(
+/// Runs the general solver on the `periodic` equation, and again with the unknown complex when
+/// a parameter keeps it from deciding a real family.
+fn solve_as_written(
     expr: &Expr,
     equation_ast: &Equation,
     unknown: &str,
     settings: &EvalSettings,
-) -> Result<Attempt, EngineError> {
-    let prepare = |complex: bool| -> Result<(Context, Ex), EngineError> {
-        let ctx = new_context();
-        if complex {
-            declare_except(&ctx, expr, settings, &[unknown])?;
-        } else {
-            declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
-        }
-        let simplified = equation_ast.to_ex(&ctx)?.simplify();
-        Ok((ctx, simplified))
-    };
-    let complex = unknown_is_complex(unknown, settings);
-    let (ctx, simplified) = prepare(complex)?;
-    if !is_periodic(&simplified, unknown) {
-        return Ok(Attempt::NotPeriodic);
-    }
+    (ctx, simplified): (Context, Ex),
+) -> Result<Solved, EngineError> {
     let solved = simplified.solve_general(&ctx.symbol(unknown));
     // `sin(x) = a` has no real family symplex can decide, but a complex one.
     if matches!(solved, Err(SymplexError::ComputationFailed { .. }))
-        && !complex
+        && !complex_for(settings, unknown)
         && free_names(expr).iter().any(|name| *name != unknown)
     {
-        let (ctx, simplified) = prepare(true)?;
+        let (ctx, simplified) = prepare(expr, equation_ast, unknown, settings, true)?;
         let solved = simplified.solve_general(&ctx.symbol(unknown));
-        return Ok(Attempt::Solved(ctx, solved));
+        return Ok((ctx, solved));
     }
-    Ok(Attempt::Solved(ctx, solved))
+    Ok((ctx, solved))
 }
 
-/// Solves the equation in the closed interval `[lower, upper]`: the unknown declared real in
-/// either domain, the limits converted like the equation and checked (see [`check_limits`]),
-/// the solution set intersected with the interval window and listed ascending, one
-/// `unknown = value` result per solution. A set symplex cannot list is tried again in the
-/// scaled unknown (see [`AngleScale`]).
+/// Solves the equation in the closed interval `[lower, upper]`: the limits converted like the
+/// equation and checked (see [`check_limits`]), the solution set intersected with the window
+/// and listed ascending, one `unknown = value` result per solution, then cut by what the
+/// request declares for the unknown (see [`declared_answer`]). A set symplex cannot list is
+/// tried again in the scaled unknown (see [`AngleScale`]).
 fn solve_in_interval(
     expr: &Expr,
     equation_ast: &Equation,
@@ -158,38 +186,22 @@ fn solve_in_interval(
     upper: &Expr,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    let ctx = new_context();
-    // The unknown is real in an interval solve, also in the complex domain: the window lists
-    // real solutions only. Names that appear only in a limit are declared too, so every
-    // expression converts in the same context.
-    let names = vector(vec![expr.clone(), lower.clone(), upper.clone()]);
-    declare_forced(&ctx, &names, settings, unknown, &[Assumption::Real])?;
-    let equation_ex = equation_ast.to_ex(&ctx)?;
-    let lo_ex = to_ex(&ctx, lower)?.simplify();
-    let hi_ex = to_ex(&ctx, upper)?.simplify();
-
-    check_limits(&lo_ex, &hi_ex)?;
-
-    let var_ex = ctx.symbol(unknown);
-    let mut solutions = finite_solutions(&ctx, &equation_ex, &var_ex, &lo_ex, &hi_ex);
-    if solutions.is_none()
-        && let Some(scale) = AngleScale::of(expr, unknown)
-    {
-        let scaled_ex = equation(&scale.equation)?.to_ex(&ctx)?;
-        let lo = scale.scale(&ctx, &lo_ex)?;
-        let hi = scale.scale(&ctx, &hi_ex)?;
-        if let Some(values) = finite_solutions(&ctx, &scaled_ex, &var_ex, &lo, &hi) {
-            solutions = Some(scale.unscale(&ctx, &values)?);
-        }
-    }
-
-    match solutions {
-        Some(values) if values.is_empty() => no_solutions(),
+    let window = window_context(expr, equation_ast, unknown, lower, upper, settings)?;
+    check_limits(&window.lo_ex, &window.hi_ex)?;
+    match list_solutions(expr, unknown, &window, IntervalKind::Closed)? {
         Some(values) if values.len() > MAX_INTERVAL_SOLUTIONS => Err(too_many_solutions()),
-        Some(values) => interval_results(unknown, values),
+        Some(values) => listed_answer(&window, unknown, values, settings),
         // symplex does not enumerate very many solutions, so "not known" gives way to the
         // too-many refusal when the families show that this is why.
-        None if interval_holds_too_many(expr, equation_ast, unknown, &lo_ex, &hi_ex, settings) => {
+        None if interval_holds_too_many(
+            expr,
+            equation_ast,
+            unknown,
+            &window.lo_ex,
+            &window.hi_ex,
+            settings,
+        ) =>
+        {
             Err(too_many_solutions())
         }
         None => Err(EngineError::Unsupported(
@@ -198,15 +210,140 @@ fn solve_in_interval(
     }
 }
 
-/// The solutions of `equation_ex = 0` in the closed window, when symplex can list them.
+/// The solutions in the range the request declares for the unknown, when it declares two
+/// finite ends: the window of an interval solve with the declaration's open or closed ends,
+/// so an open end is not a solution, listed ascending with no message about what is outside.
+/// `None` when the declaration has not two ends, or the solutions in the range cannot be
+/// listed, so the answer falls through to the families or Solve's own.
+fn solve_in_declared(
+    expr: &Expr,
+    equation_ast: &Equation,
+    unknown: &str,
+    settings: &EvalSettings,
+) -> Result<Option<EngineOutput>, EngineError> {
+    let Some((lower, upper, kind)) =
+        Declared::of(settings, unknown).and_then(|declared| declared.range())
+    else {
+        return Ok(None);
+    };
+    let window = window_context(expr, equation_ast, unknown, &lower, &upper, settings)?;
+    if check_limits(&window.lo_ex, &window.hi_ex).is_err() {
+        return Ok(None);
+    }
+    match list_solutions(expr, unknown, &window, kind)? {
+        // The window holds the range; the declaration can ask for an integer too. Too many
+        // to list falls through to the families, like a set symplex cannot list.
+        Some(values) if values.len() <= MAX_INTERVAL_SOLUTIONS => {
+            listed_answer(&window, unknown, values, settings).map(Some)
+        }
+        _ => Ok(None),
+    }
+}
+
+/// The listed solutions of a window answered: the no-solutions note when empty, else one
+/// result per solution, cut by what the request declares for the unknown.
+fn listed_answer(
+    window: &Window,
+    unknown: &str,
+    values: Vec<Ex>,
+    settings: &EvalSettings,
+) -> EngineResponse {
+    if values.is_empty() {
+        no_solutions()
+    } else {
+        declared_answer(
+            &window.ctx,
+            settings,
+            unknown,
+            values,
+            None,
+            interval_results,
+        )
+    }
+}
+
+/// A window solve's context and its equation and two ends converted in it.
+struct Window {
+    /// The context the equation and the ends live in.
+    ctx: Context,
+    /// The equation as `l - r`.
+    equation_ex: Ex,
+    /// The window's lower end.
+    lo_ex: Ex,
+    /// The window's upper end.
+    hi_ex: Ex,
+}
+
+/// The window of a solve: the unknown declared real in either domain — a window lists real
+/// solutions only — and the names that appear only in an end declared too, so every expression
+/// converts in the same context.
+fn window_context(
+    expr: &Expr,
+    equation_ast: &Equation,
+    unknown: &str,
+    lower: &Expr,
+    upper: &Expr,
+    settings: &EvalSettings,
+) -> Result<Window, EngineError> {
+    let ctx = new_context();
+    let names = vector(vec![expr.clone(), lower.clone(), upper.clone()]);
+    declare_forced(&ctx, &names, settings, unknown, &[Assumption::Real])?;
+    let equation_ex = equation_ast.to_ex(&ctx)?;
+    let lo_ex = to_ex(&ctx, lower)?.simplify();
+    let hi_ex = to_ex(&ctx, upper)?.simplify();
+    Ok(Window {
+        ctx,
+        equation_ex,
+        lo_ex,
+        hi_ex,
+    })
+}
+
+/// The solutions of the window's equation in the window from `lo_ex` to `hi_ex` of `kind`,
+/// tried again in the scaled unknown when symplex cannot list them as written (see
+/// [`AngleScale`]; the scale is positive, so the ends and their order stand). `None` when
+/// symplex cannot list them — whether that means too many or not known is the caller's to
+/// decide.
+fn list_solutions(
+    expr: &Expr,
+    unknown: &str,
+    window: &Window,
+    kind: IntervalKind,
+) -> Result<Option<Vec<Ex>>, EngineError> {
+    let ctx = &window.ctx;
+    let var_ex = ctx.symbol(unknown);
+    let mut solutions = finite_solutions(
+        ctx,
+        &window.equation_ex,
+        &var_ex,
+        &window.lo_ex,
+        &window.hi_ex,
+        kind,
+    );
+    if solutions.is_none()
+        && let Some(scale) = AngleScale::of(expr, unknown)
+    {
+        let scaled_ex = equation(&scale.equation)?.to_ex(ctx)?;
+        let lo = scale.scale(ctx, &window.lo_ex)?;
+        let hi = scale.scale(ctx, &window.hi_ex)?;
+        if let Some(values) = finite_solutions(ctx, &scaled_ex, &var_ex, &lo, &hi, kind) {
+            solutions = Some(scale.unscale(ctx, &values)?);
+        }
+    }
+    Ok(solutions)
+}
+
+/// The solutions of `equation_ex = 0` in the window from `lo_ex` to `hi_ex` of `kind`, when
+/// symplex can list them.
 fn finite_solutions(
     ctx: &Context,
     equation_ex: &Ex,
     var_ex: &Ex,
     lo_ex: &Ex,
     hi_ex: &Ex,
+    kind: IntervalKind,
 ) -> Option<Vec<Ex>> {
-    let window = ctx.interval(lo_ex, hi_ex, IntervalKind::Closed);
+    let window = ctx.interval(lo_ex, hi_ex, kind);
     equation_ex
         .solve_as_set(var_ex)
         .intersection(&window)
@@ -250,12 +387,12 @@ fn too_many_solutions() -> EngineError {
 
 /// The solutions of an interval solve as one `unknown = value` result per solution, ascending
 /// by numeric value, each cleaned (`simplify().ratsimp()`).
-fn interval_results(unknown: &str, values: Vec<Ex>) -> EngineResponse {
+fn interval_results(unknown: &str, values: &[Ex]) -> EngineResponse {
     let mut keyed: Vec<(f64, Ex)> = values
-        .into_iter()
+        .iter()
         .map(|value| {
             let key = value.eval_f64().unwrap_or(f64::INFINITY);
-            (key, value)
+            (key, value.clone())
         })
         .collect();
     keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -280,7 +417,10 @@ fn interval_holds_too_many(
     let (Ok(lo), Ok(hi)) = (lo_ex.eval_f64(), hi_ex.eval_f64()) else {
         return false;
     };
-    let Ok(Attempt::Solved(ctx, Ok(general))) = attempt(expr, equation_ast, unknown, settings)
+    let Ok(Some(periodic)) = periodic_equation(expr, equation_ast, unknown, settings) else {
+        return false;
+    };
+    let Ok((ctx, Ok(general))) = general_solution(expr, equation_ast, unknown, settings, periodic)
     else {
         return false;
     };
@@ -305,24 +445,11 @@ fn one_equation(expr: &Expr) -> Result<Equation<'_>, EngineError> {
     equation(expr).map_err(|_| refused())
 }
 
-/// Whether the unknown is complex for the request: the complex domain or the request's own
-/// declaration for it.
-fn unknown_is_complex(unknown: &str, settings: &EvalSettings) -> bool {
-    settings.domain == Domain::Complex
-        || settings
-            .assumptions
-            .iter()
-            .any(|a| a.var.as_str() == unknown && matches!(a.domain, VarDomain::Complex))
-}
-
-/// Solve's own answer for a periodic equation, its warning replaced by this operation's: Solve
-/// warns exactly when it lists principal solutions.
+/// Solve's own answer for a periodic equation the general solver refuses, with this
+/// operation's own periodic text (see [`PRINCIPAL_ONLY_WARNING`]) in place of Solve's. The
+/// input is one equation, so [`solve::solve_equation`] answers what [`solve::run`] would.
 fn solve_answer(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
-    let mut output = solve::run(expr, expr, vars, settings)?;
-    if output.warning.is_some() {
-        output.warning = Some(PRINCIPAL_ONLY_WARNING.into());
-    }
-    Ok(output)
+    solve::solve_equation(expr, vars, settings, PRINCIPAL_ONLY_WARNING)
 }
 
 /// The cleaned family values of a general solution and the integer parameter they are

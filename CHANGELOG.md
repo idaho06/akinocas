@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.2.0 — 2026-12-25
+
+### Changed
+
+- **Definitions and declarations apply to the entries below them.** The nearest one above an entry
+  counts, for every kind: a domain, a constant, a function, a vector or a matrix. Move an entry below
+  one with `Alt+↓` and the next command on it uses it. Results already in the session stay as they
+  are. In an existing session, a name defined again at the end no longer changes what a command on
+  an older entry gives: move the entry below the new definition, or type it again. Over MCP the
+  last definition or declaration of a name is the one used, for every call.
+- **Solve leaves out the solutions outside the declaration of the unknown** and says how many: with
+  `x :∈ Real (0, inf)`, `x^2 = 4` gives `x = 2`. This covers ranges, integers, systems and
+  `solve(eq, x)` inside an expression, and `x :∈ Real` leaves out complex solutions. A solution that
+  cannot be decided stays, with a warning. An unknown with no declaration keeps every solution.
+- An inequality is solved inside the declared range, both ends included: with `x` in `(0, 3)`,
+  `x^2 > 1` gives `1 < x < 3`.
+- General solve with no limits lists the solutions in the declared range when it has two finite
+  ends, and leaves out the ones outside the declaration when limits are given.
+- `check` decides `<`, `<=`, `>`, `>=` and `/=` with variables when the declarations prove them, as
+  in `x > 0` with `x` declared in `(1, inf)`. `x^2 >= 0` is true for a real `x`. An equation with no
+  solution in the declared range is false, as in `x = 5` with `x` in `(1, 3)`, and so is
+  `sin(x) = 2` for a real `x`.
+- A plot draws a curve only where its variables are in their declared ranges, and the legend shows
+  the range: `x^3, x < 0`. A curve keeps the range it was plotted with.
+- A declaration replaces the `assumptions` a session file has for the same name; the two are not
+  combined.
+
 ## 1.1.2 — 2026-12-24
 
 ### Added

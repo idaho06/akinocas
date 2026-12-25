@@ -1,11 +1,11 @@
 //! Solve of an inequality in one unknown: symplex's sign-chart solution of `l - r` against 0,
-//! one result entry per piece of the solution set, ascending — an inequality symplex leaves
-//! unevaluated but that is linear in the unknown gets a symbolic linear answer, anything else
-//! is echoed as typed.
+//! cut by the whole declared range of the unknown, one result entry per piece of the solution
+//! set, ascending — an inequality symplex leaves unevaluated but that is linear in the unknown
+//! gets a symbolic linear answer, anything else is echoed as typed.
 
 use acas_engine::{EngineError, EngineOutput, EngineResponse, EvalSettings};
 use acas_expr::build::{div, func, mul, node, sym};
-use acas_expr::{ChainKind, Expr, Head, Name};
+use acas_expr::{Expr, Head, Name};
 use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::context::Context;
@@ -15,12 +15,13 @@ use symplex::{Interval, IntervalKind};
 use crate::context::{declare, declare_forced, declared_in_request, from_ex, new_context, to_ex};
 use crate::present::{infinity, present};
 
+use super::declared::{Declared, range_relation};
 use super::solve::{no_solutions, solution_entry, unknown_of};
 
 /// Solves one inequality `l < r`, `l <= r`, `l > r` or `l >= r` for the unknown — the one
 /// targeted variable (see [`unknown_of`]) — as `l - r` against 0 with the same direction, over
-/// the reals: symplex's `solve_lt`/`solve_le`/`solve_gt`/`solve_ge` honour the unknown's declared
-/// assumptions, so a positive or integer unknown keeps only its own part of the answer.
+/// the reals: symplex's `solve_lt`/`solve_le`/`solve_gt`/`solve_ge` honour only the sign of the
+/// unknown's declaration, so the solution set is cut by the whole declared range.
 ///
 /// The unknown is solved over the real line whatever the domain setting: with no declaration
 /// of its own in the request it is forced real, with one (positive, integer, …) it keeps it;
@@ -29,7 +30,9 @@ use super::solve::{no_solutions, solution_entry, unknown_of};
 /// result with the "No solutions found" note. A set symplex could not solve — a `ConditionSet`,
 /// or an `ImageSet` for a periodic case — first gets the symbolic linear attempt (see
 /// [`linear_or_echo`]), and echoes the inequality as typed when that does not apply (see
-/// [`echo`]).
+/// [`echo`]). An answer given without the range cut into it warns that not every solution was
+/// checked against it, when the declaration narrows the unknown (see
+/// [`Declared::could_not_check_warning`]); the echo carries none.
 pub(crate) fn solve_inequality(
     expr: &Expr,
     vars: &[Name],
@@ -67,15 +70,21 @@ pub(crate) fn solve_inequality(
             ));
         }
     };
-    // A set symplex leaves unevaluated, or that is not a union of intervals (a periodic
-    // ImageSet), gets the symbolic linear attempt before the echo as typed.
-    let pieces = if set.has_unevaluated() {
-        None
-    } else {
-        set.as_intervals()
-    };
-    let Some(pieces) = pieces else {
-        return linear_or_echo(expr, &f, &var, unknown, head.clone());
+    let declaration = Declared::of(settings, unknown);
+    // The warning of an answer given without the declared range cut into it.
+    let unchecked = declaration
+        .as_ref()
+        .and_then(Declared::could_not_check_warning);
+    // A set symplex leaves unevaluated has no pieces.
+    let solved = (!set.has_unevaluated()).then_some(&set);
+    let cut = solved.and_then(|set| {
+        let range = declaration.as_ref()?.interval(&ctx)?;
+        let cut = set.intersection(&range).simplify();
+        (!cut.has_unevaluated()).then(|| cut.as_intervals())?
+    });
+    let warning = if cut.is_some() { None } else { unchecked };
+    let Some(pieces) = cut.or_else(|| solved?.as_intervals()) else {
+        return linear_or_echo(expr, &f, &var, unknown, head.clone(), warning);
     };
     if pieces.is_empty() {
         return no_solutions();
@@ -87,7 +96,7 @@ pub(crate) fn solve_inequality(
     Ok(EngineOutput {
         results,
         note: None,
-        warning: None,
+        warning,
     })
 }
 
@@ -103,30 +112,15 @@ fn piece_entry(unknown: &str, piece: &Interval<Ex>, ctx: &Context) -> Result<Exp
     let upper_closed = matches!(piece.kind, IntervalKind::Closed | IntervalKind::LeftOpen);
     let lo = end(&piece.lower)?;
     let hi = end(&piece.upper)?;
-    let lo_inf = infinity(&lo);
-    let hi_inf = infinity(&hi);
-    if matches!(lo_inf, Some(Sign::Minus)) {
-        if matches!(hi_inf, Some(Sign::Plus)) {
-            return solution_entry(unknown, &ctx.symbol("@1"));
-        }
-        return Ok(node(
-            if upper_closed { Head::Le } else { Head::Lt },
-            vec![x, hi],
-        ));
-    }
-    if matches!(hi_inf, Some(Sign::Plus)) {
-        return Ok(node(
-            if lower_closed { Head::Ge } else { Head::Gt },
-            vec![x, lo],
-        ));
-    }
-    if piece.lower == piece.upper {
+    let lower = (!matches!(infinity(&lo), Some(Sign::Minus))).then_some((lo, lower_closed));
+    let upper = (!matches!(infinity(&hi), Some(Sign::Plus))).then_some((hi, upper_closed));
+    if lower.is_some() && upper.is_some() && piece.lower == piece.upper {
         return solution_entry(unknown, &piece.lower);
     }
-    Ok(node(
-        Head::Chain(ChainKind::new(lower_closed, upper_closed)),
-        vec![lo, x, hi],
-    ))
+    match range_relation(x, lower, upper) {
+        Some(relation) => Ok(relation),
+        None => solution_entry(unknown, &ctx.symbol("@1")),
+    }
 }
 
 /// One interval end converted back and presented.
@@ -144,16 +138,23 @@ fn echo(expr: &Expr) -> EngineResponse {
 }
 
 /// The symbolic linear attempt where symplex left the inequality unevaluated, else the echo:
-/// `f rel 0` linear in the unknown answers one relation (see [`linear_entry`]), anything else
-/// echoes the inequality as typed (see [`echo`]).
-fn linear_or_echo(expr: &Expr, f: &Ex, var: &Ex, unknown: &str, head: Head) -> EngineResponse {
+/// `f rel 0` linear in the unknown answers one relation (see [`linear_entry`]) with the
+/// warning, anything else echoes as typed (see [`echo`]) — an echo carries no warning.
+fn linear_or_echo(
+    expr: &Expr,
+    f: &Ex,
+    var: &Ex,
+    unknown: &str,
+    head: Head,
+    warning: Option<String>,
+) -> EngineResponse {
     let Some(entry) = linear_entry(f, var, unknown, head)? else {
         return echo(expr);
     };
     Ok(EngineOutput {
         results: vec![entry],
         note: None,
-        warning: None,
+        warning,
     })
 }
 

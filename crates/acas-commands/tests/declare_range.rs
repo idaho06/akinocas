@@ -191,6 +191,7 @@ fn the_engine_gets_one_assumption_per_finite_end() {
         .append(expr, Some("abs(b)".to_string()), Provenance::Authored);
     declare_range(&mut state, "b", "r", "(1, 5]");
     run(&mut state, "nav.first");
+    run(&mut state, "entry.move_down");
     run(&mut state, "algebra.simplify");
     let request = job(run(&mut state, "form.submit"));
     let bound = |text: &str| parse_canonical(text).expect("a number");

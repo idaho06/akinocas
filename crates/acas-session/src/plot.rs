@@ -8,7 +8,8 @@ use crate::entry::EntryId;
 
 /// One curve of the plot: a copy of the plotted expression, as written with definitions
 /// expanded. Later edits of its source entry or of a definition leave it unchanged. Its kind
-/// (explicit, parametric, implicit) is not stored: it is classified again from `expr`.
+/// (explicit, parametric, implicit) is not stored: it is classified again from `expr`. The
+/// curve is drawn only where every relation of [`Curve::domain`] holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Curve {
     /// The expression to plot.
@@ -20,6 +21,10 @@ pub struct Curve {
     /// The number of points of a discrete parametric curve, drawn as dots, within
     /// [`MIN_DISCRETE`]..=[`MAX_DISCRETE`]; `None` is a continuous curve.
     pub discrete: Option<u32>,
+    /// Relations on the curve's variables (`x > 0`, `x <= 3`) that all hold where the curve is
+    /// drawn — the bounds the declarations above its source entry give those variables; empty
+    /// is no restriction.
+    pub domain: Vec<Expr>,
 }
 
 /// The smallest discrete point count a curve may hold ([`Curve::discrete`]).

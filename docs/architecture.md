@@ -179,7 +179,9 @@ pub enum EngineError { Unsupported(String), Timeout, Cancelled, Math(String), To
 - Calculus nodes (`Diff`, `Integral`, `Limit`, `Sum`, `Product`, `Taylor`) and matrix
   expressions are evaluated by Simplify.
 - Substitute is a tree substitution in `acas-expr`, not an engine operation.
-- `Env` holds the session's definitions. The engine expands them in our AST before converting.
+- `Env` holds the definitions above the entry a command acts on, the whole session's when there is
+  no such entry; the assumptions follow the same rule. The engine expands the definitions in our AST
+  before converting.
 - Degree mode converts once, at the request boundary in `acas-symplex`: angles go in as radians,
   the operation runs with radian settings and its results are converted back to degrees. A variable
   that occurs only inside angle arguments goes in rescaled, so multiples of an angle solve and expand

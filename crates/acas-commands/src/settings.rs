@@ -12,8 +12,8 @@ pub const MCP_DEFAULT_DIGITS: u32 = 10;
 /// when set, else `default_digits` — the surface's own default (the window's preference, or
 /// [`MCP_DEFAULT_DIGITS`] for an MCP request). An assumption that does not parse is an error
 /// (`Assumption::parse`). For a whole session, the caller passes its settings with
-/// [`acas_session::Session::assumptions`] as the `assumptions`, so every declaration entry's
-/// assumptions reach the engine.
+/// [`acas_session::Session::assumptions_for`] (`None`) as the `assumptions`, so every
+/// declaration entry's assumptions reach the engine.
 pub fn eval_settings(
     settings: &SessionSettings,
     default_digits: u32,

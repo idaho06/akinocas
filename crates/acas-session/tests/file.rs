@@ -852,6 +852,7 @@ fn a_readable_file_loads_the_same_under_every_policy() {
         source: Some(EntryId(1)),
         range: None,
         discrete: None,
+        domain: Vec::new(),
     }]);
     let v = saved(&s);
     let expected = load(&v).expect("loads");

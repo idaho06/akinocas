@@ -360,7 +360,7 @@ fn an_undecided_check_echoes_the_relation_as_asked() {
     };
     for (input, expected) in [
         ("sin(x) = 1/2", "sin(x) = 1/2"),
-        ("sin(2*x + 30) = gcd(4, 6)", "sin(2*x + 30) = 2"),
+        ("sin(2*x + 30) = gcd(3, 2)", "sin(2*x + 30) = 1"),
         ("asin(x) = 30", "asin(x) = 30"),
         (
             "x = gcd(4, 6) + det([[1, 2], [3, 4]])",

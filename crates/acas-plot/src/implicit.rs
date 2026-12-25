@@ -36,6 +36,60 @@ pub fn sample_implicit(f: &Compiled, view: &View, px: (u32, u32)) -> Vec<Polylin
     c.into_polylines()
 }
 
+/// The bisection steps toward the domain's edge along a cut segment.
+const EDGE_STEPS: usize = 40;
+
+/// `lines` clipped to the domain `domain` (compiled over `[x, y]`, finite inside it, NaN
+/// outside): each polyline is walked segment by segment — a segment with both ends inside is
+/// kept whole (the domain is a box and a segment is straight, so it lies inside), one with a
+/// single inside end is cut by bisection at the last inside point, where the polyline ends or
+/// starts, and one with both ends outside is dropped. No returned point is outside the domain,
+/// and only polylines of at least two points are returned.
+pub(crate) fn clip_to_domain(lines: Vec<Polyline>, domain: &Compiled) -> Vec<Polyline> {
+    let inside = |p: &[f64; 2]| domain.eval(p).is_finite();
+    let mut clipped = Vec::new();
+    for line in lines {
+        let mut cur: Polyline = Vec::new();
+        for seg in line.windows(2) {
+            let (a, b) = (seg[0], seg[1]);
+            let (a_in, b_in) = (inside(&a), inside(&b));
+            if !a_in && !b_in {
+                continue;
+            }
+            if cur.is_empty() {
+                cur.push(if a_in { a } else { edge_point(domain, b, a) });
+            }
+            cur.push(if b_in { b } else { edge_point(domain, a, b) });
+            if !b_in {
+                clipped.push(std::mem::take(&mut cur));
+            }
+        }
+        clipped.push(cur);
+    }
+    clipped.retain(|line| line.len() >= 2);
+    clipped
+}
+
+/// The last point of the segment from `inside` to `outside` still inside the domain, found by
+/// bisection along the segment: `domain` is finite at `inside` and NaN at `outside`.
+fn edge_point(domain: &Compiled, mut inside: [f64; 2], mut outside: [f64; 2]) -> [f64; 2] {
+    for _ in 0..EDGE_STEPS {
+        let m = [
+            0.5 * (inside[0] + outside[0]),
+            0.5 * (inside[1] + outside[1]),
+        ];
+        if m == inside || m == outside {
+            break;
+        }
+        if domain.eval(&m).is_finite() {
+            inside = m;
+        } else {
+            outside = m;
+        }
+    }
+    inside
+}
+
 /// A crossed fine-grid edge as `(a, b, vertical)`: the horizontal edge from `(a, b)` to
 /// `(a + 1, b)`, or the vertical edge from `(a, b)` to `(a, b + 1)`, in fine units (a coarse
 /// cell spans two fine cells per axis). Keying a crossing by its edge makes the two sub-cells

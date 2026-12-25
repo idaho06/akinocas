@@ -61,4 +61,4 @@ x > 0, y > 0 | sqrt(x)*sqrt(y) = sqrt(x*y)  ==>  true | -
 - | 38*42 < 1600  ==>  true | -
 - | 38*42 > 1600  ==>  false | -
 - | sqrt(8) >= 2  ==>  true | -
-- | x <= x + 1  ==>  x <= x + 1 | could not decide
+- | x <= x + 1  ==>  true | -

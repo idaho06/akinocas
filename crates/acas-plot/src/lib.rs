@@ -17,7 +17,7 @@ pub mod svg;
 mod targets;
 mod view;
 
-pub use classify::{CurveKind, classify};
+pub use classify::{CurveKind, classify, restrict};
 pub use curve::{CompiledCurve, CurveStyle, compile_curve};
 pub use error::PlotError;
 pub use eval::{Angle, Compiled, compile, eval_const, param_range};

@@ -28,7 +28,7 @@ expected = "-sin(2*t) + 2*sin(3*t)/3 + 2*sin(t)"
 plot = "fourier(t, t, -pi, pi, 3)"
 
 [[library.entries]]
-comment = "Laplace transform: s is declared positive, so that the integrals converge."
+comment = "Laplace transform: s is declared positive, so that the integrals converge. Solving for a negative or complex s below this entry finds no solutions."
 
 [[library.entries]]
 entry = "s :∈ Real (0, inf)"

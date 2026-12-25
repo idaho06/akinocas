@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use acas_expr::build::{add, neg};
 use acas_expr::names::is_integer_parameter;
 use acas_expr::relation::is_relation_or_chain;
-use acas_expr::{Expr, Head, Name, free_variables};
+use acas_expr::{Expr, Head, Name, build, free_variables, names};
 
 use crate::PlotError;
 
@@ -37,12 +37,69 @@ pub enum CurveKind {
         x: Name,
         /// The vertical variable.
         y: Name,
+        /// The relations on `x` and `y` that all hold where the curve is drawn; empty when the
+        /// curve is unrestricted.
+        domain: Vec<Expr>,
     },
     /// Constant pairs drawn as dots.
     Points {
         /// The `(x, y)` pairs, each with no free variables.
         pairs: Vec<[Expr; 2]>,
     },
+}
+
+/// `kind` restricted to `domain`: the curve is drawn only where every relation holds. The
+/// functions of an explicit or parametric curve are undefined outside it (`wrap_domain`), and
+/// the samplers find the edge by bisection. An implicit curve keeps `f` whole and is clipped
+/// once traced: marching squares drops every cell with an undefined corner, which would cut a
+/// hole where the curve only touches the edge. A relation of an explicit curve on another name
+/// than its variable bounds its height (`y = x^3` with `y >= 0`), so it applies to `f`. An empty
+/// domain and a point set are returned unchanged.
+pub fn restrict(kind: CurveKind, domain: &[Expr]) -> CurveKind {
+    if domain.is_empty() {
+        return kind;
+    }
+    match kind {
+        CurveKind::Explicit { f, var } => {
+            let relations: Vec<Expr> = domain
+                .iter()
+                .map(|relation| {
+                    if let Expr::Node(head, sides) = relation
+                        && let [Expr::Sym(name), bound] = sides.as_slice()
+                        && *name != var
+                    {
+                        build::node(head.clone(), vec![f.clone(), bound.clone()])
+                    } else {
+                        relation.clone()
+                    }
+                })
+                .collect();
+            CurveKind::Explicit {
+                f: wrap_domain(f, &relations),
+                var,
+            }
+        }
+        CurveKind::Parametric { x, y, param } => CurveKind::Parametric {
+            x: wrap_domain(x, domain),
+            y: wrap_domain(y, domain),
+            param,
+        },
+        CurveKind::Implicit { f, x, y, .. } => CurveKind::Implicit {
+            f,
+            x,
+            y,
+            domain: domain.to_vec(),
+        },
+        points @ CurveKind::Points { .. } => points,
+    }
+}
+
+/// `f` wrapped in nested `piecewise(f, relation)` calls, one per relation of `domain`, without
+/// an else: the evaluator gives NaN, a gap, where no case holds.
+pub(crate) fn wrap_domain(f: Expr, domain: &[Expr]) -> Expr {
+    domain.iter().fold(f, |f, relation| {
+        build::func(names::PIECEWISE_FUNCTION, vec![f, relation.clone()])
+    })
 }
 
 /// How `expr` plots, or why it cannot be plotted.
@@ -167,6 +224,7 @@ fn classify_equation(u: &Expr, v: &Expr, vars: &BTreeSet<Name>) -> Result<CurveK
         f: add(vec![u.clone(), neg(v.clone())]),
         x,
         y,
+        domain: Vec::new(),
     })
 }
 

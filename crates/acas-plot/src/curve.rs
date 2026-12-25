@@ -2,6 +2,10 @@
 //! [`CompiledCurve`] per [`CurveKind`], compiled with [`compile_curve`] and sampled with
 //! [`CompiledCurve::sample`].
 
+use acas_expr::build;
+
+use crate::classify::wrap_domain;
+use crate::implicit::clip_to_domain;
 use crate::{
     Angle, Compiled, CurveKind, PlotError, Polyline, View, compile, eval_const, sample_discrete,
     sample_explicit, sample_implicit, sample_parametric,
@@ -16,8 +20,11 @@ pub enum CompiledCurve {
     Parametric(Compiled, Compiled),
     /// `(x(param), y(param))` drawn as `count` dots, both compiled over `[param]`.
     ParametricDots(Compiled, Compiled, u32),
-    /// `f(x, y) = 0`, compiled over `[x, y]`.
-    Implicit(Compiled),
+    /// `f(x, y) = 0`: the function compiled over `[x, y]` and, when the curve is restricted, the
+    /// domain compiled over `[x, y]` — the constant 1 wrapped in the domain's `piecewise` calls,
+    /// finite inside the domain and NaN outside. `None` when the domain is empty, so an
+    /// unrestricted curve does no extra work.
+    Implicit(Compiled, Option<Compiled>),
     /// The constant `(x, y)` pairs of a point set, each coordinate evaluated as a constant.
     Points(Vec<[f64; 2]>),
 }
@@ -32,9 +39,9 @@ pub enum CurveStyle {
 }
 
 /// Compiles `kind` in `angle`: an explicit curve compiles its function over its variable, a
-/// parametric curve its `x` then its `y` over the parameter, an implicit curve its function
-/// over `[x, y]`, a point set each pair's coordinates as constants; the first error wins, in
-/// that order.
+/// parametric curve its `x` then its `y` over the parameter, an implicit curve its function over
+/// `[x, y]` and, when restricted, its domain over `[x, y]`, a point set each pair's coordinates
+/// as constants; the first error wins, in that order.
 pub fn compile_curve(kind: &CurveKind, angle: Angle) -> Result<CompiledCurve, PlotError> {
     Ok(match kind {
         CurveKind::Explicit { f, var } => {
@@ -44,8 +51,15 @@ pub fn compile_curve(kind: &CurveKind, angle: Angle) -> Result<CompiledCurve, Pl
             let vars = std::slice::from_ref(param);
             CompiledCurve::Parametric(compile(x, vars, angle)?, compile(y, vars, angle)?)
         }
-        CurveKind::Implicit { f, x, y } => {
-            CompiledCurve::Implicit(compile(f, &[x.clone(), y.clone()], angle)?)
+        CurveKind::Implicit { f, x, y, domain } => {
+            let vars = [x.clone(), y.clone()];
+            let f = compile(f, &vars, angle)?;
+            let domain = if domain.is_empty() {
+                None
+            } else {
+                Some(compile(&wrap_domain(build::int(1), domain), &vars, angle)?)
+            };
+            CompiledCurve::Implicit(f, domain)
         }
         CurveKind::Points { pairs } => {
             let mut points = Vec::with_capacity(pairs.len());
@@ -78,8 +92,9 @@ impl CompiledCurve {
 
     /// Samples the curve for a pane of `px` pixels (width, height) showing `view`, with `range`
     /// the parameter range of a parametric curve (ignored by the other kinds): the polylines of
-    /// [`sample_explicit`], [`sample_parametric`], [`sample_discrete`] or [`sample_implicit`].
-    /// A point set or a discrete curve samples to exactly one polyline holding all its points
+    /// [`sample_explicit`], [`sample_parametric`], [`sample_discrete`] or [`sample_implicit`],
+    /// an implicit curve's clipped to its domain when it has one. A point set or a discrete
+    /// curve samples to exactly one polyline holding all its points
     /// in order — the view and `range` do not filter them, the renderers clip — so the usual
     /// invariant that every polyline of a line curve has at least two points does not hold for
     /// them.
@@ -88,7 +103,13 @@ impl CompiledCurve {
             CompiledCurve::Explicit(f) => sample_explicit(f, view, px),
             CompiledCurve::Parametric(x, y) => sample_parametric(x, y, range, view, px),
             CompiledCurve::ParametricDots(x, y, count) => sample_discrete(x, y, range, *count),
-            CompiledCurve::Implicit(f) => sample_implicit(f, view, px),
+            CompiledCurve::Implicit(f, domain) => {
+                let lines = sample_implicit(f, view, px);
+                match domain {
+                    Some(domain) => clip_to_domain(lines, domain),
+                    None => lines,
+                }
+            }
             CompiledCurve::Points(points) => vec![points.clone()],
         }
     }

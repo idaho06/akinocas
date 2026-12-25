@@ -242,7 +242,8 @@ From lowest to highest:
   inverse, products and sums of one are errors.
 - **S2** Equations: `x^2 = 4`. Inequalities: `x > 0` (relations, level 2).
 - **S3** Definitions: `a := 3`, `f(x) := x^2`, `g(x, y) := x y`. Left side must be a name or a
-  name applied to distinct parameter names; otherwise error.
+  name applied to distinct parameter names; otherwise error. A definition applies to the entries
+  below it, the nearest one above an entry winning.
 - **S3a** On the right side of `:=`, the defined name and the
   parameters are known names (so in character mode `f(rate) := 2rate` reads `rate` whole, and
   `f(x) := f(x-1)` calls `f`); built-in function names and the constants `pi`, `e`, `i`, `inf`
@@ -264,6 +265,8 @@ From lowest to highest:
   minus, or `inf` / `-inf`; the left bound is less than the right one; an infinite end is open (`[1, inf]` is
   an error); `(-inf, inf)` is All. Bad bounds are `BadDeclaration`. Canonical text: the input form,
   `b :∈ Real (1, inf)`. The entry and the preview show the domain as `ℝ`, `ℤ` or `ℂ`.
+  A declaration applies to the entries below it, like a definition (S3). A plot draws a curve only
+  where its variables are in their declared ranges.
 - **S4** Entry references: `#3` is replaced by **a copy** of entry 3's expression at parse time
   (snapshot semantics). Referencing a missing entry → error.
 

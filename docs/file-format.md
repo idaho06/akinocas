@@ -17,10 +17,14 @@
 1. **Snapshots.** An entry's expression never changes by itself. Re-evaluate (command
    `entry.reevaluate`) re-runs the recorded command on the recorded inputs **as they are now** and
    **appends** the result.
-2. **Definitions environment.** The environment used for an evaluation = all `definition` entries
-   currently in the session; if a name is defined twice, the **later entry** (higher position) wins.
-   Deleting a definition entry removes the definition. Definitions are applied when a command
-   evaluates (they are substituted/expanded by the engine adapter), not when typing.
+2. **Definitions environment.** The environment used for a command on entry `#k` = the `definition`
+   entries and the declarations **above** `#k`; if a name is defined or declared twice, the
+   **nearest** one above wins. Moving an entry below a definition makes the next command on it use
+   that definition; results already in the session do not change. What acts with no source entry —
+   a trailing `=` on the author line and every MCP call — uses the whole session, so the **last**
+   definition or declaration of a name wins. Deleting the entry removes the definition. Definitions
+   are applied when a command evaluates (they are substituted/expanded by the engine adapter), not
+   when typing; a name is known to the parser wherever its definition stands.
 3. **Applying a command to a selection.** With entry `#k` and selection path
    `p`, the result depends on the command's kind:
    - **rewriting commands** (Simplify, Expand, Factor, Approximate): the result entry is `#k` with
@@ -53,7 +57,7 @@
 | `implicit_mul` | `normal` / `tight` | `normal` |
 | `domain` | `real` / `complex` (the variables' domain; results may still be complex) | `real` |
 | `angle_unit` | `radian` / `degree` | `radian` |
-| `assumptions` | per-variable declarations, e.g. `x > 0`, `n integer` | none |
+| `assumptions` | per-variable declarations, e.g. `x > 0`, `n integer`; a declaration entry of the same name replaces them for the entries below it | none |
 
 Preferences (TOML) hold the defaults for new sessions; the session file holds the session's own
 values.
@@ -99,7 +103,10 @@ recorded in the result's `provenance.args`.
 Rules:
 
 - `plots`: one plot in v1; each curve keeps a copy of its expression in
-  canonical text, the source entry id (for the legend) and, for a parametric curve, `"range"`. The
+  canonical text, the source entry id (for the legend) and, for a parametric curve, `"range"`. A
+  curve plotted from variables with a declared range has `"domain"`, a list of relations in canonical
+  text (`["x > 0", "x <= 3"]`), and is drawn only where all of them hold; an older AkinoCAS ignores
+  the field and draws the whole curve. The
   curve kind is classified again on load. The field is written only when the plot is not the
   default, so the format stays at version 1. The plot may also carry `"last_pane"`
   (`"beside"`/`"under"`), where the plot pane was last shown: it is left out when

@@ -1,5 +1,6 @@
 //! The session: settings and entries in display order.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -354,33 +355,51 @@ impl Session {
         self.definitions = Definitions::from_entries(self.doc.entries.iter().map(Arc::as_ref));
     }
 
-    /// The definitions environment: every definition entry, the later one winning.
+    /// The definitions environment: every definition entry, the later one winning. A command
+    /// run on an entry reads [`Session::definitions_for`].
     pub fn definitions(&self) -> &Definitions {
         &self.definitions
     }
 
-    /// The per-variable assumptions the engine gets, in the session settings' spelling
-    /// (`x > 0`, `n integer`): the settings' own `assumptions` first, unchanged, then those
-    /// of each name's latest declaration entry, in the order of those entries. A later
-    /// declaration of a name wins; a deleted entry does not exist, so an earlier
-    /// declaration of the name counts again. Reading the current entries makes undo and
-    /// redo come out right. Each declaration spells its domain first — `n integer`,
-    /// `z complex`, and `x real` for Real with All — and then, when its interval is not
-    /// All, the interval's bounds: the sign words give `x > 0`, `x < 0`, `x >= 0`,
-    /// `x <= 0`, and a range gives one assumption per finite end, the lower end first —
-    /// `b > 1`, `b >= 1/2`, `b < 5`, `b <= -2` — with the exact value in lowest terms.
-    pub fn assumptions(&self) -> Vec<String> {
-        let mut assumptions = self.doc.settings.assumptions.clone();
-        // The latest declaration of each name: the first declaration seen for a name walking
-        // backwards is its latest; reversing restores display order.
+    /// The definitions a command on `entry` acts with: the definition entries strictly above
+    /// it, the nearest one of a name winning — the entry's own definition does not count.
+    /// `None`, or an id that is not in the session, borrows the whole session's
+    /// [`Session::definitions`]: what acts with no source entry reads them all.
+    pub fn definitions_for(&self, entry: Option<EntryId>) -> Cow<'_, Definitions> {
+        let above = self.entries_above(entry);
+        // All the entries borrow the cached environment; a strict prefix is built from them.
+        if above.len() == self.doc.entries.len() {
+            Cow::Borrowed(&self.definitions)
+        } else {
+            Cow::Owned(Definitions::from_entries(above.iter().map(Arc::as_ref)))
+        }
+    }
+
+    /// The per-variable assumptions a command on `entry` acts with, in the session settings'
+    /// spelling (`x > 0`, `n integer`): those of each name's latest declaration entry strictly
+    /// above `entry` (see [`Session::declaration_of`]), in the order of those entries, after the
+    /// settings' own `assumptions` of the other names, unchanged. The entry's own declaration
+    /// does not count. `None` or an id not in the session reads all the entries, as
+    /// [`Session::definitions_for`] does. Each declaration spells its domain first —
+    /// `n integer`, `z complex`, and `x real` for Real with All — and then, when its interval is
+    /// not All, the interval's bounds: the sign words give `x > 0`, `x < 0`, `x >= 0`, `x <= 0`,
+    /// and a range gives one assumption per finite end, the lower end first — `b > 1`,
+    /// `b >= 1/2`, `b < 5`, `b <= -2` — with the exact value in lowest terms.
+    pub fn assumptions_for(&self, entry: Option<EntryId>) -> Vec<String> {
+        // The latest declaration of each name above the entry: the first declaration seen for
+        // a name walking backwards is its latest; reversing restores display order.
         let mut seen: HashSet<&str> = HashSet::new();
         let mut latest: Vec<(&Expr, &str, &str, &str)> = Vec::new();
-        for (expr, name, domain, interval) in self.declarations_rev() {
+        for (expr, name, domain, interval) in Self::declarations_rev(self.entries_above(entry)) {
             if seen.insert(name.as_str()) {
                 latest.push((expr, name.as_str(), domain, interval));
             }
         }
         latest.reverse();
+        // Bounds of two sources can contradict each other, so a declared name takes none of
+        // the settings' own.
+        let mut assumptions = self.doc.settings.assumptions.clone();
+        assumptions.retain(|text| !seen.contains(assumed_name(text)));
         for (expr, name, domain, interval) in latest {
             match domain {
                 "integer" => assumptions.push(format!("{name} integer")),
@@ -401,32 +420,36 @@ impl Session {
         assumptions
     }
 
+    /// The per-variable assumptions the engine gets for the whole session:
+    /// [`Session::assumptions_for`] with `None`.
+    pub fn assumptions(&self) -> Vec<String> {
+        self.assumptions_for(None)
+    }
+
     /// The latest declaration of `name` among the entries, if any: the first declaration of
-    /// `name` walking the entries backwards (as `declarations_rev` does) — a later
-    /// declaration of the name wins, and a deleted entry does not exist, so an earlier
-    /// declaration of the name counts again. The `(domain, interval)` as stored, lowercase.
+    /// `name` walking the entries backwards — a later declaration of the name wins, and a
+    /// deleted entry does not exist, so an earlier declaration of the name counts again. The
+    /// `(domain, interval)` as stored, lowercase.
     pub fn declaration_of(&self, name: &str) -> Option<(&str, &str)> {
         self.declaration_expr(name)
             .and_then(|expr| expr.declaration())
             .map(|(_, domain, interval)| (domain, interval))
     }
 
-    /// The latest declaration entry's expression of `name`, if any: the first declaration of
-    /// `name` walking the entries backwards (as `declarations_rev` does) — a later
-    /// declaration of the name wins, and a deleted entry does not exist, so an earlier
-    /// declaration of the name counts again.
+    /// The latest declaration entry's expression of `name`, if any — the declaration
+    /// [`Session::declaration_of`] finds.
     pub fn declaration_expr(&self, name: &str) -> Option<&Expr> {
-        self.declarations_rev()
+        Self::declarations_rev(&self.doc.entries)
             .find(|(_, declared, _, _)| declared.as_str() == name)
             .map(|(expr, _, _, _)| expr)
     }
 
-    /// The declaration entries among the entries, latest first: walking the entries
-    /// backwards, the first declaration of a name is its latest, and a deleted entry no
-    /// longer exists, so an earlier declaration of the name counts again. Each item is
-    /// the entry's expression with its `(name, domain, interval)` declaration parts.
-    fn declarations_rev(&self) -> impl Iterator<Item = (&Expr, &Name, &str, &str)> {
-        self.doc.entries.iter().rev().filter_map(|entry| {
+    /// The declaration entries among `entries`, latest first: walking them backwards, the
+    /// first declaration of a name is its latest. Each item is the entry's expression with its `(name, domain, interval)` declaration parts.
+    fn declarations_rev<'a>(
+        entries: &'a [Arc<Entry>],
+    ) -> impl Iterator<Item = (&'a Expr, &'a Name, &'a str, &'a str)> + 'a {
+        entries.iter().rev().filter_map(|entry| {
             let expr = entry.expr()?;
             let (name, domain, interval) = expr.declaration()?;
             Some((expr, name, domain, interval))
@@ -456,6 +479,15 @@ impl Session {
     /// The index of the entry with this id in `entries`, if it exists.
     fn index_of(&self, id: EntryId) -> Option<usize> {
         self.doc.entries.iter().position(|e| e.id == id)
+    }
+
+    /// The entries strictly above `entry` in display order: all of them for `None` and an id
+    /// not in the session.
+    fn entries_above(&self, entry: Option<EntryId>) -> &[Arc<Entry>] {
+        match entry.and_then(|id| self.index_of(id)) {
+            Some(index) => &self.doc.entries[..index],
+            None => &self.doc.entries,
+        }
     }
 
     /// The context to parse author-line input in: the settings' modes and input radix, the
@@ -536,6 +568,13 @@ impl Session {
         }
         text
     }
+}
+
+/// The name an assumption text is about: `x` in `x > 0`, `n` in `n integer`.
+fn assumed_name(text: &str) -> &str {
+    let text = text.trim_start();
+    let end = text.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '@'));
+    &text[..end.unwrap_or(text.len())]
 }
 
 /// One finite end of a range declaration as an assumption: `b > 1` for an open lower end,

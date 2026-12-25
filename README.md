@@ -12,7 +12,9 @@ inspired by Derive, the MS-DOS CAS of the 1990s.
   approximate, and check a guess (`38*42 = 1596`, then `K`).
 - **Calculus:** derivatives, integrals, limits, Taylor polynomials, sums and products.
 - **Matrices, vectors and lists**, with determinants, inverses, row reduction, rank, null space, eigenvalues and eigenvectors.
-- **Definitions and declarations:** `f(x) := x^2`, or `x :∈ Real (0, ∞)` so that `|x|` becomes `x`.
+- **Definitions and declarations:** `f(x) := x^2`, or `x :∈ Real (0, ∞)` so that `|x|` becomes `x` and
+  `x^2 = 4` has the one solution `x = 2`. They apply to the entries below them; `Alt+↓` moves an entry
+  below one.
 - **Plots** of functions, parametric curves and implicit curves, with a keyboard cross, zoom and
   trace; export as SVG or PNG.
 - **Parts:** select a piece of an expression with the arrows and a command rewrites only that piece.
@@ -49,10 +51,10 @@ multiplication (`2x`), `sin x`, `x²`, `#3` for entry 3, and so on.
 
 ## Install
 
-- **Windows 10 and 11 (x64):** run `akinocas-1.1.2-setup.exe`. It installs for your user without
+- **Windows 10 and 11 (x64):** run `akinocas-1.2.0-setup.exe`. It installs for your user without
   administrator rights, adds a Start menu entry and opens `.acas` files. The installer is not signed,
   so SmartScreen may ask you to confirm ("More info", then "Run anyway").
-- **Linux (x86-64):** make `akinocas-1.1.2-x86_64.AppImage` executable and run it. It needs a
+- **Linux (x86-64):** make `akinocas-1.2.0-x86_64.AppImage` executable and run it. It needs a
   desktop with Wayland or X11 and a Vulkan or OpenGL driver.
 
 ## Build from source
