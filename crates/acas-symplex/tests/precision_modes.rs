@@ -6,7 +6,7 @@
 mod common;
 use common::*;
 
-use acas_engine::{EngineOp, EvalSettings, FactorAmount, Precision, SimplifyOptions};
+use acas_engine::{AngleUnit, EngineOp, EvalSettings, FactorAmount, Precision, SimplifyOptions};
 use acas_expr::build::{add, div, eq, int, mul, neg, sym};
 use acas_expr::{Expr, parse_canonical};
 
@@ -319,4 +319,53 @@ fn eigenvectors_are_given_in_decimals() {
         assert!(got.contains("1.41421"), "{got}");
         assert!(!got.contains("sqrt"), "{got}");
     }
+}
+
+/// Calls whose argument is no integer, with the text each has once its numbers are decimals.
+const CALLS_OF_NON_INTEGERS: [(&str, &str); 6] = [
+    ("gcd(sin(10), 4)", "gcd(-0.5440211109, 4)"),
+    ("2*gcd(sin(10), 4)", "2*gcd(-0.5440211109, 4)"),
+    ("lcm(sqrt(2), 3)", "lcm(1.414213562, 3)"),
+    ("mod(pi, 2)", "1.141592654"),
+    ("comb(sqrt(2), 2)", "0.2928932188"),
+    ("perm(sqrt(2), 2)", "0.5857864376"),
+];
+
+#[test]
+fn a_call_of_non_integers_is_valued_or_kept_in_every_precision() {
+    for (input, expected) in CALLS_OF_NON_INTEGERS {
+        for precision in [Precision::Mixed, Precision::Approximate] {
+            let response = run(
+                EngineOp::Simplify {
+                    expr: typed(input),
+                    options: SimplifyOptions::default(),
+                },
+                settings(precision, 10),
+            );
+            assert_eq!(canonical_one(response), expected, "{input} {precision:?}");
+        }
+        let response = run(
+            EngineOp::Approximate {
+                expr: typed(input),
+                digits: 10,
+            },
+            EvalSettings::default(),
+        );
+        assert_eq!(canonical_one(response), expected, "{input} approximate");
+    }
+}
+
+#[test]
+fn the_argument_of_a_kept_call_is_in_degrees_in_degree_mode() {
+    let response = run(
+        EngineOp::Simplify {
+            expr: typed("gcd(sin(10), 4)"),
+            options: SimplifyOptions::default(),
+        },
+        EvalSettings {
+            angle_unit: AngleUnit::Degree,
+            ..settings(Precision::Mixed, 10)
+        },
+    );
+    assert_eq!(canonical_one(response), "gcd(0.1736481777, 4)");
 }
