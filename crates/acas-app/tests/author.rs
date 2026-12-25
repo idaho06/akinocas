@@ -148,6 +148,32 @@ fn a_parse_error_is_shown_with_its_hint() {
 }
 
 #[test]
+fn a_number_glued_to_a_variable_is_warned_about_while_typing_and_after_enter() {
+    let warning = "did you mean a subscript `x_0`?";
+    let mut h = app();
+    letter(&mut h, 'a');
+    type_text(&mut h, "x0+1");
+    assert!(
+        h.query_by_label_contains(warning).is_some(),
+        "under the preview"
+    );
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().session().entries().len(), 1);
+    assert!(
+        h.query_by_label_contains(warning).is_some(),
+        "on the status line"
+    );
+}
+
+#[test]
+fn a_line_that_reads_as_written_previews_without_a_warning() {
+    let mut h = app();
+    letter(&mut h, 'a');
+    type_text(&mut h, "x_0+1");
+    assert!(h.query_by_label_contains("subscript `").is_none());
+}
+
+#[test]
 fn a_trailing_equals_previews_like_enter_accepts_it() {
     let mut h = app();
     let rejected = parse("x+1=", &h.state().session().parse_context())
