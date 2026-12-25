@@ -86,6 +86,8 @@ struct Candidate {
     equation: Expr,
     /// The side printed in the condition (the numerator).
     condition: Expr,
+    /// The numerator, to tell a condition apart from its negation.
+    numerator: Ex,
 }
 
 /// The shared state of one call's analysis.
@@ -238,11 +240,13 @@ fn analyze_matrix(
         // The zero matrix has nowhere to drop.
         return Ok(Analysis::None);
     }
-    let (_, row_pivots) = m.transpose().rref();
     let mut candidates: Vec<Candidate> = Vec::new();
     // The minor at the independent rows and columns: the rank can only drop where it vanishes.
-    let minor = pivot_minor(m, &row_pivots, &pivots)?;
-    push_candidate(&mut candidates, &minor)?;
+    // The eigenvectors do not depend on the rank of `M` itself, only on that of each `M - λ*I`.
+    if call != "eigenvectors" {
+        let (_, row_pivots) = m.transpose().rref();
+        push_candidate(&mut candidates, &pivot_minor(m, &row_pivots, &pivots)?)?;
+    }
     // The generic result, for the denominator candidates and the value checks.
     let nullspace = (call == "nullspace").then(|| m.nullspace());
     let eigen = if call == "eigenvectors" {
@@ -610,7 +614,7 @@ fn pivot_minor(m: &Matrix, rows: &[usize], cols: &[usize]) -> Result<Ex, EngineE
 }
 
 /// Push the candidate of `ex` (an expression that must vanish) onto `candidates`, deduplicated
-/// by the printed condition. A numerator that is a nonzero constant never vanishes, so it gives
+/// up to sign. A numerator that is a nonzero constant never vanishes, so it gives
 /// no candidate; one that is identically zero proves nothing and bails out (the caller falls
 /// back to the general wording).
 fn push_candidate(candidates: &mut Vec<Candidate>, ex: &Ex) -> Result<(), EngineError> {
@@ -628,11 +632,19 @@ fn push_candidate(candidates: &mut Vec<Candidate>, ex: &Ex) -> Result<(), Engine
     let candidate = Candidate {
         equation: present(from_ex(&simplified)?),
         condition: present(from_ex(&numerator)?),
+        numerator,
     };
-    if !candidates
-        .iter()
-        .any(|seen| seen.condition == candidate.condition)
-    {
+    let same = |seen: &Candidate| {
+        (&seen.numerator - &candidate.numerator)
+            .simplify()
+            .is_zero()
+            == Some(true)
+            || (&seen.numerator + &candidate.numerator)
+                .simplify()
+                .is_zero()
+                == Some(true)
+    };
+    if !candidates.iter().any(same) {
         candidates.push(candidate);
     }
     Ok(())
