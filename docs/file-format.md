@@ -57,7 +57,7 @@
 | `implicit_mul` | `normal` / `tight` | `normal` |
 | `domain` | `real` / `complex` (the variables' domain; results may still be complex) | `real` |
 | `angle_unit` | `radian` / `degree` | `radian` |
-| `assumptions` | per-variable declarations, e.g. `x > 0`, `n integer` | none |
+| `assumptions` | per-variable declarations, e.g. `x > 0`, `n integer`; a declaration entry of the same name replaces them for the entries below it | none |
 
 Preferences (TOML) hold the defaults for new sessions; the session file holds the session's own
 values.

@@ -24,6 +24,8 @@
   `sin(x) = 2` for a real `x`.
 - A plot draws a curve only where its variables are in their declared ranges, and the legend shows
   the range: `x^3, x < 0`. A curve keeps the range it was plotted with.
+- A declaration replaces the `assumptions` a session file has for the same name; the two are not
+  combined.
 
 ## 1.1.2 — 2026-12-24
 
