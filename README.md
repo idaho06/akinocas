@@ -51,10 +51,10 @@ multiplication (`2x`), `sin x`, `x²`, `#3` for entry 3, and so on.
 
 ## Install
 
-- **Windows 10 and 11 (x64):** run `akinocas-1.1.2-setup.exe`. It installs for your user without
+- **Windows 10 and 11 (x64):** run `akinocas-1.2.0-setup.exe`. It installs for your user without
   administrator rights, adds a Start menu entry and opens `.acas` files. The installer is not signed,
   so SmartScreen may ask you to confirm ("More info", then "Run anyway").
-- **Linux (x86-64):** make `akinocas-1.1.2-x86_64.AppImage` executable and run it. It needs a
+- **Linux (x86-64):** make `akinocas-1.2.0-x86_64.AppImage` executable and run it. It needs a
   desktop with Wayland or X11 and a Vulkan or OpenGL driver.
 
 ## Build from source
