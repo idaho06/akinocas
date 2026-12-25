@@ -19,6 +19,7 @@ fn curve(text: &str, source: Option<EntryId>) -> Curve {
         source,
         range: None,
         discrete: None,
+        domain: Vec::new(),
     }
 }
 
@@ -42,6 +43,7 @@ fn plotted() -> Session {
         source: None,
         range: Some((typed("-pi"), typed("pi"))),
         discrete: None,
+        domain: Vec::new(),
     });
     s.set_plot_view(zoomed());
     s.set_pane(PanePlace::Beside);
@@ -408,6 +410,7 @@ fn a_curve_without_source_range_or_count_omits_them() {
         source: None,
         range: None,
         discrete: None,
+        domain: Vec::new(),
     });
     assert_eq!(
         saved(&s)["plots"][0]["curves"],
@@ -448,6 +451,7 @@ fn discrete_curve(count: Option<u32>) -> Curve {
         source: None,
         range: Some((typed("0"), typed("360"))),
         discrete: count,
+        domain: Vec::new(),
     }
 }
 
@@ -518,4 +522,19 @@ fn adding_no_curves_records_nothing() {
     let mut s = Session::new();
     s.add_curves(Vec::new());
     assert!(!s.can_undo());
+}
+
+#[test]
+fn a_domain_is_written_only_when_set_and_reloads() {
+    let mut s = Session::new();
+    s.add_curve(Curve {
+        domain: vec![typed("x > 0"), typed("x <= 3/2")],
+        ..curve("x^2", None)
+    });
+    s.add_curve(curve("x^2", None));
+    let curves = saved(&s)["plots"][0]["curves"].clone();
+    assert_eq!(curves[0]["domain"], json!(["x > 0", "x <= 3/2"]));
+    assert_eq!(curves[1].get("domain"), None);
+    let loaded = load(&saved(&s)).expect("loads");
+    assert_eq!(loaded.curves(), s.curves());
 }

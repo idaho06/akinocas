@@ -35,6 +35,7 @@ fn plotted() -> AppState {
         source: None,
         range: None,
         discrete: None,
+        domain: Vec::new(),
     });
     state.session.set_pane(PanePlace::Beside);
     state

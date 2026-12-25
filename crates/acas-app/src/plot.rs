@@ -474,7 +474,16 @@ mod tests {
             source: None,
             range: None,
             discrete: None,
+            domain: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_legend_names_the_domain_of_a_curve() {
+        let mut cut = curve("x^3");
+        assert_eq!(legend_name(&Session::new(), &cut), "x^3");
+        cut.domain = vec![curve("x > 0").expr, curve("x <= 3").expr];
+        assert_eq!(legend_name(&Session::new(), &cut), "x^3, x > 0, x <= 3");
     }
 
     #[test]

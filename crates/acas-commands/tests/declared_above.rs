@@ -194,3 +194,68 @@ fn a_running_plot_keeps_what_it_started_with() {
     act(&mut state, Action::EngineDone(id, response));
     assert_eq!(print_canonical(&state.session.curves()[0].expr), "2*x");
 }
+
+/// The domain of the first curve `P` adds on entry `highlight`.
+fn domain(texts: &[&str], highlight: usize) -> Vec<String> {
+    let mut state = with_entries(texts, highlight);
+    act(&mut state, Action::Run(CommandId::new("plot.add")));
+    let curve = &state.session.curves()[0];
+    curve.domain.iter().map(print_canonical).collect()
+}
+
+#[test]
+fn a_plot_takes_the_range_declared_above_its_entry() {
+    let texts = [
+        "x^2",
+        "x :∈ Real (0, inf)",
+        "x^2",
+        "x :∈ Real (-1, 3]",
+        "x^2",
+        "x :∈ Real",
+        "x^2",
+    ];
+    assert!(domain(&texts, 1).is_empty());
+    assert_eq!(domain(&texts, 3), ["x > 0"]);
+    assert_eq!(domain(&texts, 5), ["x > -1", "x <= 3"]);
+    assert!(domain(&texts, 7).is_empty());
+}
+
+#[test]
+fn a_plot_takes_only_the_ranges_of_its_own_variables() {
+    let declared = ["x :∈ Real (0, inf)", "y :∈ Real [0, inf)", "x^2"];
+    assert_eq!(domain(&declared, 3), ["x > 0"]);
+    let both = ["x :∈ Real (0, inf)", "y :∈ Real [0, inf)", "x^2 + y^2 = 9"];
+    assert_eq!(domain(&both, 3), ["x > 0", "y >= 0"]);
+}
+
+#[test]
+fn the_same_expression_with_another_range_is_another_curve() {
+    let mut state = with_entries(&["x^2", "x :∈ Real (0, inf)"], 1);
+    act(&mut state, Action::Run(CommandId::new("plot.add")));
+    act(&mut state, Action::Run(CommandId::new("plot.exit")));
+    act(&mut state, Action::Run(CommandId::new("entry.move_down")));
+    act(&mut state, Action::Run(CommandId::new("plot.add")));
+    act(&mut state, Action::Run(CommandId::new("plot.exit")));
+    act(&mut state, Action::Run(CommandId::new("plot.add")));
+    assert_eq!(state.session.curves().len(), 2);
+}
+
+#[test]
+fn a_plot_through_the_engine_takes_the_range_it_started_with() {
+    let mut state = with_entries(&["x :∈ Real (0, inf)", "x^2", "x :∈ Real (-inf, 0)"], 2);
+    state.prefs.simplify_first = true;
+    let (id, _) = job(act(&mut state, Action::Run(CommandId::new("plot.add"))));
+    act(&mut state, Action::Run(CommandId::new("entry.move_down")));
+    let response = Ok(EngineOutput {
+        results: vec![parse_canonical("x^2").expect("canonical")],
+        note: None,
+        warning: None,
+    });
+    act(&mut state, Action::EngineDone(id, response));
+    let texts: Vec<String> = state.session.curves()[0]
+        .domain
+        .iter()
+        .map(print_canonical)
+        .collect();
+    assert_eq!(texts, ["x > 0"]);
+}

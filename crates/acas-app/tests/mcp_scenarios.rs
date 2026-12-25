@@ -1228,3 +1228,34 @@ fn the_last_declaration_of_a_name_is_the_one_used() {
     assert_eq!(answer(&mut chat, "f(3)"), "27");
     assert_eq!(answer(&mut chat, "det(m)"), "5");
 }
+
+#[test]
+fn a_plot_is_cut_by_the_last_declared_range() {
+    let mut chat = Chat::new();
+    let plot = |chat: &mut Chat| {
+        chat.tool(
+            "plot",
+            json!({"exprs": ["x + 100"], "ymin": 0, "ymax": 200, "transient": true}),
+        )
+        .svg
+    };
+    let points = |svg: &str| -> usize {
+        let path = svg.split("class=\"curve\" d=\"").nth(1).expect("a curve");
+        let path = path.split('"').next().expect("the path");
+        let xs: Vec<f64> = path
+            .split(['M', 'L'])
+            .filter_map(|point| point.split_whitespace().next()?.parse().ok())
+            .collect();
+        let width = xs.iter().fold(f64::NEG_INFINITY, |a, &b| a.max(b))
+            - xs.iter().fold(f64::INFINITY, |a, &b| a.min(b));
+        width.round() as usize
+    };
+    let whole = points(&plot(&mut chat));
+    chat.ok("declare", json!({"name": "x", "domain": "positive"}));
+    chat.ok(
+        "declare",
+        json!({"name": "x", "domain": "real", "interval": "(-10, -5)"}),
+    );
+    let cut = points(&plot(&mut chat));
+    assert!((cut * 4).abs_diff(whole) <= 8, "{cut} of {whole}");
+}
