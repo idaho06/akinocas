@@ -9,14 +9,11 @@
 //! resamples, and a zoom samples again; the counter of the sampled curves is
 //! [`PlotPane::samples`], like [`crate::app::AkinoApp::layouts`].
 
-use acas_commands::plot::with_domain;
+use acas_commands::plot::{compile_session_curve, with_domain};
 use acas_commands::{Action, AppState, plot_angle};
 use acas_expr::print_canonical;
 use acas_plot::svg::SvgCurve;
-use acas_plot::{
-    Angle, CompiledCurve, CurveStyle, DOT_RADIUS, View, classify, compile_curve, param_range,
-    restrict,
-};
+use acas_plot::{Angle, CompiledCurve, CurveStyle, DOT_RADIUS, View, param_range};
 use acas_session::{Curve, PanePlace, Session};
 use eframe::egui;
 use egui_plot::{
@@ -397,23 +394,16 @@ pub(crate) fn svg_of(state: &AppState, pane: &mut PlotPane) -> String {
     acas_plot::svg::render(&curves, &view, size, state.session.plot_view().grid)
 }
 
-/// Compiles the session's `curves` in `angle` into a cache keyed by them, each restricted to
-/// its [`Curve::domain`] and with a point count (`Curve::discrete`) compiled as that many dots.
-/// A curve that fails to classify or compile is skipped silently.
+/// Compiles the session's `curves` in `angle` (see [`compile_session_curve`]) into a cache keyed
+/// by them. A curve that fails to classify or compile is skipped silently.
 fn compile_all(session: &Session, curves: &[Curve], angle: Angle) -> CompiledCache {
     let entries = curves
         .iter()
         .enumerate()
         .filter_map(|(index, curve)| {
-            let kind = restrict(classify(&curve.expr).ok()?, &curve.domain);
-            let mut compiled = compile_curve(&kind, angle).ok()?;
-            // A discrete curve (discrete mode) is drawn as its dots.
-            if let Some(n) = curve.discrete {
-                compiled = compiled.discrete(n);
-            }
             Some(CompiledEntry {
                 index,
-                curve: compiled,
+                curve: compile_session_curve(curve, angle).ok()?,
                 range: param_range(curve.range.as_ref(), angle),
                 name: legend_name(session, curve),
             })
@@ -473,6 +463,7 @@ fn legend_name(session: &Session, curve: &Curve) -> String {
 mod tests {
     use super::*;
     use acas_expr::parser::{ParseContext, parse};
+    use acas_plot::classify;
 
     fn curve(text: &str) -> Curve {
         Curve {

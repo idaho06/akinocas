@@ -48,35 +48,34 @@ pub enum CurveKind {
     },
 }
 
-/// `kind` restricted to `domain`: the curve is drawn only where every relation holds. An
-/// explicit or parametric curve has each of its functions wrapped in nested
-/// `piecewise(f, relation)` calls, one per relation, without an else — the evaluator gives NaN,
-/// a gap, where no case holds, and the samplers find a gap's edge by bisection. An implicit
-/// curve keeps `f` whole and stores the relations in its `domain` field, its traced polylines
-/// clipped at the domain's edge: marching squares drops every cell with a NaN corner, so a
-/// wrapped `f` would cut a hole around a curve that only touches the edge. A relation of an
-/// explicit curve on another name than its variable bounds its height (`y = x^3` with `y >= 0`),
-/// so it applies to `f`. An empty domain and a point set are returned unchanged.
+/// `kind` restricted to `domain`: the curve is drawn only where every relation holds. The
+/// functions of an explicit or parametric curve are undefined outside it (`wrap_domain`), and
+/// the samplers find the edge by bisection. An implicit curve keeps `f` whole and is clipped
+/// once traced: marching squares drops every cell with an undefined corner, which would cut a
+/// hole where the curve only touches the edge. A relation of an explicit curve on another name
+/// than its variable bounds its height (`y = x^3` with `y >= 0`), so it applies to `f`. An empty
+/// domain and a point set are returned unchanged.
 pub fn restrict(kind: CurveKind, domain: &[Expr]) -> CurveKind {
     if domain.is_empty() {
         return kind;
     }
     match kind {
         CurveKind::Explicit { f, var } => {
-            let on_var = domain
+            let relations: Vec<Expr> = domain
                 .iter()
-                .map(|relation| match relation {
-                    Expr::Node(head, sides) => match sides.as_slice() {
-                        [Expr::Sym(name), bound] if *name != var => {
-                            build::node(head.clone(), vec![f.clone(), bound.clone()])
-                        }
-                        _ => relation.clone(),
-                    },
-                    _ => relation.clone(),
+                .map(|relation| {
+                    if let Expr::Node(head, sides) = relation
+                        && let [Expr::Sym(name), bound] = sides.as_slice()
+                        && *name != var
+                    {
+                        build::node(head.clone(), vec![f.clone(), bound.clone()])
+                    } else {
+                        relation.clone()
+                    }
                 })
-                .collect::<Vec<_>>();
+                .collect();
             CurveKind::Explicit {
-                f: wrap_domain(f, &on_var),
+                f: wrap_domain(f, &relations),
                 var,
             }
         }

@@ -10,8 +10,8 @@ mod mode;
 pub(crate) use forms::*;
 pub(crate) use mode::*;
 
-use acas_engine::{Assumption, Env, VarDomain};
-use acas_expr::{Expr, Head, Name, build, free_variables, print_canonical};
+use acas_engine::{Assumption, Env};
+use acas_expr::{Expr, Name, free_variables, parse_canonical, print_canonical};
 use acas_plot::{Angle, CompiledCurve, CurveKind, compile_curve, restrict};
 use acas_session::{Curve, EntryId, PanePlace};
 
@@ -273,69 +273,43 @@ pub(crate) fn open_queued(state: &mut AppState) {
     open_range_form(state, &param);
 }
 
-/// The index of the plotted curve that is exactly `curve` — same expression, parameter range,
-/// point count and domain — if there is one.
+/// The index of the plotted curve that is `curve` from any source entry, if there is one.
 fn plotted_index(state: &AppState, curve: &Curve) -> Option<usize> {
     state.session.curves().iter().position(|c| {
-        c.expr == curve.expr
-            && c.range == curve.range
-            && c.discrete == curve.discrete
-            && c.domain == curve.domain
+        *c == Curve {
+            source: c.source,
+            ..curve.clone()
+        }
     })
 }
 
-/// The domain of the curve `expr`, of kind `kind`, from the assumption texts `assumptions`
-/// (`x > 0`, `n integer`): the bounds of its own variables — an explicit curve's `var` and the
-/// `y` of `y = f(x)`, a parametric curve's `param`, an implicit curve's `x` and `y` — as
-/// relation nodes, in the
-/// order of the assumptions. `real`, `integer` and `complex` give no bound, and so does an
-/// assumption of any other variable; a text that does not parse is skipped.
+/// The domain of the curve `expr`, of kind `kind`: the `assumptions` (`x > 0`, `n integer`) that
+/// are bounds of its own variables, in their order. Those variables are the free ones of `expr`
+/// — so the `y` of `y = f(x)` counts — and the axes it leaves out, as `x` in `y = 5`.
 pub(crate) fn domain_of(expr: &Expr, kind: &CurveKind, assumptions: &[String]) -> Vec<Expr> {
     let mut own = free_variables(expr);
     match kind {
         CurveKind::Explicit { var, .. } => own.extend([var.clone()]),
-        CurveKind::Parametric { param, .. } => own.extend([param.clone()]),
         CurveKind::Implicit { x, y, .. } => own.extend([x.clone(), y.clone()]),
-        CurveKind::Points { .. } => {}
+        CurveKind::Parametric { .. } | CurveKind::Points { .. } => {}
     }
-    let mut domain = Vec::new();
-    for text in assumptions {
-        let Ok(assumption) = Assumption::parse(text) else {
-            continue;
-        };
-        if !own.contains(&assumption.var) {
-            continue;
-        }
-        let var = Expr::Sym(assumption.var);
-        let zero = build::int(0);
-        let relation = match assumption.domain {
-            VarDomain::Positive => build::node(Head::Gt, vec![var, zero]),
-            VarDomain::NonNegative => build::node(Head::Ge, vec![var, zero]),
-            VarDomain::Negative => build::node(Head::Lt, vec![var, zero]),
-            VarDomain::NonPositive => build::node(Head::Le, vec![var, zero]),
-            VarDomain::Above { bound, closed } => {
-                build::node(if closed { Head::Ge } else { Head::Gt }, vec![var, bound])
-            }
-            VarDomain::Below { bound, closed } => {
-                build::node(if closed { Head::Le } else { Head::Lt }, vec![var, bound])
-            }
-            VarDomain::Real | VarDomain::Integer | VarDomain::Complex => continue,
-        };
-        domain.push(relation);
-    }
-    domain
+    assumptions
+        .iter()
+        .filter(|text| Assumption::parse(text).is_ok_and(|a| own.contains(&a.var)))
+        // `x real` and the other domain words are no expression, and no bound.
+        .filter_map(|text| parse_canonical(text).ok())
+        .collect()
 }
 
 /// A curve's `name` with its domain: each relation's canonical text appended, comma-separated
 /// — `x^3, x > 0` —, the name unchanged when the domain is empty. The plot pane's legend and
 /// an MCP picture's label share it, so both name a restricted curve the same way.
-pub fn with_domain(name: String, domain: &[Expr]) -> String {
-    let mut named = name;
+pub fn with_domain(mut name: String, domain: &[Expr]) -> String {
     for relation in domain {
-        named.push_str(", ");
-        named.push_str(&print_canonical(relation));
+        name.push_str(", ");
+        name.push_str(&print_canonical(relation));
     }
-    named
+    name
 }
 
 /// `target` with the definitions of `env` expanded, or why it cannot be.
@@ -411,7 +385,7 @@ pub(crate) fn enter_plot(state: &mut AppState) -> Vec<Effect> {
 /// compiled with [`compile_curve`], and a discrete curve — a point count in
 /// [`Curve::discrete`] — turned into that many dots. The classification or compile error's
 /// message on failure.
-pub(crate) fn compile_session_curve(curve: &Curve, angle: Angle) -> Result<CompiledCurve, String> {
+pub fn compile_session_curve(curve: &Curve, angle: Angle) -> Result<CompiledCurve, String> {
     let kind = acas_plot::classify(&curve.expr).map_err(|error| error.to_string())?;
     let kind = restrict(kind, &curve.domain);
     let compiled = compile_curve(&kind, angle).map_err(|error| error.to_string())?;

@@ -24,8 +24,7 @@ use acas_expr::{
 use acas_plot::png::{DEFAULT_SIZE, render_png};
 use acas_plot::svg::{SvgCurve, render};
 use acas_plot::{
-    Angle, CompiledCurve, CurveKind, CurveStyle, PALETTE, View, classify, compile_curve,
-    param_range, plot_targets, restrict,
+    Angle, CompiledCurve, CurveKind, CurveStyle, PALETTE, View, classify, param_range, plot_targets,
 };
 use acas_session::{
     Body, Curve, Entry, EntryId, MAX_DISCRETE, MIN_DISCRETE, PlotView, Provenance, Session,
@@ -35,12 +34,12 @@ use acas_session::{
 use crate::build::as_reloaded;
 use crate::declare_form::{NameError, checked_name_text, parse_declaration};
 use crate::display::display_style;
-use crate::env::env_from;
 use crate::files;
 use crate::library::{self, Item, Library};
 use crate::menu::Setting;
 use crate::plot::{compile_session_curve, domain_of, drawable_range, parse_bound, with_domain};
 use crate::prefs::{ANGLE_UNITS, DOMAINS, IMPLICIT_MULS, INPUT_MODES, PRECISIONS, name_of};
+use crate::run::Scope;
 use crate::settings::MCP_DEFAULT_DIGITS;
 use crate::update::BUSY_MESSAGE;
 use crate::{AppState, Effect, Registry, plot_angle, run};
@@ -1493,7 +1492,7 @@ fn plot_add_svg(
     // The parse context borrows the session, so every text is parsed, expanded, split,
     // classified and compiled before anything is appended: a failure leaves the session
     // untouched.
-    let compiled = compile_targets(state, exprs, *points, angle)?;
+    let compiled = compile_targets(state, exprs, &range, *points, angle)?;
     // Like plotting a typed entry in the window: each typed text lands as one authored
     // entry and all its targets' curves point at it, so the legend shows `#n: …` — unless
     // the plot is transient, when no entry is appended and the source stays `None`.
@@ -1511,37 +1510,26 @@ fn plot_add_svg(
             )
         };
         for target in targets {
-            // The range and the dot count belong to parametric curves only; the other kinds
-            // ignore them.
-            let curve_range = if target.parametric {
-                range.clone()
-            } else {
-                None
-            };
-            let discrete = if target.parametric { *points } else { None };
             // The curve's 0-based position, which picks its palette colour.
             let index = base + new_curves.len();
             new_curves.push(Curve {
-                expr: target.expr.clone(),
                 source,
-                range: curve_range.clone(),
-                discrete,
-                domain: target.domain.clone(),
+                ..target.curve.clone()
             });
             let label = if targets.len() == 1 {
                 text.clone()
             } else {
-                print_canonical(&target.expr)
+                print_canonical(&target.curve.expr)
             };
             svg_curves.push(SvgCurve {
-                polylines: target.curve.sample(
-                    param_range(curve_range.as_ref(), angle),
+                polylines: target.compiled.sample(
+                    param_range(target.curve.range.as_ref(), angle),
                     &view,
                     size,
                 ),
                 rgb: PALETTE[index % PALETTE.len()],
-                label: with_domain(label, &target.domain),
-                dots: target.curve.style() == CurveStyle::Dots,
+                label: with_domain(label, &target.curve.domain),
+                dots: target.compiled.style() == CurveStyle::Dots,
             });
         }
     }
@@ -1597,56 +1585,47 @@ fn range_bound(
     parse_bound(text, ctx, angle).map_err(|message| format!("{name}: {message}"))
 }
 
-/// One plot target of a typed text, compiled for sampling: the target expression, its compiled
-/// curve, whether it is parametric — the only kind a parameter range or a dot count applies
-/// to — and its domain, the bounds the session's declarations give its variables.
+/// One plot target of a typed text: the curve to add, without its source entry, and the same
+/// curve compiled for sampling.
 struct CompiledTarget {
-    /// The expression to plot.
-    expr: Expr,
-    /// The compiled curve, restricted to the domain.
-    curve: CompiledCurve,
-    /// Whether the target is a parametric curve.
-    parametric: bool,
-    /// The relations on the target's variables that all hold where it is drawn.
-    domain: Vec<Expr>,
+    /// The curve to add; the caller sets its source.
+    curve: Curve,
+    /// The curve compiled.
+    compiled: CompiledCurve,
 }
 
 /// Every typed text of a `plot` request parsed, expanded and split into its plot targets, each
-/// classified, restricted to the domain [`domain_of`] reads from the whole session's
-/// assumptions — an MCP call takes the last declaration of a name in the session — and compiled
-/// in `angle`, a parametric target with `points` turned into that many dots. The parse context
-/// borrows the session, so nothing may be appended before this returns; the first failure is
-/// the error. Each entry is the text, its parsed expression and its compiled targets.
+/// a curve compiled in `angle`. The definitions and declarations are the whole session's: an MCP
+/// call takes the last one of a name. A parametric curve takes the parameter `range` and the dot
+/// count `points`; the other kinds have neither. The parse context borrows the session, so
+/// nothing may be appended before this returns; the first failure is the error. Each entry is
+/// the text, its parsed expression and its compiled targets.
 fn compile_targets(
     state: &AppState,
     exprs: &[String],
+    range: &Option<(Expr, Expr)>,
     points: Option<u32>,
     angle: Angle,
 ) -> Result<Vec<(String, Expr, Vec<CompiledTarget>)>, String> {
-    let assumptions = state.session.assumptions();
+    let scope = Scope::of(&state.session, None);
     let mut compiled = Vec::with_capacity(exprs.len());
     for text in exprs {
         let expr = parse_expr(state, text)?;
-        let expanded = env_from(state.session.definitions())
-            .expand(&expr)
-            .map_err(|error| error.to_string())?;
+        let expanded = scope.env.expand(&expr).map_err(|error| error.to_string())?;
         let targets = plot_targets(&expanded).map_err(|error| error.to_string())?;
         let mut compiled_targets = Vec::with_capacity(targets.len());
         for target in targets {
-            let curve_kind = classify(&target).map_err(|error| error.to_string())?;
-            let parametric = matches!(curve_kind, CurveKind::Parametric { .. });
-            let domain = domain_of(&target, &curve_kind, &assumptions);
-            let mut curve = compile_curve(&restrict(curve_kind, &domain), angle)
-                .map_err(|error| error.to_string())?;
-            if parametric && let Some(n) = points {
-                curve = curve.discrete(n);
-            }
-            compiled_targets.push(CompiledTarget {
+            let kind = classify(&target).map_err(|error| error.to_string())?;
+            let parametric = matches!(kind, CurveKind::Parametric { .. });
+            let curve = Curve {
+                domain: domain_of(&target, &kind, &scope.assumptions),
                 expr: target,
-                curve,
-                parametric,
-                domain,
-            });
+                source: None,
+                range: range.clone().filter(|_| parametric),
+                discrete: points.filter(|_| parametric),
+            };
+            let compiled = compile_session_curve(&curve, angle)?;
+            compiled_targets.push(CompiledTarget { curve, compiled });
         }
         compiled.push((text.clone(), expr, compiled_targets));
     }

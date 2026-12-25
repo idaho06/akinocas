@@ -52,25 +52,16 @@ pub(crate) fn clip_to_domain(lines: Vec<Polyline>, domain: &Compiled) -> Vec<Pol
         let mut cur: Polyline = Vec::new();
         for seg in line.windows(2) {
             let (a, b) = (seg[0], seg[1]);
-            match (inside(&a), inside(&b)) {
-                (true, true) => {
-                    if cur.is_empty() {
-                        cur.push(a);
-                    }
-                    cur.push(b);
-                }
-                (true, false) => {
-                    if cur.is_empty() {
-                        cur.push(a);
-                    }
-                    cur.push(edge_point(domain, a, b));
-                    clipped.push(std::mem::take(&mut cur));
-                }
-                (false, true) => {
-                    cur.push(edge_point(domain, b, a));
-                    cur.push(b);
-                }
-                (false, false) => {}
+            let (a_in, b_in) = (inside(&a), inside(&b));
+            if !a_in && !b_in {
+                continue;
+            }
+            if cur.is_empty() {
+                cur.push(if a_in { a } else { edge_point(domain, b, a) });
+            }
+            cur.push(if b_in { b } else { edge_point(domain, a, b) });
+            if !b_in {
+                clipped.push(std::mem::take(&mut cur));
             }
         }
         clipped.push(cur);
