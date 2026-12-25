@@ -83,6 +83,9 @@ gives the built-in function names, constants, Greek names and the session's **us
   the Unicode letter (`ξ`, `ρ`). In word mode every Greek name is recognised.
   One exception: a built-in function among them, `chi`, directly before `(` is still the function
   call in character mode too, exactly as in word mode: `chi(1, 2, 3)` is `call chi(1, 2, 3)`.
+  The before-`(` spellings `sen`, `tg` and `ctg` (F7) are recognised the same way, at the end of
+  a longer letter run: `xtg(x)` is `x·call tan(x)`, while without `(` the letters stay letters
+  (`tg` = `t·g`).
   Uppercase Greek is not in v1.
 - **N6a** A typed lowercase Greek letter is the same name as its spelling: the parser stores
   `α` as `alpha` and `π` as `pi` (the constant, N5); the display shows the letter.
@@ -105,6 +108,9 @@ gives the built-in function names, constants, Greek names and the session's **us
 | 6 | `abc` (user defined `ab := 2`) | `{ab}·c` | `{abc}` |
 | 7 | `v_0 t` | `{v_0}·t` | `{v_0}·t` |
 | 8 | `xsin(y)` | `x·call sin(y)` | `{xsin}·(y)`, or `call xsin(y)` if `xsin` is a defined function |
+| 9 | `tg(x)` | `call tan(x)` (F7) | `call tan(x)` (F7) |
+| 10 | `xtg(x)` | `x·call tan(x)` (F7) | `{xtg}·(x)` |
+| 11 | `tg` | `t·g` | `{tg}` |
 
 ## 4. Multiplication
 
@@ -160,7 +166,12 @@ gives the built-in function names, constants, Greek names and the session's **us
   level, as `solve`'s equation is. `sum` and `int` answer it for a parameter with a special case (`sum(r^n,n,1,m)` is `piecewise(m, r = 1, …)`).
 - **F7** Reserved names: a function name that is reserved but not implemented (`grad`, `numerator`, `random`, …) is a function name in every position, like `sin`, and any use of it
   is the error "`name` is not implemented in AkinoCAS"; in character mode it takes part in the longest match (N2). It cannot be defined or declared. `chi` is a function only before `(`
-  in both modes (it is also the Greek letter, N6). `dif`, `product` and `erfc` are spellings of `diff`, `prod` and `Erfc`. Statistics, finance, the Boolean operators and the utility-file functions are not reserved:
+  in both modes (it is also the Greek letter, N6). `dif`, `product` and `erfc` are spellings of `diff`, `prod` and `Erfc`, and the `arcsin` … `artanh` spellings (F5) of the inverse
+  functions: reserved aliases that parse as the canonical function, with or without parentheses, and print as it. `sen`, `tg` and `ctg` are spellings of `sin`, `tan` and `cot` of a
+  different kind: input spellings only, recognised solely directly before `(` (with or without a space), and only while the user has not defined that name — they are not reserved, the
+  user can define them, and a definition wins. In character mode the spelling is recognised at the end of a letter run before `(` (`xtg(x)` = `x·call tan(x)`); anywhere else the letters
+  stay letters (`tg` = `t·g`, `sen x` = `s·e·n·x`). An undefined spelling parses as the canonical function, so replies and files print `sin`, `tan`, `cot`; a user-defined `tg` keeps its
+  typed name like any user function, canonical text included. Statistics, finance, the Boolean operators and the utility-file functions are not reserved:
   F1 still reads `name(` of an unknown name as a product.
 - **F5** Built-in function names in v1:
   - elementary: `sqrt`, `exp`, `ln`, `log`, `abs`, `sign`, `floor`, `ceil`;
@@ -175,7 +186,10 @@ gives the built-in function names, constants, Greek names and the session's **us
     also typed `conjugate` and `arg`; replies and files spell only `conj` and `phase`.
 
   `log(x)` is the natural logarithm (same as `ln(x)`), and `log(x, b)` is the logarithm to base
-  `b`. Inverse functions are spelled only `asin`, `acos`, … (no `arcsin` synonyms).
+  `b`. The inverse functions also take the spellings `arcsin`, `arccos`, `arctan`, `arccot`,
+  `arcsec`, `arccsc`, `arcsinh`, `arccosh`, `arctanh` and `arsinh`, `arcosh`, `artanh`, standing
+  for `asin`, `acos`, … exactly as `dif` stands for `diff` (F7): reserved names, usable with or
+  without parentheses like the canonical name, and printed as it in every reply and file.
   In character mode these names take part in the longest match (N2), so `max` is the function,
   not `m·a·x`. `mod`, `gcd`, `lcm` and `comb` evaluate on exact numbers.
   The special functions the engine prints — `Beta`, `Ci`, `Digamma`, `DiracDelta`, `Ei`, `Erfc`, `Heaviside`,
@@ -199,6 +213,10 @@ gives the built-in function names, constants, Greek names and the session's **us
 | 10 | `sin x^2` | — | **error** (F2a): write `sin(x^2)` or `sin(x)^2` |
 | 11 | `2 sin x cos x` | — | `2·call sin(x)·call cos(x)` (F2b) |
 | 12 | `fx` | character mode, `f(x) := x^2` defined | `f·x` (F2 covers built-ins only) |
+| 13 | `arcsin(x)` | — | `call asin(x)` (F5); printed and stored as `asin(x)` |
+| 14 | `arcsin x` | — | `call asin(x)` (F2 covers the spellings too) |
+| 15 | `tg(x)` | `tg` not defined | `call tan(x)` (F7) |
+| 16 | `tg(x)` | `tg(x) := x^2` defined | `call tg(x)` (a user definition wins, F7) |
 
 ## 6. Precedence and associativity
 

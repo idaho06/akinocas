@@ -12,11 +12,12 @@ use crate::ast::{
 use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, contains_declare_operator, lex};
 use crate::names::{
-    CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, PIECEWISE_FUNCTION, TRANSPOSE_FUNCTION,
-    UserName, UserNames, builtin_accepts, canonical_constant, canonical_function, constant_meaning,
-    greek_letter_name, is_binder_function, is_builtin_function, is_if_function,
-    is_non_character_mode_greek, is_piecewise_function, is_solve_function,
-    is_unimplemented_function, needs_parentheses, split_character_mode,
+    CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, PAREN_FUNCTION_SPELLINGS, PIECEWISE_FUNCTION,
+    TRANSPOSE_FUNCTION, UserName, UserNames, builtin_accepts, canonical_constant,
+    canonical_function, constant_meaning, greek_letter_name, is_binder_function,
+    is_builtin_function, is_if_function, is_non_character_mode_greek, is_piecewise_function,
+    is_solve_function, is_unimplemented_function, needs_parentheses, paren_function_spelling,
+    split_character_mode,
 };
 use crate::normal::are_matrix_rows;
 use crate::relation::{self, is_relation, is_relation_or_chain};
@@ -251,17 +252,23 @@ fn is_tight(ctx: &ParseContext) -> bool {
     ctx.implicit_mul == ImplicitMul::Tight
 }
 
-/// In character mode (and outside the canonical context) every `Name` token is split into
-/// its parts; otherwise the tokens are returned unchanged.
+/// Outside the canonical context, prepares the tokens for the parser: in character mode
+/// every `Name` token is split into its parts ([`split_name_tokens`]), and in word mode a
+/// before-`(` spelling directly before `(` is read as its function
+/// ([`spell_name_tokens`]). The canonical context keeps every name as typed, so stored
+/// text keeps the typed names of user functions.
 fn prepare_tokens(
     tokens: Vec<Token>,
     ctx: &ParseContext,
     names: &UserNames,
     canonical: bool,
 ) -> Vec<Token> {
+    if canonical {
+        return tokens;
+    }
     match ctx.input_mode {
-        InputMode::Character if !canonical => split_name_tokens(tokens, names),
-        _ => tokens,
+        InputMode::Character => split_name_tokens(tokens, names),
+        InputMode::Word => spell_name_tokens(tokens, names),
     }
 }
 
@@ -1672,37 +1679,121 @@ fn node_count(expr: &Expr) -> usize {
 /// In character mode, replaces every `Name` token by one token per part of
 /// [`split_character_mode`]. A part's span is its range shifted by the original token's
 /// span start, so spans index the original input; only the first part keeps the original token's
-/// `space_before`. One name stays whole: a built-in function that is also a Greek name outside
-/// the character-mode set (`chi`, see [`is_non_character_mode_greek`]) directly before `(`, so
-/// the parser reads `chi(1, 2, 3)` as the call, exactly as in word mode; anywhere else `chi`
-/// splits into the letters c·h·i (`2chi` = 2·c·h·i).
+/// `space_before`. Two readings happen only directly before `(`:
+///
+/// - a built-in function that is also a Greek name outside the character-mode set (`chi`, see
+///   [`is_non_character_mode_greek`]) stays one name, so the parser reads `chi(1, 2, 3)` as the
+///   call, exactly as in word mode; anywhere else `chi` splits into the letters c·h·i
+///   (`2chi` = 2·c·h·i);
+/// - a run ending in a before-`(` spelling ([`PAREN_FUNCTION_SPELLINGS`]: `sen`, `tg`, `ctg`)
+///   splits into the parts of the run before the spelling and one token carrying the canonical
+///   function name over the spelling's bytes, so `xtg(x)` reads `x·tan(x)`; a user-defined
+///   spelling or run keeps its meaning, and anywhere but before `(` the letters stay letters
+///   (`tg` = `t·g`).
 pub(crate) fn split_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
     let mut out = Vec::with_capacity(tokens.len());
     let mut tokens = tokens.into_iter().peekable();
     while let Some(tok) = tokens.next() {
+        let before_paren = matches!(
+            tokens.peek().map(|next| &next.kind),
+            Some(TokenKind::LParen)
+        );
         match tok.kind {
-            TokenKind::Name(word)
-                if is_builtin_function(&word)
-                    && is_non_character_mode_greek(&word)
-                    && matches!(
-                        tokens.peek().map(|next| &next.kind),
-                        Some(TokenKind::LParen)
-                    ) =>
-            {
-                out.push(Token {
-                    kind: TokenKind::Name(word),
-                    span: tok.span,
-                    space_before: tok.space_before,
-                });
-            }
             TokenKind::Name(word) => {
-                for (i, range) in split_character_mode(&word, user).into_iter().enumerate() {
-                    let part = &word[range.clone()];
+                if before_paren && is_builtin_function(&word) && is_non_character_mode_greek(&word)
+                {
                     out.push(Token {
-                        kind: part_kind(part),
-                        span: (tok.span.start + range.start)..(tok.span.start + range.end),
-                        space_before: i == 0 && tok.space_before,
+                        kind: TokenKind::Name(word),
+                        span: tok.span,
+                        space_before: tok.space_before,
                     });
+                } else if before_paren
+                    && let Some((spelling, canonical)) = spelling_at_end(&word, user)
+                {
+                    // The run before the spelling splits as usual; the spelling itself becomes
+                    // one token with the canonical function name, spanning the spelling's bytes.
+                    let prefix_len = word.len() - spelling.len();
+                    let mut first = true;
+                    for range in split_character_mode(&word[..prefix_len], user) {
+                        let part = &word[range.clone()];
+                        out.push(Token {
+                            kind: part_kind(part),
+                            span: (tok.span.start + range.start)..(tok.span.start + range.end),
+                            space_before: first && tok.space_before,
+                        });
+                        first = false;
+                    }
+                    out.push(Token {
+                        kind: TokenKind::Name(canonical.to_string()),
+                        span: (tok.span.start + prefix_len)..tok.span.end,
+                        space_before: first && tok.space_before,
+                    });
+                } else {
+                    for (i, range) in split_character_mode(&word, user).into_iter().enumerate() {
+                        let part = &word[range.clone()];
+                        out.push(Token {
+                            kind: part_kind(part),
+                            span: (tok.span.start + range.start)..(tok.span.start + range.end),
+                            space_before: i == 0 && tok.space_before,
+                        });
+                    }
+                }
+            }
+            kind => out.push(Token {
+                kind,
+                span: tok.span,
+                space_before: tok.space_before,
+            }),
+        }
+    }
+    out
+}
+
+/// The before-`(` spelling ([`PAREN_FUNCTION_SPELLINGS`]) at the end of the name run `word`
+/// and the canonical function it stands for, or `None` when the run ends with none. The
+/// longest spelling wins, so `ctg` is `cot`, not `c` + `tan`. A spelling the user defined,
+/// or a run that is itself a user-defined name, keeps its meaning: a user definition wins
+/// over the spelling.
+fn spelling_at_end(word: &str, user: &UserNames) -> Option<(&'static str, &'static str)> {
+    PAREN_FUNCTION_SPELLINGS
+        .iter()
+        .filter(|(spelling, _)| word.ends_with(*spelling))
+        .max_by_key(|(spelling, _)| spelling.len())
+        .filter(|(spelling, _)| user.get(spelling).is_none() && user.get(word).is_none())
+        .copied()
+}
+
+/// In word mode, replaces a name token that is exactly a before-`(` spelling
+/// ([`PAREN_FUNCTION_SPELLINGS`]) and directly precedes `(` — with or without a space — by
+/// one token carrying the canonical function name, so `tg(x)` and `tg (x)` read `tan(x)`.
+/// A user-defined name keeps its meaning, and anywhere but before `(` the name stays as
+/// typed. In character mode the same reading happens in [`split_name_tokens`].
+fn spell_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
+    let mut out = Vec::with_capacity(tokens.len());
+    let mut tokens = tokens.into_iter().peekable();
+    while let Some(tok) = tokens.next() {
+        let before_paren = matches!(
+            tokens.peek().map(|next| &next.kind),
+            Some(TokenKind::LParen)
+        );
+        match tok.kind {
+            TokenKind::Name(word) => {
+                let canonical = if before_paren && user.get(&word).is_none() {
+                    paren_function_spelling(&word)
+                } else {
+                    None
+                };
+                match canonical {
+                    Some(canonical) => out.push(Token {
+                        kind: TokenKind::Name(canonical.to_string()),
+                        span: tok.span,
+                        space_before: tok.space_before,
+                    }),
+                    None => out.push(Token {
+                        kind: TokenKind::Name(word),
+                        span: tok.span,
+                        space_before: tok.space_before,
+                    }),
                 }
             }
             kind => out.push(Token {

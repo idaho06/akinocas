@@ -121,6 +121,7 @@ pub fn syntax_page() -> HelpPage {
             ("0ff", "With the input base 16 (Session ▸ Radix…): the number 255; a number starts with a digit, a name with a letter.", "L2c"),
             ("x_1", "One name with a subscript; a name with `_` is never split.", "N3"),
             ("2xy", "Character mode splits a run of letters: 2·x·y.", "N2"),
+            ("xtg(x)", "In character mode a spelling before `(` ends a longer letter run: x·tan(x); without `(` the letters stay letters, tg = t·g.", "N6"),
             ("x2", "Digits after a letter are a number factor: x·2.", "N4"),
             ("alpha", "A Greek letter name in character mode: α.", "N6"),
             ("α", "A typed Greek letter is the same name as its spelling.", "N6a"),
@@ -141,6 +142,8 @@ pub fn syntax_page() -> HelpPage {
         ("Functions", &[
             ("sin(x)", "A function application.", "F1"),
             ("sin x", "A built-in function takes one simple argument without parentheses.", "F2"),
+            ("arcsin(x)", "The inverse sine; arcsin, arccos, arctan and the other arc… spellings are reserved aliases of asin, acos, atan and print as them.", "F5"),
+            ("tg(x)", "A spelling of tan(x), like sen(x) for sin(x) and ctg(x) for cot(x): read only directly before `(`, only while the user has not defined the name; a definition wins.", "F7"),
             ("sqrt(x)", "The square root.", "F5"),
             ("ln(x)", "The natural logarithm; log(x) is the same.", "F5"),
             ("abs(x)", "The absolute value.", "F5"),
