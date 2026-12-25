@@ -39,14 +39,20 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 }
 
 /// Factors `expr` as far as `amount`, with respect to `vars` (empty means
-/// all free variables). A relation is factored side by side, keeping the head the user typed.
+/// all free variables). A relation is factored side by side, keeping the head the user typed. A
+/// node holding a `piecewise` with an undefined condition or a list where a scalar is expected
+/// is mapped past the shared guard (see [`super::piecewise::map_unevaluable_flattened`]).
 pub(crate) fn factor(
     expr: &Expr,
     amount: FactorAmount,
     vars: &[Name],
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
-    super::per_side(expr, |e| one(e, amount, vars, settings))
+    super::per_side(expr, |e| {
+        super::piecewise::map_unevaluable_flattened(e, settings, &|part| {
+            one(part, amount, vars, settings)
+        })
+    })
 }
 
 /// A Factor request's output: [`factor`]'s one result, no note, no warning.

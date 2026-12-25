@@ -314,3 +314,23 @@ fn a_piecewise_is_laid_out_as_a_braced_table_taller_than_a_line() {
         }
     }
 }
+
+/// The distance from the first `minus` glyph to the glyph after it.
+fn gap_after(list: &DisplayList, minus: u16) -> f32 {
+    let glyphs = glyphs(list);
+    let at = glyphs
+        .iter()
+        .position(|&(id, ..)| id == minus)
+        .expect("a minus");
+    glyphs[at + 1].1 - glyphs[at].1
+}
+
+#[test]
+fn the_minus_of_an_interval_bound_is_spaced_as_a_sign() {
+    let font = MathFont::default();
+    let sign = lay(&neg(sym("inf")), None, &font);
+    let minus = glyphs(&sign)[0].0;
+    let declared = acas_expr::parse_canonical("x :∈ Real (-inf, 0)").expect("parses");
+    let interval = lay(&declared, None, &font);
+    assert!((gap_after(&interval, minus) - gap_after(&sign, minus)).abs() < 0.1);
+}

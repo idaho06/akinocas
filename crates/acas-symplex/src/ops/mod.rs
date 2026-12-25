@@ -4,7 +4,11 @@
 //! and [`declared`] checks solve's solutions against the request's declarations — none of them an
 //! operation of its own. `lists` and [`iterates`] evaluate the command-valued forms
 //! (the list generators, `solve`, `factor`, `expand`) before an operation maps over an
-//! expression; `commands` holds `solve` with `factor` and `expand`.
+//! expression; `commands` holds `solve` with `factor` and `expand`. [`piecewise`] holds the
+//! guards against handing symplex what it cannot hold — a `piecewise` condition with an
+//! undefined side, a list where a scalar is expected. [`special_values`] reads the matrix calls
+//! whose answer is the one for general parameter values and works out the warning that names
+//! the values to check.
 
 pub(crate) mod angle_scale;
 pub(crate) mod approximate;
@@ -22,26 +26,66 @@ pub(crate) mod integers;
 pub(crate) mod iterates;
 pub(crate) mod lists;
 pub(crate) mod matrix;
+pub(crate) mod piecewise;
 pub(crate) mod poly_roots;
 pub(crate) mod rational;
 pub(crate) mod simplify;
 pub(crate) mod solve;
 pub(crate) mod solve_general;
+pub(crate) mod special_values;
 pub(crate) mod trig;
 
 use acas_engine::{EngineError, EvalSettings};
-use acas_expr::{Expr, Head};
+use acas_expr::{Expr, Head, build};
 
 /// `expr` with the value of every node the engine's tree cannot hold, children first: the matrix
 /// pass on each node and, with `calculus`, the calculus pass before it, which collects its
 /// warnings there. Scalar parts keep their form: nothing is simplified, since cancelling a
-/// factor changes the solutions of an equation.
+/// factor changes the solutions of an equation. A sum/product whose body holds a generic matrix
+/// call over the index is decided before the walk descends into the body, which would evaluate
+/// the call once for general index values (see [`calculus::index_call`]).
 pub(crate) fn evaluate_operands(
     expr: &Expr,
     settings: &EvalSettings,
     mut calculus: Option<&mut Vec<String>>,
 ) -> Result<Expr, EngineError> {
-    expr.try_map_bottom_up(|node| {
+    fn go(
+        expr: &Expr,
+        settings: &EvalSettings,
+        calculus: &mut Option<&mut Vec<String>>,
+    ) -> Result<Expr, EngineError> {
+        if let Some(decided) = calculus::index_call(expr, settings) {
+            return match decided {
+                calculus::IndexCall::Held => Ok(expr.clone()),
+                calculus::IndexCall::Terms { terms, is_sum } => {
+                    let mut evaluated = Vec::with_capacity(terms.len());
+                    for term in &terms {
+                        evaluated.push(go(term, settings, calculus)?);
+                    }
+                    let combined = if is_sum {
+                        build::add(evaluated)
+                    } else {
+                        build::mul(evaluated)
+                    };
+                    passes(combined, settings, calculus)
+                }
+            };
+        }
+        let Expr::Node(head, children) = expr else {
+            return Ok(expr.clone());
+        };
+        let children = children
+            .iter()
+            .map(|child| go(child, settings, calculus))
+            .collect::<Result<Vec<_>, _>>()?;
+        passes(Expr::Node(head.clone(), children), settings, calculus)
+    }
+
+    fn passes(
+        node: Expr,
+        settings: &EvalSettings,
+        calculus: &mut Option<&mut Vec<String>>,
+    ) -> Result<Expr, EngineError> {
         // A leaf keeps its form: the passes run on nodes only.
         let Expr::Node(..) = &node else {
             return Ok(node);
@@ -51,7 +95,9 @@ pub(crate) fn evaluate_operands(
             None => node,
         };
         matrix::eval(node, settings)
-    })
+    }
+
+    go(expr, settings, &mut calculus)
 }
 
 /// The paired entries of two vectors of one length, or the paired cells, row by row, of two

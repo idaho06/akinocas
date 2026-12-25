@@ -4,10 +4,12 @@
 mod common;
 use common::*;
 
+use acas_engine::Assumption;
 use acas_engine::{
     AngleUnit, CancelToken, Engine, EngineOp, EngineResponse, EvalSettings, FactorAmount,
     Precision, SimplifyOptions,
 };
+use acas_expr::{Expr, Head, Name, print_canonical};
 use acas_symplex::SymplexEngine;
 
 fn run_simplify(text: &str) -> EngineResponse {
@@ -201,4 +203,99 @@ fn degree_mode_solve_evaluates_a_call_with_an_angle_argument() {
 fn a_call_holding_a_variable_is_not_evaluated_even_when_the_variable_cancels() {
     let got = simplify_with("gcd(x/x, 4)", AngleUnit::Radian, Precision::Exact);
     assert_eq!(got, "gcd(1, 4)");
+}
+
+#[test]
+fn the_calls_a_sum_or_product_produces_are_evaluated() {
+    for (input, expected) in [
+        ("sum(comb(5, k), k, 0, 2)", "16"),
+        ("sum(gcd(12, k), k, 2, 4)", "9"),
+        ("prod(perm(4, k), k, 1, 2)", "48"),
+        ("sum(mod(k, 3), k, 1, 5)", "6"),
+        ("sum(comb(5, k), k, 0, n)", "sum(comb(5, k), k, 0, n)"),
+    ] {
+        assert_eq!(canonical_one(run_simplify(input)), expected, "{input}");
+    }
+}
+
+/// Simplify with `n` declared a non-negative integer.
+fn run_simplify_counting(text: &str) -> EngineResponse {
+    run(
+        EngineOp::Simplify {
+            expr: typed(text),
+            options: SimplifyOptions::default(),
+        },
+        EvalSettings {
+            assumptions: ["n integer", "n >= 0"]
+                .iter()
+                .map(|text| Assumption::parse(text).expect("assumption"))
+                .collect(),
+            ..EvalSettings::default()
+        },
+    )
+}
+
+#[test]
+fn binomial_sums_have_a_closed_form() {
+    for (input, expected) in [
+        ("sum(comb(n, k), k, 0, n)", "2^n"),
+        ("sum(k*comb(n, k), k, 0, n)", "n*2^n/2"),
+        ("sum(comb(n, k)^2, k, 0, n)", "comb(2*n, n)"),
+    ] {
+        assert_eq!(
+            canonical_one(run_simplify_counting(input)),
+            expected,
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn a_binomial_sum_over_an_undeclared_limit_stays_as_typed() {
+    let text = "sum(comb(n, k), k, 0, n)";
+    assert_eq!(canonical_one(run_simplify(text)), text);
+}
+
+#[test]
+fn a_symbolic_comb_keeps_its_name() {
+    assert_eq!(canonical_one(run_simplify("comb(x, 2)")), "comb(x, 2)");
+    let expanded = one(EngineOp::Expand {
+        expr: typed("comb(x, 2) + (x + 1)^2"),
+        vars: Vec::new(),
+    });
+    assert!(expanded.contains("comb(x, 2)"), "{expanded}");
+    let factored = one(EngineOp::Factor {
+        expr: typed("x*comb(m, k) + comb(m, k)"),
+        amount: FactorAmount::Rational,
+        vars: Vec::new(),
+    });
+    assert!(factored.contains("comb(m, k)"), "{factored}");
+}
+
+#[test]
+fn a_comb_beyond_the_cap_answers_promptly() {
+    let started = std::time::Instant::now();
+    let response = run_simplify("comb(10^9, 5*10^8)");
+    assert!(response.is_ok(), "{response:?}");
+    assert!(started.elapsed().as_secs() < 10);
+}
+
+#[test]
+fn a_call_named_binomial_is_not_comb() {
+    let expr = Expr::Node(
+        Head::Call(Name::new("binomial")),
+        vec![typed("x"), typed("2")],
+    );
+    let response = run_default(EngineOp::Simplify {
+        expr: expr.clone(),
+        options: SimplifyOptions::default(),
+    });
+    assert_eq!(canonical_one(response), print_canonical(&expr));
+}
+
+#[test]
+fn a_perm_of_a_rational_is_its_falling_factorial() {
+    for (input, expected) in [("perm(3/2, 2)", "3/4"), ("perm(-1/2, 2)", "3/4")] {
+        assert_eq!(canonical_one(run_simplify(input)), expected, "{input}");
+    }
 }

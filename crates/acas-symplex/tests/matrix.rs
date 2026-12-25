@@ -218,3 +218,89 @@ fn a_vector_or_matrix_over_a_scalar_divides_every_entry() {
 fn a_vector_over_zero_stays() {
     assert_eq!(simplify("[1, 0]/0"), "[1, 0]/0");
 }
+
+/// A matrix-valued `piecewise` whose first condition holds.
+const DECIDED: &str = "piecewise([[1, 2], [3, 4]], 1 = 1)";
+
+/// A vector-valued `piecewise` with a condition no operation can decide, in a dot product.
+const UNDECIDED: &str = "piecewise([1, 2], x > 0, [3, 4]) . [1, 1]";
+
+fn expand_of(text: &str) -> EngineResponse {
+    run_default(EngineOp::Expand {
+        expr: typed(text),
+        vars: Vec::new(),
+    })
+}
+
+fn factor_of(text: &str) -> EngineResponse {
+    run_default(EngineOp::Factor {
+        expr: typed(text),
+        amount: FactorAmount::Rational,
+        vars: Vec::new(),
+    })
+}
+
+/// The verdict of a Check as canonical text, with its note when it has one.
+fn check_of(text: &str) -> (String, Option<String>) {
+    let output = run_default(EngineOp::Check(typed(text))).expect(text);
+    (print_canonical(&output.results[0]), output.note)
+}
+
+fn solve_of(text: &str) -> EngineResponse {
+    run_default(EngineOp::Solve {
+        expr: typed(text),
+        vars: Vec::new(),
+    })
+}
+
+#[test]
+fn every_operation_takes_the_value_of_a_decided_matrix_piecewise() {
+    let product = format!("{DECIDED} . [1, 1]");
+    for response in [run(&product), expand_of(&product), factor_of(&product)] {
+        assert_eq!(canonical_one(response), "[3, 7]");
+    }
+    let (verdict, note) = check_of(&format!("{product} = [3, 7]"));
+    assert_eq!((verdict.as_str(), note), ("true", None));
+    assert_eq!(
+        canonical_one(solve_of(&format!("{DECIDED} . [x, 1] = [3, 7]"))),
+        "[x = 1]"
+    );
+}
+
+#[test]
+fn a_false_condition_selects_the_else_matrix() {
+    assert_eq!(
+        simplify("piecewise([[1, 2], [3, 4]], 1 = 2, [[0, 0], [0, 0]]) . [1, 1]"),
+        "[0, 0]"
+    );
+}
+
+#[test]
+fn a_decided_vector_piecewise_takes_part_in_a_product() {
+    let (verdict, note) = check_of("piecewise([1, 2], 1 = 1, [3, 4]) . [1, 1] = 3");
+    assert_eq!((verdict.as_str(), note), ("true", None));
+}
+
+#[test]
+fn an_undecided_list_piecewise_stays_in_its_product() {
+    let expected = print_canonical(&typed(UNDECIDED));
+    for response in [run(UNDECIDED), expand_of(UNDECIDED), factor_of(UNDECIDED)] {
+        assert_eq!(canonical_one(response), expected);
+    }
+    let (_, note) = check_of(&format!("{UNDECIDED} = 3"));
+    assert_eq!(note.as_deref(), Some("could not decide"));
+    let (_, note) = check_of(&format!("{UNDECIDED} < 3"));
+    assert!(note.is_some());
+}
+
+#[test]
+fn solve_names_a_list_it_cannot_evaluate() {
+    let response = solve_of("piecewise([1, 2], x > 0, [3, 4]) . [x, 1] = 3");
+    match response {
+        Err(EngineError::Unsupported(message)) => assert_eq!(
+            message,
+            "the equation holds a vector or matrix that cannot be evaluated"
+        ),
+        other => panic!("{other:?}"),
+    }
+}

@@ -7,7 +7,6 @@ use acas_engine::{
     SimplifyOptions, TrigMode,
 };
 use acas_expr::build::{add, int, mul, neg, sym};
-use acas_expr::names::is_piecewise_function;
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -16,8 +15,8 @@ use symplex::prelude::Ex;
 use symplex::tree::ExprTree;
 
 use crate::context::{
-    all_names, declare, declared_context, declared_in_request, free_names, from_ex,
-    has_free_variable, math, new_context, single_var, to_ex,
+    all_names, declare, declared_context, declared_in_request, free_names, from_ex, math,
+    new_context, single_var, to_ex,
 };
 use crate::{present, to_tree};
 
@@ -83,37 +82,114 @@ pub(crate) fn joined_warnings(warnings: &[String]) -> Option<String> {
     (!distinct.is_empty()).then(|| distinct.join("; "))
 }
 
-/// Walks `expr` bottom-up (children first), running the calculus, then the matrix, then the
-/// integer pass on every node. The calculus pass collects its warnings in `warnings`.
+/// Walks `expr` bottom-up (children first), running on every node the calculus pass, then —
+/// for a binder node — the integer evaluation of its value, then the matrix pass, then the
+/// integer pass. The calculus pass collects its warnings in `warnings`. A sum/product whose
+/// body holds a generic matrix call over the index is decided before the walk descends into
+/// the body, which would evaluate the call once for general index values (see
+/// [`super::calculus::index_call`]).
 fn walk(
     expr: &Expr,
     settings: &EvalSettings,
     warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
-    expr.try_map_bottom_up(|node| {
-        let node = super::calculus::eval(node, settings, warnings)?;
-        let node = super::matrix::eval(node, settings)?;
-        Ok(super::integers::eval(&node, settings).unwrap_or(node))
-    })
+    if let Some(decided) = super::calculus::index_call(expr, settings) {
+        return match decided {
+            super::calculus::IndexCall::Held => Ok(expr.clone()),
+            super::calculus::IndexCall::Terms { terms, is_sum } => {
+                let mut evaluated = Vec::with_capacity(terms.len());
+                for term in &terms {
+                    evaluated.push(walk(term, settings, warnings)?);
+                }
+                let combined = if is_sum {
+                    add(evaluated)
+                } else {
+                    mul(evaluated)
+                };
+                passes(combined, true, settings, warnings)
+            }
+        };
+    }
+    let Expr::Node(head, children) = expr else {
+        return Ok(expr.clone());
+    };
+    let children = children
+        .iter()
+        .map(|child| walk(child, settings, warnings))
+        .collect::<Result<Vec<_>, _>>()?;
+    passes(
+        Expr::Node(head.clone(), children),
+        head.is_binder(),
+        settings,
+        warnings,
+    )
 }
 
-/// Simplifies one non-relation expression in a fresh symplex context with its free variables
-/// declared (see [`declared_context`]): the Branch rewrite of numeric roots, then for
-/// `Branch::Any` the force-denesting of powers (see [`force_denest`]), then the evaluation of
-/// the positive integer powers of numeric complex bases (see [`eval_complex_powers`]), the
-/// rectangular form of complex quotients and of `abs` (see [`super::complex::rectangular`]), then —
-/// in the main context — the conversion (see [`to_ex`]),
-/// `simplify()`, the half-turn reduction of an integer multiple of pi inside a trig argument
-/// (see [`super::trig::reduce_half_turns`], simplified once more when it reduces something),
-/// the radical evaluation of the angle functions at special denominators
-/// (see [`super::trig::evaluate_special_angles`], simplified once more when it evaluates
-/// something), the Trigonometry step, the Logarithm step, the rational pass
-/// (see [`super::rational::pass`]), convert back, the split of every function of a complex
-/// constant into `re + im*i` (see [`super::complex_args::pass`], which re-simplifies the
-/// result once when it rewrote anything), the quotient-plus-remainder
-/// expansion of a sum with a quotient term (see [`expand_quotient_sum`]), present. The roots
-/// are rewritten first so that their values are simplified with the rest
-/// (`2*(-8)^(1/3)` → `2 + 2*sqrt(3)*i`). The time limit is enforced by the worker process.
+/// The per-node passes of [`walk`] on a node whose children are already walked: the calculus
+/// pass, then — for a binder node — the integer evaluation of its value (a binder's value can
+/// hold integer calls anywhere below its top node, such as the terms of a sum), then the
+/// matrix pass, then the integer pass.
+fn passes(
+    node: Expr,
+    binder: bool,
+    settings: &EvalSettings,
+    warnings: &mut Vec<String>,
+) -> Result<Expr, EngineError> {
+    let node = super::calculus::eval(node, settings, warnings)?;
+    let node = if binder {
+        super::integers::evaluate(&node, settings).unwrap_or(node)
+    } else {
+        node
+    };
+    let node = super::matrix::eval(node, settings)?;
+    Ok(super::integers::eval(&node, settings).unwrap_or(node))
+}
+
+/// Simplifies one non-relation expression: a node with a vector or matrix below it is simplified
+/// structurally, keeping its head and shape; any other node goes through the shared guard (see
+/// [`super::piecewise::map_held`]) and then the symplex pipeline (see [`simplify_pipeline`]).
+fn simplify_one(
+    expr: &Expr,
+    options: &SimplifyOptions,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    // A vector or matrix — or any node with one below it (an echoed singular matrix power, a
+    // sum of a matrix and a scalar) — has no symplex tree: it is simplified structurally, entry
+    // by entry, keeping its head and shape.
+    if let Expr::Node(head, children) = expr
+        && super::matrix::holds_list(expr)
+    {
+        if super::piecewise::is_piecewise_head(head) {
+            return super::piecewise::resolve_piecewise(expr, settings, &|value| {
+                simplify_one(value, options, settings)
+            });
+        }
+        let children = children
+            .iter()
+            .map(|child| simplify_one(child, options, settings))
+            .collect::<Result<Vec<_>, EngineError>>()?;
+        return Ok(Expr::Node(head.clone(), children));
+    }
+    super::piecewise::map_held(expr, settings, &|e| simplify_pipeline(e, options, settings))
+}
+
+/// The symplex pipeline of [`simplify_one`], for a part with no vector or matrix below it and
+/// no held `piecewise` (see [`super::piecewise::map_held`]): the Branch rewrite of numeric
+/// roots, then for `Branch::Any` the force-denesting of powers (see [`force_denest`]), then
+/// the evaluation of the positive integer powers of numeric complex bases (see
+/// [`eval_complex_powers`]), the rectangular form of complex quotients and of `abs` (see
+/// [`super::complex::rectangular`]), then — in the main context — the conversion (see
+/// [`to_ex`]), `simplify()`, the half-turn reduction of an integer multiple of pi inside a trig
+/// argument (see [`super::trig::reduce_half_turns`], simplified once more when it reduces
+/// something), the radical evaluation of the angle functions at special denominators (see
+/// [`super::trig::evaluate_special_angles`], simplified once more when it evaluates something),
+/// the Trigonometry step, the Logarithm step, the rational pass (see
+/// [`super::rational::pass`]), convert back, the split of every function of a complex constant
+/// into `re + im*i` (see [`super::complex_args::pass`], which re-simplifies the result once
+/// when it rewrote anything), the quotient-plus-remainder expansion of a sum with a quotient
+/// term (see [`expand_quotient_sum`]), present. The roots are rewritten first so that their
+/// values are simplified with the rest (`2*(-8)^(1/3)` → `2 + 2*sqrt(3)*i`). The time limit is
+/// enforced by the worker process.
 ///
 /// Trigonometry: Auto adds nothing; Expand is the fixed-point trig expander (see
 /// [`super::trig::expand`]), which reaches sines and cosines of single symbols — `tan`/`cot` of
@@ -123,27 +199,11 @@ fn walk(
 /// Auto adds nothing; Expand is `expand_log()`, valid
 /// only for the declared domains (`ln(a*b)` splits when `a, b > 0` are declared, else it
 /// stays); Collect is `log_combine().simplify()`.
-fn simplify_one(
+fn simplify_pipeline(
     expr: &Expr,
     options: &SimplifyOptions,
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
-    // A vector or matrix — or any node with one below it (an echoed singular matrix power, a
-    // sum of a matrix and a scalar) — has no symplex tree: it is simplified structurally, entry
-    // by entry, keeping its head and shape. So is a node holding a `piecewise` with an undefined
-    // condition: symplex would decide that condition and drop its case.
-    if let Expr::Node(head, children) = expr
-        && (expr.any(super::matrix::is_matrix) || has_undefined_condition(expr, settings))
-    {
-        if matches!(head, Head::Fn(name) if is_piecewise_function(name.as_str())) {
-            return simplify_piecewise(expr, head, children, options, settings);
-        }
-        let children = children
-            .iter()
-            .map(|child| simplify_one(child, options, settings))
-            .collect::<Result<Vec<_>, EngineError>>()?;
-        return Ok(Expr::Node(head.clone(), children));
-    }
     let rewritten = branch_rewrite(expr, options.branch)?;
     let rewritten = match options.branch {
         Branch::Any => force_denest(&rewritten, settings)?,
@@ -183,84 +243,6 @@ fn simplify_one(
         None => expr,
     };
     Ok(present(expr))
-}
-
-/// A `piecewise` with list values. Its conditions are decided, never simplified as values, since
-/// a condition simplified to a truth value does not convert back to a condition: the first one
-/// between numbers that holds, with every earlier one false, selects its value, and so does the
-/// `else` value when all are false. Otherwise the call stays, its values simplified.
-fn simplify_piecewise(
-    node: &Expr,
-    head: &Head,
-    args: &[Expr],
-    options: &SimplifyOptions,
-    settings: &EvalSettings,
-) -> Result<Expr, EngineError> {
-    let (pairs, otherwise) = args.as_chunks::<2>();
-    let mut open = false;
-    for [value, condition] in pairs {
-        match decide(condition, settings) {
-            Some(true) => return simplify_one(value, options, settings),
-            Some(false) => {}
-            // No later condition selects a value once one is undecided.
-            None => {
-                open = true;
-                break;
-            }
-        }
-    }
-    if !open {
-        return match otherwise {
-            [value] => simplify_one(value, options, settings),
-            _ => Ok(node.clone()),
-        };
-    }
-    // Values are at the even positions, the `else` value included.
-    let args = args
-        .iter()
-        .enumerate()
-        .map(|(i, arg)| {
-            if i % 2 == 0 {
-                simplify_one(arg, options, settings)
-            } else {
-                Ok(arg.clone())
-            }
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Expr::Node(head.clone(), args))
-}
-
-/// Whether `expr` is or contains a `piecewise` with a condition that has an undefined side.
-fn has_undefined_condition(expr: &Expr, settings: &EvalSettings) -> bool {
-    let undefined = |condition: &Expr| {
-        let Expr::Node(head, sides) = condition else {
-            return false;
-        };
-        head.is_relation()
-            && declared_context(condition, settings).is_ok_and(|ctx| {
-                sides
-                    .iter()
-                    .any(|side| to_ex(&ctx, side).is_ok_and(|ex| super::check::is_undefined(&ex)))
-            })
-    };
-    expr.any(|node| {
-        matches!(node, Expr::Node(Head::Fn(name), args)
-            if is_piecewise_function(name.as_str())
-                && args.iter().skip(1).step_by(2).any(undefined))
-    })
-}
-
-/// Whether a condition between numbers holds; `None` when it has a free variable or Check
-/// cannot tell.
-fn decide(condition: &Expr, settings: &EvalSettings) -> Option<bool> {
-    if has_free_variable(condition) {
-        return None;
-    }
-    match super::check::decide(condition, settings).ok()? {
-        super::check::Verdict::True => Some(true),
-        super::check::Verdict::False => Some(false),
-        super::check::Verdict::Undecided(_) => None,
-    }
 }
 
 // ---------------------------------------------------------------- Branch::Any denesting

@@ -417,10 +417,28 @@ fn mathml_shows_the_bounds_after_a_space() {
     }
     let negative = print_mathml(&p("b :∈ Real (-inf, 5]"), None, &MathTheme::default());
     assert!(
-        negative.contains("<mo>−</mo><mi>∞</mi><mo>,</mo><mn>5</mn>"),
+        negative.contains("<mo form=\"prefix\">−</mo><mi>∞</mi><mo>,</mo><mn>5</mn>"),
         "{negative}"
     );
     assert!(negative.contains("<mo>]</mo>"), "{negative}");
+}
+
+/// A minus inside an interval is a sign, not the space-padded operator of a subtraction.
+#[test]
+fn mathml_writes_the_minus_of_a_bound_as_a_prefix() {
+    for (text, row) in [
+        (
+            "x :∈ Real (-inf, 0)",
+            "<mo form=\"prefix\">−</mo><mi>∞</mi><mo>,</mo><mn>0</mn>",
+        ),
+        (
+            "b :∈ Real (-3, -1]",
+            "<mo form=\"prefix\">−</mo><mn>3</mn><mo>,</mo><mo form=\"prefix\">−</mo><mn>1</mn>",
+        ),
+    ] {
+        let ml = print_mathml(&p(text), None, &MathTheme::default());
+        assert!(ml.contains(row), "{row} in {ml}");
+    }
 }
 
 // ---------------------------------------------------------------- exact numbers

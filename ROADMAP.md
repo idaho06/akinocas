@@ -1,6 +1,6 @@
 # Roadmap to 2.0
 
-AkinoCAS 1.1 covers algebra, calculus, matrices, lists, definitions, 2D plots, a library of
+AkinoCAS 1.x covers algebra, calculus, matrices, lists, definitions, 2D plots, a library of
 definitions, comments, guided demos, files and the MCP server. This is what is missing and where the project could go for 2.0. It is a list of directions,
 not a schedule or a promise; the order inside a group is not a priority.
 
@@ -38,8 +38,6 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Better solving**: more closed forms.
 - **Solving by cases**: a parameter inside `rank`, `nullspace`, `row_reduce` or `eigenvectors`
   solved for the special values where a pivot vanishes, instead of refused.
-- **Symbolic linear systems of any size**: the generic solution of three equations with symbolic
-  coefficients, not only of two.
 - **A verdict for numeric relations**: simplifying a relation between numbers says true or false,
   as `check` does.
 - **Subscripted names** such as `x0` and `a1` read as one name in character mode, or a warning

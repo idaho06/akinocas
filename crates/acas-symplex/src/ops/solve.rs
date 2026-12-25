@@ -28,15 +28,15 @@ use crate::context::{
 };
 use crate::present::{contains_sym, present};
 
-use super::matrix::is_matrix;
+use super::matrix::{holds_list, is_matrix};
 use super::{poly_roots, rational, same_shape_cells};
 
 /// The matrix functions that evaluate, with parameters, to their value for general parameters:
 /// their pivots are taken to be nonzero, which a special value of a parameter can break.
-const GENERIC_CALLS: [&str; 4] = ["rank", "nullspace", "row_reduce", "eigenvectors"];
+pub(crate) const GENERIC_CALLS: [&str; 4] = ["rank", "nullspace", "row_reduce", "eigenvectors"];
 
 /// The warning of a solution list that a periodic equation leaves partial.
-const PERIODIC_WARNING: &str =
+pub(crate) const PERIODIC_WARNING: &str =
     "periodic equation: only its principal solutions are listed; try General solve";
 
 /// What this operation adds to the engine's capabilities: the operation itself.
@@ -52,12 +52,26 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 ///
 /// `asked` is `expr` before evaluation. Without `vars`, its names are unknowns of a vector or
 /// matrix equality too: evaluating a product drops a name whose coefficients are all zero.
+///
+/// An expression holding a `piecewise` condition with an undefined side — the equation, any
+/// equation of a system, an inequality — is answered as typed, as the single result: the
+/// condition has no truth value, and symplex would decide it (see
+/// [`super::piecewise::holds_undefined`]).
 pub(crate) fn run(
     expr: &Expr,
     asked: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
 ) -> EngineResponse {
+    if super::piecewise::holds_undefined(expr, settings)
+        || super::piecewise::holds_undefined(asked, settings)
+    {
+        return Ok(EngineOutput {
+            results: vec![asked.clone()],
+            note: None,
+            warning: None,
+        });
+    }
     match expr {
         // A list of equations takes its names from what evaluating leaves.
         Expr::Node(Head::Vector, _) => solve_system(expr, expr, vars, settings),
@@ -258,6 +272,7 @@ pub(crate) fn solve_equation(
     // The sides are decided before the context is created (error precedence): `≠` is refused
     // even when declaring the unknown would fail.
     let equation_ast = equation(expr)?;
+    refuse_held_list(expr)?;
     let ctx = new_context();
     // One absolute value over the reals is two linear branches, so the unknown keeps real;
     // declared complex, `abs(x - 1) = 3` is a circle symplex cannot list. A request that
@@ -427,7 +442,9 @@ fn solve_system(
     declare_except(&ctx, system, settings, &unknowns)?;
     let mut equations = Vec::with_capacity(items.len());
     for item in items {
-        equations.push(equation(item)?.to_ex(&ctx)?);
+        let equation = equation(item)?;
+        refuse_held_list(item)?;
+        equations.push(equation.to_ex(&ctx)?);
     }
     let var_exs: Vec<Ex> = unknowns.iter().map(|&name| ctx.symbol(name)).collect();
     // The linear attempt first, with the unknowns reversed (see the function docs); the
@@ -653,6 +670,17 @@ pub(crate) fn equation(item: &Expr) -> Result<Equation<'_>, EngineError> {
         )),
         _ => Ok(Equation::Whole(item)),
     }
+}
+
+/// Refuses an equation holding a list where a scalar is expected — one the matrix pass left
+/// unevaluated: no symplex tree holds it, so the equation cannot be solved.
+pub(crate) fn refuse_held_list(expr: &Expr) -> Result<(), EngineError> {
+    if holds_list(expr) {
+        return Err(EngineError::Unsupported(
+            "the equation holds a vector or matrix that cannot be evaluated".into(),
+        ));
+    }
+    Ok(())
 }
 
 impl Equation<'_> {

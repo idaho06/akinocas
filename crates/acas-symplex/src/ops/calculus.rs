@@ -29,7 +29,7 @@ use symplex::expr::Ex;
 use super::matrix::is_matrix;
 use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
-    all_names, declare_forced, declared_context, free_names, from_ex, new_context, to_ex,
+    all_names, declare_forced, declared_context, free_names, from_ex, new_context, to_ex, to_ex_in,
 };
 use crate::present::{contains_sym, infinity, is_zero};
 use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
@@ -39,12 +39,18 @@ use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 /// is mapped element by element (see [`eval_elementwise`]). A node symplex cannot evaluate — an
 /// integral with no closed form, a divergent limit, a series it cannot compute — stays as it
 /// was; a definite integral symplex refuses may instead get the `F(b) - F(a)` fallback answer
-/// (see [`fallback`]), which pushes [`FALLBACK_WARNING`] to `warnings`.
+/// (see [`fallback`]), which pushes [`FALLBACK_WARNING`] to `warnings`. A binder holding a
+/// `piecewise` with an undefined condition stays exactly as typed (see [`super::piecewise`]).
 pub(crate) fn eval(
     expr: Expr,
     settings: &EvalSettings,
     warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
+    if matches!(&expr, Expr::Node(head, _) if head.is_binder())
+        && super::piecewise::holds_undefined(&expr, settings)
+    {
+        return Ok(expr);
+    }
     match &expr {
         Expr::Node(head, children)
             if head.is_binder() && children.first().is_some_and(is_matrix) =>
@@ -752,7 +758,10 @@ fn eval_taylor(
 /// `Sum [f, k, a, b]` (`is_sum`) or `Product [f, k, a, b]`: symplex's `summation` or
 /// `product_over` of `f` for `k` from `a` to `b`, either bound possibly infinite. An index that
 /// is not a symbol stays unchanged; what symplex cannot compute comes back unevaluated and the
-/// node is kept.
+/// node is kept. With both limits numeric, the body converts with the index among the
+/// numeric-limit indices (see [`crate::to_tree::to_tree_in`]): a `comb` call whose only variable
+/// is the index stays unknown to symplex, which enumerates a short range term by term, and the
+/// integer pass values the small calls once the index is substituted.
 fn eval_sum_or_product(
     node: &Expr,
     children: &[Expr],
@@ -762,14 +771,127 @@ fn eval_sum_or_product(
     let [body, Expr::Sym(name), lower, upper] = children else {
         return Ok(node.clone());
     };
-    let (ctx, parts) = setup(node, &[body, lower, upper], settings)?;
-    let var = ctx.symbol(name.as_str());
-    let result = if is_sum {
-        parts[0].summation(&var, &parts[1], &parts[2])
+    let ctx = declared_context(node, settings)?;
+    let name_str = name.as_str();
+    let indices: &[&str] = if crate::to_tree::numeric_limits(lower, upper) {
+        &[name_str]
     } else {
-        parts[0].product_over(&var, &parts[1], &parts[2])
+        &[]
+    };
+    let body = to_ex_in(&ctx, body, indices)?;
+    let var = ctx.symbol(name_str);
+    let lower = to_ex(&ctx, lower)?;
+    let upper = to_ex(&ctx, upper)?;
+    let result = if is_sum {
+        body.summation(&var, &lower, &upper)
+    } else {
+        body.product_over(&var, &lower, &upper)
     };
     finish(node, &result)
+}
+
+/// The most terms a sum/product over a matrix call evaluates term by term.
+const MAX_INDEX_TERMS: u64 = 1000;
+
+/// The decision of [`index_call`] for a sum/product node.
+pub(crate) enum IndexCall {
+    /// The limits are not a short integer range: the node stays as typed, its body not walked.
+    Held,
+    /// The body with each index value substituted, in range order; the caller evaluates the
+    /// terms and combines them with the node's head.
+    Terms { terms: Vec<Expr>, is_sum: bool },
+}
+
+/// A sum/product whose body holds a call of [`super::solve::GENERIC_CALLS`] over the index,
+/// decided before the walk descends into the body — which would evaluate the call once for
+/// general index values, a wrong answer at the special index values. With both limits integer
+/// numbers spanning at most [`MAX_INDEX_TERMS`] terms, [`IndexCall::Terms`] with the body at
+/// each index value; otherwise [`IndexCall::Held`]. The same holds for a sum/product whose
+/// index is in the limits of such a sum inside it. Any other binder around a held node is held.
+/// `None` for every other node, and for a node
+/// holding a `piecewise` condition with an undefined side, which stays as typed either way (see
+/// [`super::piecewise::holds_undefined`]).
+pub(crate) fn index_call(node: &Expr, settings: &EvalSettings) -> Option<IndexCall> {
+    let Expr::Node(head, children) = node else {
+        return None;
+    };
+    if !head.is_binder() {
+        return None;
+    }
+    if super::piecewise::holds_undefined(node, settings) {
+        return None;
+    }
+    // A binder converts its body to symplex, which holds no matrix: around a sum or product
+    // that stays as typed, it stays as typed too.
+    let held = || holds_held(children.first()?, settings).then_some(IndexCall::Held);
+    let is_sum = match head {
+        Head::Sum => true,
+        Head::Product => false,
+        _ => return held(),
+    };
+    let [body, Expr::Sym(index), lower, upper] = children.as_slice() else {
+        return None;
+    };
+    // The body must hold a generic matrix call whose argument mentions the index free of the
+    // binders around it.
+    let mut found = Vec::new();
+    super::special_values::collect_calls(body, &mut Vec::new(), &mut found, settings);
+    let over_index = found.iter().any(|(_, arg, bound)| {
+        free_names(arg).contains(index.as_str())
+            && !bound.iter().any(|name| name.as_str() == index.as_str())
+    });
+    if !over_index && !limits_over_index(body, index.as_str(), settings) {
+        return held();
+    }
+    let (Some(lo), Some(hi)) = (integer_limit(lower), integer_limit(upper)) else {
+        return Some(IndexCall::Held);
+    };
+    let span = &hi - &lo + 1;
+    if span < BigInt::from(0) || span > BigInt::from(MAX_INDEX_TERMS) {
+        return Some(IndexCall::Held);
+    }
+    let mut terms = Vec::new();
+    let mut value = lo;
+    while value <= hi {
+        terms.push(substitute(
+            body,
+            &[(Expr::Sym(index.clone()), Expr::Int(value.clone()))],
+        ));
+        value += 1;
+    }
+    Some(IndexCall::Terms { terms, is_sum })
+}
+
+/// Whether some node of `expr` is one [`index_call`] holds.
+fn holds_held(expr: &Expr, settings: &EvalSettings) -> bool {
+    let Expr::Node(_, children) = expr else {
+        return false;
+    };
+    matches!(index_call(expr, settings), Some(IndexCall::Held))
+        || children.iter().any(|child| holds_held(child, settings))
+}
+
+/// Whether `expr` has a sum or product that [`index_call`] holds and whose limits mention
+/// `index`: substituting a value of `index` can give it the integer limits it needs.
+fn limits_over_index(expr: &Expr, index: &str, settings: &EvalSettings) -> bool {
+    let Expr::Node(head, children) = expr else {
+        return false;
+    };
+    let here = matches!(head, Head::Sum | Head::Product)
+        && matches!(index_call(expr, settings), Some(IndexCall::Held))
+        && children
+            .iter()
+            .skip(2)
+            .any(|limit| free_names(limit).contains(index));
+    here || children
+        .iter()
+        .any(|child| limits_over_index(child, index, settings))
+}
+
+/// The integer value of a sum/product limit: an exact integer number, else `None`.
+fn integer_limit(expr: &Expr) -> Option<BigInt> {
+    let value = numeric_value(expr)?;
+    value.is_integer().then(|| value.numer().clone())
 }
 
 /// The shared start of every calculus evaluation: a fresh context with `node`'s free variables

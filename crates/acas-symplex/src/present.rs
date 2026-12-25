@@ -51,6 +51,19 @@ pub fn present(expr: Expr) -> Expr {
     negative_fractions_as_typed(present_inner(expr), true)
 }
 
+/// `expr` with same-head `Add` and `Mul` groups flattened (rule 5), bottom-up, and nothing
+/// else changed: no term or factor is reordered. A structural rebuild that maps an
+/// expression's parts in place produces nested groups; this gives them the canonical flat
+/// shape without the reordering [`present`] would apply.
+pub(crate) fn flatten_groups(expr: Expr) -> Expr {
+    expr.map_bottom_up(|node| match node {
+        Expr::Node(head @ (Head::Add | Head::Mul), children) => {
+            Expr::Node(head.clone(), flatten(children, &head))
+        }
+        other => other,
+    })
+}
+
 /// The rules above, bottom-up.
 fn present_inner(expr: Expr) -> Expr {
     match expr {

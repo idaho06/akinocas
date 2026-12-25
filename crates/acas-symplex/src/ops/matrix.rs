@@ -10,12 +10,17 @@
 //! Everything else is returned unchanged. A vector is one row by default, but as the right
 //! operand of a matrix product it is a column, and `vector * vector` is the dot product, a
 //! scalar.
+//!
+//! A list-valued `piecewise` whose conditions decide is resolved to its selected value before
+//! anything else, since its values are lists no symplex tree holds (see
+//! [`super::piecewise::resolve_piecewise`]). A node that still holds a list where a scalar is
+//! expected stays as typed (see [`holds_pending_list`]).
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{
     self, add, eq, int, matrix as matrix_node, mul, neg, pow, sym, vector as vector_node,
 };
-use acas_expr::names::{CONSTANTS, MATRIX_FUNCTIONS};
+use acas_expr::names::CONSTANTS;
 use acas_expr::{Expr, Head, Name, free_variable_names};
 use num_bigint::{BigInt, Sign};
 use symplex::context::Context;
@@ -32,18 +37,38 @@ use crate::ops::lists::reduce_number;
 const MAX_IDENTITY_SIZE: u64 = 100;
 
 /// Evaluates the vector and matrix arithmetic of `expr` in a fresh symplex context (the
-/// children are already evaluated: Simplify's walk is bottom-up). A node without a vector or
-/// matrix operand — a matrix function of a symbol such as `det(A)` included —, a sum mixing a
-/// matrix and a scalar, a non-integer matrix power, a quotient whose numerator is not a
-/// scalar or whose denominator is not a matrix (a vector or matrix over a scalar excepted, see
-/// [`eval_scaled_down`]), and a singular matrix inverse stay unchanged;
-/// a shape mismatch is a math error. A node holding the empty list `[]` anywhere also stays
+/// children are already evaluated: Simplify's walk is bottom-up). A list-valued `piecewise`
+/// whose conditions decide is first resolved to its selected value (see
+/// [`super::piecewise::resolve_piecewise`]); a node holding a `piecewise` condition with an
+/// undefined side stays as typed, since converting its entries would hand symplex a condition
+/// between NaN sides, which it decides (see [`super::piecewise::holds_undefined`]). A node
+/// without a vector or matrix operand — a matrix function of a symbol such as `det(A)`
+/// included —, a sum mixing a matrix and a scalar, a non-integer matrix power, a quotient whose
+/// numerator is not a scalar or whose denominator is not a matrix (a vector or matrix over a
+/// scalar excepted, see [`eval_scaled_down`]), a singular matrix inverse, and a node still
+/// holding a list where a scalar is expected (see [`holds_pending_list`]) stay unchanged; a
+/// shape mismatch is a math error. A node holding the empty list `[]` anywhere also stays
 /// unchanged: no symplex matrix has zero entries (see [`contains_empty_list`]). The vector and
 /// matrix calls that fit their form are evaluated by [`eval_call`]. A list whose entries have
 /// become rows of one length is the matrix they spell (see [`build::list`]).
 pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     // The cheap test of the node's own shape comes first: looking for `[]` walks the subtree.
     if !may_evaluate(&expr) || contains_empty_list(&expr) {
+        return Ok(expr);
+    }
+    // A node holding a `piecewise` condition with an undefined side stays as typed: converting
+    // its entries would hand symplex the condition between NaN sides, which it decides (see
+    // [`super::piecewise::holds_undefined`]).
+    if super::piecewise::holds_undefined(&expr, settings) {
+        return Ok(expr);
+    }
+    if let Expr::Node(head, args) = &expr
+        && super::piecewise::is_piecewise_head(head)
+        && super::piecewise::values_hold_list(args)
+    {
+        return super::piecewise::select(&expr, settings);
+    }
+    if holds_pending_list(&expr) {
         return Ok(expr);
     }
     if let Some(child) = negated_matrix(&expr) {
@@ -331,7 +356,7 @@ fn eval_call(
 ) -> Result<Expr, EngineError> {
     // A cell such as `element(A, r, 1)` with `r` still free stands for a number that only a
     // later substitution gives, so the function waits for it.
-    let ready = |arg: &Expr| is_matrix(arg) && !holds_pending_cell(arg);
+    let ready = |arg: &Expr| is_matrix(arg) && !entries_hold_list(arg);
     match (name.as_str(), children) {
         ("det", [arg]) if ready(arg) => eval_det(arg, settings),
         ("row_reduce", [arg]) if ready(arg) => eval_row_reduce(arg, settings),
@@ -354,25 +379,6 @@ fn eval_call(
         ("identity_matrix", [n]) => eval_identity_matrix(node, n, settings),
         ("cross", [u, v]) => eval_cross(node, u, v),
         _ => Ok(node.clone()),
-    }
-}
-
-/// Whether `arg` is a matrix with a cell that still holds a matrix function call on a list, such
-/// as `element` with a free index: cells are evaluated before the matrix, so such a call waits for
-/// a generator's substitution.
-fn holds_pending_cell(arg: &Expr) -> bool {
-    let pending = |cell: &Expr| {
-        cell.any(|node| {
-            matches!(node, Expr::Node(Head::Fn(name), args)
-                if MATRIX_FUNCTIONS.contains(&name.as_str())
-                    && args.first().is_some_and(is_matrix))
-        })
-    };
-    match arg {
-        Expr::Node(Head::Matrix, rows) => rows
-            .iter()
-            .any(|row| matches!(row, Expr::Node(Head::Vector, cells) if cells.iter().any(pending))),
-        _ => false,
     }
 }
 
@@ -664,7 +670,10 @@ fn eval_cross(node: &Expr, u: &Expr, v: &Expr) -> Result<Expr, EngineError> {
 
 /// A fresh context with `arg`'s free variables declared (see [`declared_context`]), and the
 /// vector or matrix `arg` converted in it, with whether `arg` was a vector.
-fn matrix_arg(arg: &Expr, settings: &EvalSettings) -> Result<(Context, Matrix, bool), EngineError> {
+pub(crate) fn matrix_arg(
+    arg: &Expr,
+    settings: &EvalSettings,
+) -> Result<(Context, Matrix, bool), EngineError> {
     let ctx = declared_context(arg, settings)?;
     let (m, is_vector) = to_matrix(&ctx, arg)?;
     Ok((ctx, m, is_vector))
@@ -673,6 +682,71 @@ fn matrix_arg(arg: &Expr, settings: &EvalSettings) -> Result<(Context, Matrix, b
 /// Whether `expr` is a `Vector` or `Matrix` node.
 pub(crate) fn is_matrix(expr: &Expr) -> bool {
     matches!(expr, Expr::Node(Head::Vector | Head::Matrix, _))
+}
+
+/// Whether `expr` is or contains a vector or matrix node anywhere — a value no symplex tree
+/// can hold, so no scalar conversion (`to_ex`) accepts it.
+pub(crate) fn holds_list(expr: &Expr) -> bool {
+    expr.any(is_matrix)
+}
+
+/// Whether any entry of the vector or matrix node `expr` contains a list below itself — an
+/// entry that still waits for a substitution, so the node has no symplex matrix form yet. An
+/// entry that is itself a list is a row or a nested list, which the node's own shape check
+/// ([`refuse_nested_lists`]) refuses.
+fn entries_hold_list(expr: &Expr) -> bool {
+    let below = |entry: &Expr| match entry {
+        Expr::Node(_, children) => children.iter().any(holds_list),
+        _ => false,
+    };
+    match expr {
+        Expr::Node(Head::Vector, items) => items.iter().any(below),
+        Expr::Node(Head::Matrix, rows) => rows.iter().any(entries_hold_list),
+        _ => false,
+    }
+}
+
+/// Whether `expr` holds a list where a scalar is expected: an operand or entry that still
+/// contains a vector or matrix node — an undecided list-valued `piecewise`, an `element` or
+/// other matrix call with a free index —, which no symplex conversion can hold. Such a node
+/// stays as typed until a substitution resolves the list and the final walk evaluates it. A
+/// child that is itself a vector or matrix node is a matrix operand, not a scalar one — its
+/// own entries are checked at its own node, bottom-up. The arms mirror [`eval`]'s dispatch:
+/// each head `eval` rewrites has the arm that guards its operands.
+fn holds_pending_list(expr: &Expr) -> bool {
+    // The operand a child stands for: a `Neg` of a matrix is that matrix.
+    fn operand(child: &Expr) -> &Expr {
+        negated_matrix(child).unwrap_or(child)
+    }
+    // A matrix operand still waits when its entries hold a list, any other operand when it
+    // holds one anywhere.
+    let pending = |e: &Expr| {
+        if is_matrix(e) {
+            entries_hold_list(e)
+        } else {
+            holds_list(e)
+        }
+    };
+    match expr {
+        Expr::Node(Head::Vector | Head::Matrix, _) => entries_hold_list(expr),
+        // A scalar among the matrices is never converted (see [`eval_add`]), so only a matrix
+        // operand's entries can still wait here.
+        Expr::Node(Head::Add, children) => children
+            .iter()
+            .any(|child| entries_hold_list(operand(child))),
+        Expr::Node(Head::Mul, children) => children.iter().any(|child| pending(operand(child))),
+        Expr::Node(Head::Neg | Head::Transpose, children) => children.iter().any(entries_hold_list),
+        Expr::Node(Head::Pow, children) => {
+            matches!(children.as_slice(), [base, _] if entries_hold_list(base))
+        }
+        Expr::Node(Head::Div, children) => match children.as_slice() {
+            [a, b] => pending(a) || pending(b),
+            _ => false,
+        },
+        // A call's arguments are guarded where they are converted: the matrix functions by
+        // the `ready` test in [`eval_call`], the others work on the syntax tree directly.
+        _ => false,
+    }
 }
 
 /// Whether any child is a vector or matrix operand, a `Neg` of one included.

@@ -8,7 +8,7 @@ use acas_engine::{
 };
 use acas_expr::build::sym;
 use acas_expr::names::{reserved_bound_variable, reserved_variable_message};
-use acas_expr::{Expr, Head, Name};
+use acas_expr::{Expr, Head, Name, print_canonical};
 
 use crate::bound_names::BoundNames;
 use crate::context::{
@@ -16,6 +16,7 @@ use crate::context::{
     result_to_degrees, to_degrees, to_radians,
 };
 use crate::ops::lists::EvalMode;
+use crate::present::present;
 use crate::{ConvertError, ops};
 
 /// The symplex computer algebra engine.
@@ -86,8 +87,10 @@ impl Engine for SymplexEngine {
 
 /// The rest of the request boundary, under the settings the operation runs with: the units
 /// resolve, the degree-mode boundary converts every expression to radians and each result
-/// back, the plan's list, operand and integer passes run, the operation itself runs, and a
-/// successful output is expanded with `env`'s definitions again and precision-applied.
+/// back, the plan's list, operand and integer passes run, the operation itself runs, the
+/// special-values warnings of the matrix calls in the expression as asked join the output's
+/// warning (Check excepted), and a successful output is expanded with `env`'s definitions
+/// again and precision-applied.
 fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineResponse {
     let mut op = resolve_units_op(op, session);
     let plan = OpPlan::of(&op, session);
@@ -119,10 +122,13 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             .map(|(parameter, call)| (parameter.to_owned(), call.to_owned())),
         _ => None,
     };
-    let op = evaluate_lists(op, &plan, settings)?;
-    // Kept for what speaks of the relation as asked: an undecided Check echoes it, and an
-    // unknown of Solve occurs in it even when evaluating it cancels the unknown.
+    // Kept for what speaks of the relation as asked: an undecided Check echoes it, an
+    // unknown of Solve occurs in it even when evaluating it cancels the unknown, and the
+    // special-values analysis reads the matrix calls in it. The clone sits before the list
+    // pass, which can expand a generator around a call and so hide it; every operation that
+    // reads `asked` runs no list pass, so the position changes nothing for them.
     let asked = op.expr().clone();
+    let op = evaluate_lists(op, &plan, settings)?;
     let mut warnings = Vec::new();
     let op = evaluate_operands(op, &plan, settings, &mut warnings)?;
     let op = evaluate_integers(op, &plan, settings);
@@ -160,7 +166,7 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
                 // The relation as asked, its integer calls evaluated: what an undecided
                 // Check echoes.
                 ops::check::Verdict::Undecided(note) => (
-                    ops::integers::evaluate(&asked, settings).unwrap_or(asked),
+                    ops::integers::evaluate(&asked, settings).unwrap_or_else(|| asked.clone()),
                     Some(note),
                 ),
             };
@@ -171,6 +177,13 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             })
         }
     }?;
+    // The matrix calls whose answer is the one for general parameter values name the values to
+    // check. Check is left out: it already says it cannot decide such a call.
+    if !matches!(&op, EngineOp::Check(_)) {
+        for warning in ops::special_values::warnings(&asked, settings) {
+            warnings.push(format_special_warning(warning, &rescaled, radian.as_ref()));
+        }
+    }
     if !warnings.is_empty() {
         warnings.extend(output.warning.take());
         output.warning = ops::simplify::joined_warnings(&warnings);
@@ -189,6 +202,56 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
         ops::approximate::apply_precision(output, session)
     } else {
         Ok(output)
+    }
+}
+
+/// The most characters a printed condition may hold before the warning falls back to the
+/// wording without values.
+const CONDITION_CAP: usize = 60;
+
+/// The text of one special-values warning: the call, its parameters, and what to check. Values
+/// and conditions convert back to the session's angle unit (see [`result_to_degrees`]) when the
+/// degree-mode boundary ran the operation in radians, and print canonically; a condition past
+/// [`CONDITION_CAP`] is not printed, and the wording without values is used instead.
+fn format_special_warning(
+    warning: ops::special_values::CallWarning,
+    rescaled: &BTreeSet<String>,
+    radian: Option<&EvalSettings>,
+) -> String {
+    let back = |expr: &Expr| match radian {
+        Some(radian) => result_to_degrees(expr, rescaled, radian),
+        None => expr.clone(),
+    };
+    let head = format!(
+        "{} holds for general {}",
+        warning.call,
+        warning.parameters.join(", ")
+    );
+    let general = format!("{head}; special values can differ");
+    match warning.kind {
+        ops::special_values::Kind::Values(values) => {
+            // Values come only from the one-parameter path, so there is one parameter name.
+            let name = &warning.parameters[0];
+            let checks = values
+                .iter()
+                .map(|value| format!("{name} = {}", print_canonical(&present(back(value)))))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{head}; check {checks} separately")
+        }
+        ops::special_values::Kind::Condition(conditions) => {
+            let printed = conditions
+                .iter()
+                .map(|condition| format!("{} = 0", print_canonical(&present(back(condition)))))
+                .collect::<Vec<_>>()
+                .join(" or ");
+            if printed.len() > CONDITION_CAP {
+                general
+            } else {
+                format!("{head}; it can differ only where {printed}")
+            }
+        }
+        ops::special_values::Kind::General => general,
     }
 }
 

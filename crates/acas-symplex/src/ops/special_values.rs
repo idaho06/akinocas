@@ -1,0 +1,786 @@
+//! Warnings for the matrix calls whose answer is the one for general parameter values.
+//!
+//! The calls of [`GENERIC_CALLS`] evaluate a matrix holding parameters to its value for general
+//! parameter values — its pivots are taken to be nonzero, which a special value can break. This
+//! module looks at every such call in the expression as asked and works out what to warn about:
+//! the values of a parameter where the answer can differ, the condition on the parameters where
+//! it can, or — when neither can be said — that special values can differ at all.
+//!
+//! The theory: for a matrix `M` of generic rank `r`, one nonzero `r`×`r` minor `D` is enough —
+//! the rank can only drop where `D = 0`. The independent columns are the pivots of `rref(M)`,
+//! the independent rows the pivots of `rref(transpose(M))`. With one parameter each candidate
+//! equation is solved (through [`crate::ops::solve`], so the request's declarations apply) and
+//! every value is checked exactly: the value is named only when the check there proves the
+//! answer changes, or cannot prove it does not. With several parameters, or a candidate that
+//! cannot be solved completely, the condition itself is named. The analysis never fails the
+//! request: any error, and any matrix above the size caps, falls back to the general wording.
+
+use acas_engine::{EngineError, EvalSettings};
+use acas_expr::ast::BinderRole;
+use acas_expr::build::{eq, int};
+use acas_expr::{Expr, Head, Name};
+use symplex::expr::Ex;
+use symplex::matrix::Matrix;
+
+use crate::context::{free_names, from_ex, math, new_context, to_ex};
+use crate::from_tree::ROOT_OF;
+use crate::ops::declared::complex_for;
+use crate::ops::evaluate_operands;
+use crate::ops::matrix::{is_matrix, matrix_arg};
+use crate::ops::simplify::numeric_value;
+use crate::ops::solve::{GENERIC_CALLS, PERIODIC_WARNING, run as solve_run};
+use crate::present::present;
+
+/// The largest matrix the analysis reads in either direction; above it the work is not bounded
+/// well enough, so the warning falls back to the general wording.
+const MAX_SIZE: usize = 6;
+
+/// The largest square matrix whose eigenvectors are analyzed: the eigenvalue work grows much
+/// faster than the elimination the other calls need.
+const MAX_EIGEN_SIZE: usize = 4;
+
+/// The most parameters the analysis takes on. A condition in more of them is too long to print,
+/// and finding it costs as much again as the answer itself, or more.
+const MAX_PARAMETERS: usize = 6;
+
+/// The most entries holding a parameter in a matrix of several parameters whose shorter side
+/// is [`DENSE_SIDE`] or more. A minor of a denser one is too long to print.
+const MAX_DENSE_ENTRIES: usize = 8;
+
+/// The shorter side from which [`MAX_DENSE_ENTRIES`] applies.
+const DENSE_SIDE: usize = 4;
+
+/// The most `r`×`r` minors enumerated on a symbolic matrix (the check that some minor never
+/// vanishes); above it the check is skipped rather than run unbounded.
+const MAX_SYMBOLIC_MINORS: usize = 40;
+
+/// The most minors enumerated on a substituted (constant) matrix; within [`MAX_SIZE`] the most
+/// there can be is `C(6,3)² = 400`.
+const MAX_MINORS: usize = 500;
+
+/// One call's warning, as structured data: the engine formats it, converting values and
+/// conditions back to the session's angle unit first.
+pub(crate) struct CallWarning {
+    /// The call's name (`rank`, `nullspace`, `row_reduce`, `eigenvectors`).
+    pub(crate) call: String,
+    /// The parameters of the call's argument, in name order.
+    pub(crate) parameters: Vec<String>,
+    /// What the warning names.
+    pub(crate) kind: Kind,
+}
+
+/// What a warning names: the values to check, the condition it can differ only under, or
+/// neither (the general wording).
+pub(crate) enum Kind {
+    /// The values to check: `check a = 1 separately`. Produced only for one parameter, whose
+    /// name is in [`CallWarning::parameters`].
+    Values(Vec<Expr>),
+    /// One condition per candidate: `it can differ only where … = 0`.
+    Condition(Vec<Expr>),
+    /// `special values can differ`.
+    General,
+}
+
+/// One candidate condition: an expression that must vanish for the answer to change.
+struct Candidate {
+    /// The side solved as `= 0`.
+    equation: Expr,
+    /// The side printed in the condition (the numerator).
+    condition: Expr,
+    /// The numerator, to tell a condition apart from its negation.
+    numerator: Ex,
+}
+
+/// The generic result of the call, for the denominator candidates and the value checks.
+enum GenericResult {
+    /// `row_reduce` and `nullspace`: the entries of the generic result; empty for `rank`,
+    /// whose answer is a number, never undefined at a value.
+    Entries(Vec<Ex>),
+    /// `eigenvectors`: the (eigenvalue, multiplicity, basis) groups.
+    Eigen(Vec<(Ex, usize, Vec<Matrix>)>),
+}
+
+/// The warnings for every call of [`GENERIC_CALLS`] in `asked` whose argument holds a variable.
+/// `asked` is the expression as asked, before the operand passes replace the calls by their
+/// values; each call's argument is evaluated here instead. A call whose argument mentions a
+/// variable bound around it is left alone — its matrix changes with every value the binder
+/// runs through, so there is no one general answer to warn about — and so is a call whose
+/// argument holds no variable at all, and a call in a `piecewise` branch no condition can
+/// select (see [`collect_piecewise_calls`]).
+pub(crate) fn warnings(asked: &Expr, settings: &EvalSettings) -> Vec<CallWarning> {
+    let mut found = Vec::new();
+    collect_calls(asked, &mut Vec::new(), &mut found, settings);
+    let mut warnings = Vec::new();
+    for (call, arg, bound) in found {
+        // A variable bound around the call occurs in the argument: no single general answer.
+        if arg.any(|node| matches!(node, Expr::Sym(name) if bound.contains(&name))) {
+            continue;
+        }
+        let parameters: Vec<String> = free_names(arg).into_iter().map(str::to_owned).collect();
+        if parameters.is_empty() {
+            continue;
+        }
+        if let Some(kind) = analyze(call, arg, &parameters, settings) {
+            warnings.push(CallWarning {
+                call: call.to_owned(),
+                parameters,
+                kind,
+            });
+        }
+    }
+    warnings
+}
+
+/// Every call of [`GENERIC_CALLS`] in `expr`, pre-order, with its argument and the variables
+/// bound around it — the walk mirrors [`acas_expr::free_variable_names`], so a binder's body is
+/// walked with its variable bound and a declaration's domain words are never walked. A
+/// `piecewise` call walks only what its conditions can still select (see
+/// [`collect_piecewise_calls`]).
+pub(crate) fn collect_calls<'a>(
+    expr: &'a Expr,
+    bound: &mut Vec<&'a Name>,
+    found: &mut Vec<(&'a str, &'a Expr, Vec<&'a Name>)>,
+    settings: &EvalSettings,
+) {
+    let Expr::Node(head, children) = expr else {
+        return;
+    };
+    if *head == Head::Declare {
+        if let Some(first) = children.first() {
+            collect_calls(first, bound, found, settings);
+        }
+        return;
+    }
+    if super::piecewise::is_piecewise_head(head) {
+        collect_piecewise_calls(children, bound, found, settings);
+        return;
+    }
+    if let Head::Fn(name) = head
+        && GENERIC_CALLS.contains(&name.as_str())
+        && let [arg] = children.as_slice()
+    {
+        found.push((name.as_str(), arg, bound.clone()));
+    }
+    for (i, child) in children.iter().enumerate() {
+        match expr.binder_role(i) {
+            Some(BinderRole::BoundVariable | BinderRole::Direction) => {}
+            Some(BinderRole::Body) => {
+                let depth = bound.len();
+                bound.extend(expr.bound_variables());
+                collect_calls(child, bound, found, settings);
+                bound.truncate(depth);
+            }
+            Some(BinderRole::Outside) | None => collect_calls(child, bound, found, settings),
+        }
+    }
+}
+
+/// The calls of a `piecewise` node's arguments: the conditions decided in order, a false one
+/// ruling out its value, a true one selecting its value and ruling out every later condition
+/// and value, an undecided one keeping its value and everything after it in play. A condition
+/// in play is walked too — a matrix call in it can decide the selection.
+fn collect_piecewise_calls<'a>(
+    args: &'a [Expr],
+    bound: &mut Vec<&'a Name>,
+    found: &mut Vec<(&'a str, &'a Expr, Vec<&'a Name>)>,
+    settings: &EvalSettings,
+) {
+    let (pairs, otherwise) = args.as_chunks::<2>();
+    for (i, [value, condition]) in pairs.iter().enumerate() {
+        collect_calls(condition, bound, found, settings);
+        match super::piecewise::decide(condition, settings) {
+            Some(true) => {
+                collect_calls(value, bound, found, settings);
+                return;
+            }
+            Some(false) => {}
+            None => {
+                collect_calls(value, bound, found, settings);
+                for arg in &args[2 * i + 2..] {
+                    collect_calls(arg, bound, found, settings);
+                }
+                return;
+            }
+        }
+    }
+    // Every condition decided false: the unpaired final value is the selected one.
+    if let [otherwise] = otherwise {
+        collect_calls(otherwise, bound, found, settings);
+    }
+}
+
+/// The analysis of one call: evaluate the argument, read it as a matrix, and work out the
+/// warning. An argument that does not evaluate to a readable matrix keeps the call as typed, so
+/// there is no warning; any error after that falls back to the general wording.
+fn analyze(call: &str, arg: &Expr, parameters: &[String], settings: &EvalSettings) -> Option<Kind> {
+    let evaluated = match evaluate_operands(arg, settings, None) {
+        Ok(evaluated) => evaluated,
+        Err(_) => return Some(Kind::General),
+    };
+    if !is_matrix(&evaluated) {
+        return None;
+    }
+    let (_, m, is_vector) = match matrix_arg(&evaluated, settings) {
+        Ok(parts) => parts,
+        Err(_) => return None,
+    };
+    let (nrows, ncols) = m.shape();
+    if nrows > MAX_SIZE || ncols > MAX_SIZE || parameters.len() > MAX_PARAMETERS {
+        return Some(Kind::General);
+    }
+    let dense = parameters.len() > 1
+        && nrows.min(ncols) >= DENSE_SIDE
+        && m.iter()
+            .filter(|entry| !entry.free_symbols().is_empty())
+            .count()
+            > MAX_DENSE_ENTRIES;
+    if dense {
+        return Some(Kind::General);
+    }
+    if call == "eigenvectors" {
+        // A vector or a rectangular matrix is a math error for the call itself.
+        if is_vector || nrows != ncols {
+            return None;
+        }
+        if nrows > MAX_EIGEN_SIZE {
+            return Some(Kind::General);
+        }
+    }
+    match analyze_matrix(call, &m, parameters, settings) {
+        Ok(analysis) => analysis,
+        Err(_) => Some(Kind::General),
+    }
+}
+
+/// The analysis of one call on its matrix: the candidates, then the values or the condition.
+fn analyze_matrix(
+    call: &str,
+    m: &Matrix,
+    parameters: &[String],
+    settings: &EvalSettings,
+) -> Result<Option<Kind>, EngineError> {
+    let (rref, pivots) = m.rref();
+    let rank = pivots.len();
+    if rank == 0 {
+        // The zero matrix has nowhere to drop.
+        return Ok(None);
+    }
+    let mut candidates: Vec<Candidate> = Vec::new();
+    // The minor at the independent rows and columns: the rank can only drop where it vanishes.
+    // The eigenvectors do not depend on the rank of `M` itself, only on that of each `M - λ*I`.
+    if call != "eigenvectors" {
+        push_pivot_minor(&mut candidates, m, &pivots)?;
+    }
+    // The generic result, for the denominator candidates and the value checks.
+    let generic = match call {
+        // By Cramer's rule the denominators of a reduced form divide the minor above, so they
+        // add no candidate of their own.
+        "row_reduce" => GenericResult::Entries(rref.iter().cloned().collect()),
+        "nullspace" => {
+            let basis = m.nullspace();
+            let entries: Vec<Ex> = basis
+                .iter()
+                .flat_map(|vector| vector.iter().cloned())
+                .collect();
+            GenericResult::Entries(entries)
+        }
+        "eigenvectors" => {
+            let groups = m.eigenvects().map_err(math)?;
+            // Eigenvalues in radicals or RootOf make the checking expensive: no values then.
+            for (value, _, _) in &groups {
+                if holds_radical(&from_ex(value)?) {
+                    return Ok(Some(Kind::General));
+                }
+            }
+            for (value, _, basis) in &groups {
+                push_denominator(&mut candidates, value)?;
+                push_denominators(
+                    &mut candidates,
+                    basis.iter().flat_map(|vector| vector.iter()),
+                )?;
+            }
+            // Two eigenvalues become equal.
+            for i in 0..groups.len() {
+                for j in i + 1..groups.len() {
+                    let difference = (&groups[i].0 - &groups[j].0).simplify();
+                    push_candidate(&mut candidates, &difference)?;
+                }
+            }
+            // The minor of each M - λ*I: the eigenspace can only grow where it vanishes.
+            let eye = Matrix::identity(&m.context(), m.shape().0).map_err(math)?;
+            for (value, _, _) in &groups {
+                let shifted = m.sub(&eye.scale(value)).map_err(math)?;
+                let (_, shifted_pivots) = shifted.rref();
+                if shifted_pivots.is_empty() {
+                    continue;
+                }
+                push_pivot_minor(&mut candidates, &shifted, &shifted_pivots)?;
+            }
+            GenericResult::Eigen(groups)
+        }
+        _ => GenericResult::Entries(Vec::new()),
+    };
+    if parameters.len() == 1 {
+        one_parameter(
+            call,
+            m,
+            rank,
+            &parameters[0],
+            settings,
+            &generic,
+            &candidates,
+        )
+    } else {
+        condition_form(call, m, rank, &candidates)
+    }
+}
+
+/// The one-parameter path: solve each candidate and keep the values whose check proves the
+/// answer changes (or cannot prove it does not). Any candidate that cannot be solved
+/// completely — an error, the periodic warning, a result that is no `parameter = value` —
+/// switches the whole warning to the condition form.
+fn one_parameter(
+    call: &str,
+    m: &Matrix,
+    rank: usize,
+    parameter: &str,
+    settings: &EvalSettings,
+    generic: &GenericResult,
+    candidates: &[Candidate],
+) -> Result<Option<Kind>, EngineError> {
+    let ctx = m.context();
+    let mut values: Vec<Expr> = Vec::new();
+    for candidate in candidates {
+        match solve_candidate(&candidate.equation, parameter, settings) {
+            SolveOutcome::Values(found) => values.extend(found),
+            SolveOutcome::Unsolved => return condition_form(call, m, rank, candidates),
+        }
+    }
+    // Non-real values are dropped when the parameter is real for the session.
+    if !complex_for(settings, parameter) {
+        let fresh = new_context();
+        values.retain(|value| match to_ex(&fresh, value) {
+            Ok(ex) => ex.is_real() != Some(false),
+            Err(_) => true,
+        });
+    }
+    dedup(&mut values);
+    // Checking a value in radicals costs far more than the answer, and it reads worse than
+    // the condition it solves.
+    if values.iter().any(holds_radical) {
+        return condition_form(call, m, rank, candidates);
+    }
+    let parameter_ex = ctx.symbol(parameter);
+    let mut kept: Vec<Expr> = Vec::new();
+    for value in values {
+        // An unreadable value stays (an undecided check keeps); a value where the matrix
+        // itself is undefined says nothing about the answer, so it is dropped.
+        let Ok(value_ex) = to_ex(&ctx, &value) else {
+            kept.push(value);
+            continue;
+        };
+        let substituted = m.subs(&parameter_ex, &value_ex);
+        if matrix_undefined(&substituted) == Some(true) {
+            continue;
+        }
+        let stays = match generic {
+            GenericResult::Eigen(groups) => {
+                keep_eigen_value(groups, &parameter_ex, &value_ex, &substituted)?
+            }
+            GenericResult::Entries(entries) => {
+                keep_value(rank, entries, &parameter_ex, &value_ex, &substituted)?
+            }
+        };
+        if stays {
+            kept.push(value);
+        }
+    }
+    if kept.is_empty() {
+        return Ok(None);
+    }
+    kept.sort_by(compare_values);
+    Ok(Some(Kind::Values(kept)))
+}
+
+/// The condition form: name what must vanish. For `rank`, no warning at all when some `r`×`r`
+/// minor never vanishes — the rank then never drops, whatever the parameters do.
+fn condition_form(
+    call: &str,
+    m: &Matrix,
+    rank: usize,
+    candidates: &[Candidate],
+) -> Result<Option<Kind>, EngineError> {
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    if call == "rank" && some_minor_never_vanishes(m, rank)? {
+        return Ok(None);
+    }
+    Ok(Some(Kind::Condition(
+        candidates
+            .iter()
+            .map(|candidate| candidate.condition.clone())
+            .collect(),
+    )))
+}
+
+/// The outcome of solving one candidate equation for the parameter.
+enum SolveOutcome {
+    /// `parameter = value` results (empty when solved completely with no solution).
+    Values(Vec<Expr>),
+    /// Not solved completely: an error, the periodic warning, or a result that is no value.
+    Unsolved,
+}
+
+/// Solve `equation = 0` for `parameter` through [`crate::ops::solve`], so the request's
+/// declarations of the parameter apply. Solve's own warnings are not passed on; only the
+/// periodic-equation warning marks the candidate unsolved, as does any result that is not a
+/// plain `parameter = value` (an echoed equation, an arbitrary constant).
+fn solve_candidate(equation: &Expr, parameter: &str, settings: &EvalSettings) -> SolveOutcome {
+    let relation = eq(equation.clone(), int(0));
+    let vars = [Name::new(parameter)];
+    let Ok(output) = solve_run(&relation, &relation, &vars, settings) else {
+        return SolveOutcome::Unsolved;
+    };
+    if output
+        .warning
+        .as_deref()
+        .is_some_and(|warning| warning.contains(PERIODIC_WARNING))
+    {
+        return SolveOutcome::Unsolved;
+    }
+    if output.results.is_empty() {
+        return SolveOutcome::Values(Vec::new());
+    }
+    let mut values = Vec::new();
+    for result in &output.results {
+        let Expr::Node(Head::Eq, sides) = result else {
+            return SolveOutcome::Unsolved;
+        };
+        let [left, right] = sides.as_slice() else {
+            return SolveOutcome::Unsolved;
+        };
+        let Expr::Sym(name) = left else {
+            return SolveOutcome::Unsolved;
+        };
+        if name.as_str() != parameter || holds_solution_constant(right) {
+            return SolveOutcome::Unsolved;
+        }
+        values.push(right.clone());
+    }
+    SolveOutcome::Values(values)
+}
+
+/// Whether `expr` holds an arbitrary constant (`@1`) or an integer parameter (`@n1`) — a
+/// solution family, not a value to check.
+fn holds_solution_constant(expr: &Expr) -> bool {
+    expr.any(|node| {
+        matches!(node, Expr::Sym(name) if acas_expr::lexer::is_arbitrary_constant(name.as_str())
+            || acas_expr::names::is_integer_parameter(name.as_str()))
+    })
+}
+
+/// Whether the value stays for `rank`, `row_reduce` and `nullspace`: the rank drops at the
+/// value, or the generic result is undefined there. A value is dropped only on an exact
+/// no-change; an undecided check keeps it. `substituted` is the matrix at the value, already
+/// checked for undefined entries.
+fn keep_value(
+    rank: usize,
+    entries: &[Ex],
+    parameter_ex: &Ex,
+    value_ex: &Ex,
+    substituted: &Matrix,
+) -> Result<bool, EngineError> {
+    match minors_check(substituted, rank)? {
+        // The rank drops.
+        Minors::AllZero => return Ok(true),
+        Minors::Undecided => return Ok(true),
+        Minors::AnyNonzero => {}
+    }
+    // The rank holds: the answer changes only where the generic result is undefined there.
+    for entry in entries {
+        if undefined(&entry.subs(parameter_ex, value_ex)) != Some(false) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether the eigenvectors value stays: the generic result substituted at the value is
+/// undefined, its stacked vectors lose rank, or their number differs from `eigenvects` of the
+/// substituted matrix. Counting alone is not enough — the vectors can collapse into one.
+/// `substituted` is the matrix at the value, already checked for undefined entries.
+fn keep_eigen_value(
+    groups: &[(Ex, usize, Vec<Matrix>)],
+    parameter_ex: &Ex,
+    value_ex: &Ex,
+    substituted: &Matrix,
+) -> Result<bool, EngineError> {
+    let mut vectors: Vec<Vec<Ex>> = Vec::new();
+    for (eigenvalue, _, basis) in groups {
+        if undefined(&eigenvalue.subs(parameter_ex, value_ex)) != Some(false) {
+            return Ok(true);
+        }
+        for vector in basis {
+            let mut row = Vec::new();
+            for entry in vector.iter() {
+                let at = entry.subs(parameter_ex, value_ex).simplify();
+                if undefined(&at) != Some(false) {
+                    return Ok(true);
+                }
+                row.push(at);
+            }
+            vectors.push(row);
+        }
+    }
+    let count = vectors.len();
+    if count > 0 {
+        let stacked = Matrix::new(vectors).map_err(math)?;
+        match minors_check(&stacked, count)? {
+            Minors::AnyNonzero => {}
+            Minors::AllZero | Minors::Undecided => return Ok(true),
+        }
+    }
+    match substituted.eigenvects() {
+        Ok(at_value) => {
+            let found: usize = at_value.iter().map(|(_, _, basis)| basis.len()).sum();
+            Ok(found != count)
+        }
+        Err(_) => Ok(true),
+    }
+}
+
+/// The three-valued minor check on a matrix at rank `r`: `AllZero` when every `r`×`r` minor is
+/// certainly zero (the rank is below `r`), `AnyNonzero` at the first certainly nonzero one, and
+/// `Undecided` when any minor cannot be decided — never a guess either way.
+enum Minors {
+    AllZero,
+    AnyNonzero,
+    Undecided,
+}
+
+/// The minor check on `m` at rank `r` (see [`Minors`]).
+fn minors_check(m: &Matrix, r: usize) -> Result<Minors, EngineError> {
+    let Some((row_sets, col_sets)) = minor_sets(m, r, MAX_MINORS) else {
+        return Ok(Minors::Undecided);
+    };
+    let mut undecided = false;
+    for rows in &row_sets {
+        for cols in &col_sets {
+            let simplified = minor_at(m, rows, cols)?.simplify();
+            match undefined(&simplified) {
+                Some(false) => {}
+                _ => {
+                    undecided = true;
+                    continue;
+                }
+            }
+            match simplified.is_zero() {
+                Some(true) => {}
+                Some(false) => return Ok(Minors::AnyNonzero),
+                None => undecided = true,
+            }
+        }
+    }
+    Ok(if undecided {
+        Minors::Undecided
+    } else {
+        Minors::AllZero
+    })
+}
+
+/// Whether some `r`×`r` minor of `m` never vanishes: its numerator is a nonzero constant, so
+/// the rank is `r` for every parameter value. Only small matrices are enumerated; a larger one
+/// answers `false` (no suppression) rather than running unbounded.
+fn some_minor_never_vanishes(m: &Matrix, r: usize) -> Result<bool, EngineError> {
+    let Some((row_sets, col_sets)) = minor_sets(m, r, MAX_SYMBOLIC_MINORS) else {
+        return Ok(false);
+    };
+    for rows in &row_sets {
+        for cols in &col_sets {
+            let minor = minor_at(m, rows, cols)?;
+            let (numerator, _) = minor.simplify().as_numer_denom();
+            if numerator.free_symbols().is_empty() && numerator.is_zero() == Some(false) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// The row and column index sets enumerating the `r`×`r` minors of a matrix.
+type MinorSets = (Vec<Vec<usize>>, Vec<Vec<usize>>);
+
+/// The row and column sets of the `r`×`r` minors of `m`, or `None` when `r` is out of range or
+/// there are more than `cap` of them.
+fn minor_sets(m: &Matrix, r: usize, cap: usize) -> Option<MinorSets> {
+    let (nrows, ncols) = m.shape();
+    if r == 0 || r > nrows || r > ncols {
+        return None;
+    }
+    let row_sets = combinations(nrows, r);
+    let col_sets = combinations(ncols, r);
+    if row_sets.len() * col_sets.len() > cap {
+        return None;
+    }
+    Some((row_sets, col_sets))
+}
+
+/// The minor of `m` at the given rows and columns.
+fn minor_at(m: &Matrix, rows: &[usize], cols: &[usize]) -> Result<Ex, EngineError> {
+    m.extract(rows, cols).map_err(math)?.det().map_err(math)
+}
+
+/// The `r`×`r` minor of `m` at the independent rows and columns, simplified.
+fn pivot_minor(m: &Matrix, rows: &[usize], cols: &[usize]) -> Result<Ex, EngineError> {
+    Ok(minor_at(m, rows, cols)?.simplify())
+}
+
+/// Push the candidate of the pivot minor of `m` at its independent rows and the given columns.
+fn push_pivot_minor(
+    candidates: &mut Vec<Candidate>,
+    m: &Matrix,
+    cols: &[usize],
+) -> Result<(), EngineError> {
+    let (_, rows) = m.transpose().rref();
+    push_candidate(candidates, &pivot_minor(m, &rows, cols)?)
+}
+
+/// Push the candidate of `ex` (an expression that must vanish) onto `candidates`, deduplicated
+/// up to sign. A numerator that is a nonzero constant never vanishes, so it gives
+/// no candidate; one that is identically zero proves nothing and bails out (the caller falls
+/// back to the general wording).
+fn push_candidate(candidates: &mut Vec<Candidate>, ex: &Ex) -> Result<(), EngineError> {
+    let simplified = ex.simplify();
+    let (numerator, _) = simplified.as_numer_denom();
+    match numerator.is_zero() {
+        Some(true) => {
+            return Err(EngineError::Internal(
+                "a candidate that is identically zero".to_owned(),
+            ));
+        }
+        Some(false) if numerator.free_symbols().is_empty() => return Ok(()),
+        _ => {}
+    }
+    let candidate = Candidate {
+        equation: present(from_ex(&simplified)?),
+        condition: unsigned(present(from_ex(&numerator)?)),
+        numerator,
+    };
+    let same = |seen: &Candidate| {
+        (&seen.numerator - &candidate.numerator)
+            .simplify()
+            .is_zero()
+            == Some(true)
+            || (&seen.numerator + &candidate.numerator)
+                .simplify()
+                .is_zero()
+                == Some(true)
+    };
+    if !candidates.iter().any(same) {
+        candidates.push(candidate);
+    }
+    Ok(())
+}
+
+/// Push the candidate of a denominator of `entry`'s value: the result is undefined where the
+/// denominator vanishes. A denominator of one gives no candidate ([`push_candidate`] skips a
+/// nonzero constant numerator).
+fn push_denominator(candidates: &mut Vec<Candidate>, entry: &Ex) -> Result<(), EngineError> {
+    let (_, denominator) = entry.simplify().as_numer_denom();
+    push_candidate(candidates, &denominator)
+}
+
+/// Push the denominator candidates of every entry.
+fn push_denominators<'a>(
+    candidates: &mut Vec<Candidate>,
+    entries: impl IntoIterator<Item = &'a Ex>,
+) -> Result<(), EngineError> {
+    for entry in entries {
+        push_denominator(candidates, entry)?;
+    }
+    Ok(())
+}
+
+/// `condition` without a leading minus, which says nothing about where it vanishes.
+fn unsigned(condition: Expr) -> Expr {
+    match condition {
+        Expr::Node(Head::Neg, mut inner) if inner.len() == 1 => inner.remove(0),
+        other => other,
+    }
+}
+
+/// Whether `ex` is undefined (`zoo` or `nan`): `Some(true)` certainly, `Some(false)` certainly
+/// not, `None` when the value cannot be read back.
+fn undefined(ex: &Ex) -> Option<bool> {
+    match from_ex(&ex.simplify()) {
+        Ok(expr) => Some(expr.any(|node| {
+            matches!(node, Expr::Sym(name) if name.as_str() == "zoo" || name.as_str() == "nan")
+        })),
+        Err(_) => None,
+    }
+}
+
+/// Whether any entry of `m` is undefined (see [`undefined`]).
+fn matrix_undefined(m: &Matrix) -> Option<bool> {
+    let mut undecided = false;
+    for entry in m.iter() {
+        match undefined(entry) {
+            Some(true) => return Some(true),
+            Some(false) => {}
+            None => undecided = true,
+        }
+    }
+    if undecided { None } else { Some(false) }
+}
+
+/// Whether `expr` holds a radical or a `RootOf`, where substituting and simplifying is
+/// expensive.
+fn holds_radical(expr: &Expr) -> bool {
+    expr.any(|node| match node {
+        Expr::Node(Head::Fn(name), _) if name.as_str() == ROOT_OF || name.as_str() == "sqrt" => {
+            true
+        }
+        Expr::Node(Head::Pow, args) => matches!(args.as_slice(), [_, exponent]
+            if numeric_value(exponent).is_some_and(|value| !value.is_integer())),
+        _ => false,
+    })
+}
+
+/// All `r`-element subsets of `0..n`, in lexicographic order.
+fn combinations(n: usize, r: usize) -> Vec<Vec<usize>> {
+    let mut sets = Vec::new();
+    let mut current = Vec::with_capacity(r);
+    combine(n, r, 0, &mut current, &mut sets);
+    sets
+}
+
+/// The worker of [`combinations`].
+fn combine(n: usize, r: usize, start: usize, current: &mut Vec<usize>, sets: &mut Vec<Vec<usize>>) {
+    if current.len() == r {
+        sets.push(current.clone());
+        return;
+    }
+    for i in start..n {
+        current.push(i);
+        combine(n, r, i + 1, current, sets);
+        current.pop();
+    }
+}
+
+/// Drop duplicate expressions, keeping the first of each.
+fn dedup(exprs: &mut Vec<Expr>) {
+    let mut seen = std::collections::HashSet::new();
+    exprs.retain(|expr| seen.insert(expr.clone()));
+}
+
+/// The order of two values: numbers numerically first, then by printed text.
+fn compare_values(a: &Expr, b: &Expr) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (numeric_value(a), numeric_value(b)) {
+        (Some(x), Some(y)) => x.cmp(&y),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => acas_expr::print_canonical(a).cmp(&acas_expr::print_canonical(b)),
+    }
+}

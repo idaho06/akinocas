@@ -199,3 +199,27 @@ fn an_inner_binder_that_cannot_be_evaluated_stays() {
     let got = canonical_one(run_simplify("vector(x + sum(x^x, x, 1, n), x, 2)"));
     assert_eq!(got.matches(&inner).count(), 2, "{got}");
 }
+
+#[test]
+fn a_cell_with_a_free_index_waits_in_nested_generators() {
+    let generated = "vector(vector(vector(element([[1, 2], [3, 4]], r, k), k, 2) . [c, 1], \
+                     c, 2), r, 2)";
+    let written = "vector(vector([element([[1, 2], [3, 4]], r, 1), \
+                   element([[1, 2], [3, 4]], r, 2)] . [c, 1], c, 2), r, 2)";
+    for text in [generated, written] {
+        assert_eq!(
+            canonical_one(run_simplify(text)),
+            "[[3, 4], [7, 10]]",
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_product_of_cells_with_a_free_index_stays_as_typed() {
+    let text = "[element([[1, 2], [3, 4]], r, 1), 1] . [c, 1]";
+    assert_eq!(
+        canonical_one(run_simplify(text)),
+        acas_expr::print_canonical(&typed(text))
+    );
+}

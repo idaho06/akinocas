@@ -28,8 +28,8 @@ use super::angle_scale::AngleScale;
 use super::declared::{Declared, complex_for, declared_answer};
 use super::families;
 use super::solve::{
-    self, Equation, equation, is_periodic, is_vector, no_solutions, solution_output,
-    substitute_constants, unknown_of,
+    self, Equation, equation, is_periodic, is_vector, no_solutions, refuse_held_list,
+    solution_output, substitute_constants, unknown_of,
 };
 
 /// What this operation adds to the engine's capabilities: the operation itself.
@@ -62,6 +62,17 @@ pub(crate) fn run(
     settings: &EvalSettings,
 ) -> EngineResponse {
     let equation_ast = one_equation(expr)?;
+    refuse_held_list(expr)?;
+    // A piecewise condition with an undefined side has no truth value: the equation is echoed
+    // as typed rather than solved on a condition symplex would decide (see
+    // [`super::piecewise::holds_undefined`]).
+    if super::piecewise::holds_undefined(expr, settings) {
+        return Ok(EngineOutput {
+            results: vec![expr.clone()],
+            note: None,
+            warning: None,
+        });
+    }
     let vars: Vec<Name> = var.cloned().into_iter().collect();
     let unknown = unknown_of(expr, &vars)?;
     if let Some((lower, upper)) = interval {

@@ -3,13 +3,15 @@
 //! already in place. Invariants: every node request carries only the time left of the job's
 //! limit, a node's single result replaces the node, a binder node is sent as one request with
 //! only its outside children (bounds, point, order) reduced first, an argument of a call that
-//! depends on a name the called function binds is left for the call, and a failure after the
+//! depends on a name the called function binds is left for the call, a `piecewise` condition
+//! with an undefined side stays as typed, and a failure after the
 //! tree has changed returns the partially evaluated tree with a partial-result note —
 //! `Cancelled` always propagates as an error.
 
 use std::time::Instant;
 
 use acas_expr::ast::BinderRole;
+use acas_expr::names::is_piecewise_function;
 use acas_expr::{Expr, Head, Name, free_variable_names};
 
 use crate::env::Lookup;
@@ -156,11 +158,20 @@ impl<E: Engine> Walker<'_, E> {
             _ => Vec::new(),
         };
         let bound = self.lookup.passed_variables(node);
+        let piecewise = matches!(node, Expr::Node(Head::Fn(name), _)
+            if is_piecewise_function(name.as_str()));
         if let Expr::Node(_, children) = node {
             for (i, child) in children.iter_mut().enumerate() {
                 let kept = !bound.is_empty() && self.req.env.holds_any(&self.lookup, child, &bound);
                 if !kept && matches!(roles[i], None | Some(BinderRole::Outside)) {
+                    // The conditions of a `piecewise` call are its odd-indexed arguments.
+                    let condition = (piecewise && i % 2 == 1).then(|| child.clone());
                     self.reduce(child)?;
+                    if let Some(typed) = condition
+                        && has_undefined_side(child)
+                    {
+                        *child = typed;
+                    }
                 }
             }
         }
@@ -199,6 +210,13 @@ impl<E: Engine> Walker<'_, E> {
             Err(error) => Err(error),
         }
     }
+}
+
+/// Whether a side of the reduced condition is `nan`. Such a condition is sent as typed: the
+/// engine selects no case for it, and the reply shows what the user wrote.
+fn has_undefined_side(condition: &Expr) -> bool {
+    matches!(condition, Expr::Node(_, sides)
+        if sides.iter().any(|side| matches!(side, Expr::Sym(name) if name.as_str() == "nan")))
 }
 
 /// The one result a node response must hold, or why it cannot replace the node.
