@@ -9,7 +9,8 @@
   `comb(n,k)^2` have closed forms too.
 - Approximate, and the mixed and approximate precision modes, value `mod`, `comb` and `perm` of
   numbers that are not integers: `mod(pi, 2)` is `1.141592654` and `comb(sqrt(2), 2)` is
-  `0.2928932188`.
+  `0.2928932188`. A `comb` or `perm` that takes more than 1000 factors is kept as a call.
+- `perm` of a rational number with a whole `k` evaluates, as `comb` does: `perm(3/2, 2)` is `3/4`.
 
 ### Fixed
 
@@ -22,8 +23,8 @@
   says that it cannot evaluate the matrix.
 - `element` with indices from two nested `vector` lists builds the matrix. Both were known issues
   since 1.1.1.
-- `gcd` or `lcm` of numbers that are not integers is kept, with its arguments as decimals, instead
-  of the error `cannot evaluate function 'gcd'`.
+- `gcd` or `lcm` of numbers that are not integers is kept as a call, instead of the error
+  `cannot evaluate function 'gcd'`.
 - `sum` and `prod` evaluate the `comb`, `perm`, `gcd` and `mod` terms they produce:
   `sum(comb(5,k), k, 0, 2)` is `16`.
 - The minus sign in a declared interval such as `(-inf, 0)` is drawn as a sign, without the space of

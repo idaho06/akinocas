@@ -17,6 +17,7 @@ use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
     declared_context, has_free_variable, math, radian_settings, to_ex, to_radians,
 };
+use crate::ops::integers::MAX_COMB_K;
 use crate::present::infinity;
 use crate::to_tree::BINOMIAL;
 
@@ -286,34 +287,26 @@ fn holds_integer_call(expr: &Expr) -> bool {
 fn to_ex_numeric(ctx: &Context, expr: &Expr) -> Result<Ex, EngineError> {
     // The rewrite copies the whole tree, so it runs only where there is a call to rewrite.
     if holds_integer_call(expr) {
-        to_ex(ctx, &expr.map_bottom_up(valuable_call))
+        to_ex(ctx, &expr.map_bottom_up(|node| valuable_call(ctx, node)))
     } else {
         to_ex(ctx, expr)
     }
 }
 
-/// Whether `expr` is exact arithmetic on number literals: integers joined by sums, products,
-/// powers and factorials, and with `fractions` also rationals, decimals and quotients.
-fn is_exact(expr: &Expr, fractions: bool) -> bool {
-    match expr {
-        Expr::Int(_) => true,
-        Expr::Rational(_) | Expr::Decimal(_) => fractions,
-        Expr::Node(head, children) => {
-            let arithmetic = match head {
-                Head::Neg | Head::Add | Head::Mul | Head::Pow | Head::Factorial => true,
-                Head::Div => fractions,
-                _ => false,
-            };
-            arithmetic && children.iter().all(|child| is_exact(child, fractions))
-        }
-        _ => false,
-    }
+/// Whether the value of `k`, the factor count of a `comb` or `perm` call, is within
+/// [`MAX_COMB_K`] in size: symplex computes either one without a bound of its own.
+fn has_small_count(ctx: &Context, k: &Expr) -> bool {
+    to_ex(ctx, k)
+        .ok()
+        .and_then(|ex| ex.eval_decimal(17).ok())
+        .and_then(|text| text.parse::<f64>().ok())
+        .is_some_and(|k| k.abs() <= MAX_COMB_K as f64)
 }
 
-/// `comb(n, k)` as symplex's `binomial` unless `n` is exact and `k` a whole number, `perm(n, k)`
-/// as its `falling_factorial`, and `mod(a, b)` as the floor remainder `a - b*floor(a/b)`, or `a` for a zero `b`. Any other
-/// node is returned unchanged.
-fn valuable_call(node: Expr) -> Expr {
+/// `comb(n, k)` as symplex's `binomial` and `perm(n, k)` as its `falling_factorial` where `k` is
+/// small enough (see [`has_small_count`]), and `mod(a, b)` as the floor remainder
+/// `a - b*floor(a/b)`, or `a` for a zero `b`. Any other node is returned unchanged.
+fn valuable_call(ctx: &Context, node: Expr) -> Expr {
     let Expr::Node(Head::Fn(name), children) = &node else {
         return node;
     };
@@ -321,12 +314,12 @@ fn valuable_call(node: Expr) -> Expr {
         return node;
     };
     match name.as_str() {
-        // An exact `n` with a whole `k` is the integer pass's case: what that pass leaves is
-        // too large to compute.
-        "comb" if !(is_exact(a, true) && is_exact(b, false)) => {
+        "comb" if has_small_count(ctx, b) => {
             Expr::Node(Head::Fn(Name::new(BINOMIAL)), children.clone())
         }
-        "perm" => Expr::Node(Head::Fn(Name::new("falling_factorial")), children.clone()),
+        "perm" if has_small_count(ctx, b) => {
+            Expr::Node(Head::Fn(Name::new("falling_factorial")), children.clone())
+        }
         "mod" if numeric_value(b).is_some_and(|b| b.numer().sign() == Sign::NoSign) => a.clone(),
         "mod" => {
             let floor = func("floor", vec![div(a.clone(), b.clone())]);

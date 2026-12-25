@@ -13,7 +13,7 @@
 //! negative, `comb` is the generalised binomial coefficient: `0` for a negative `k`, `0`
 //! for `k > n` when `n` is a non-negative integer whatever the size of `k`, and unevaluated
 //! when the number of factors multiplied exceeds [`MAX_COMB_K`], and `perm(n, k)` is the
-//! number of permutations `n!/(n-k)!`: `0` for `k > n` when `n ≥ 0` without computing
+//! falling factorial `n(n-1)…(n-k+1)`: `0` for `k > n` when `n` is a whole number, without computing
 //! anything, unevaluated for a `k` beyond [`MAX_COMB_K`] and for a negative argument.
 
 use std::borrow::Cow;
@@ -31,7 +31,7 @@ use crate::context::all_names;
 /// The largest number of factors a `comb` or `perm` call multiplies: for `comb`, the smaller
 /// of `k` and `n - k` when `n` is a non-negative integer, `k` otherwise; for `perm`, `k`. A
 /// call needing more stays unevaluated.
-const MAX_COMB_K: u64 = 1000;
+pub(crate) const MAX_COMB_K: u64 = 1000;
 
 /// Replaces every evaluable integer call of `expr` by its value, walking bottom-up (children
 /// first); every other node keeps its shape with its children evaluated. `None` when no call
@@ -193,28 +193,37 @@ fn binomial(n: &BigRational, k: u64) -> BigRational {
 
 // ---------------------------------------------------------------- perm
 
-/// `perm(n, k)` with two integer arguments: the number of permutations of `n` things taken `k`
-/// at a time, `n·(n-1)…(n-k+1)`. For a non-negative `n` with `k > n` the value is `0`, computed
-/// without anything; a negative `n` or `k` and a `k` beyond [`MAX_COMB_K`] give `None`, so the
-/// call stays as typed. `None` for any other shape as well.
+/// `perm(n, k)` with a whole `k`: the falling factorial `n·(n-1)…(n-k+1)`, for a non-negative
+/// integer `n` the number of permutations of `n` things taken `k` at a time, with `0` for
+/// `k > n` computed without anything. A negative `k`, a negative integer `n` and a `k` beyond
+/// [`MAX_COMB_K`] give `None`, so the call stays as typed. `None` for any other shape as well.
 fn eval_perm(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
-    let numbers = integers(children, settings)?;
+    let numbers = reduce_numbers(children, settings)?;
     let [n, k] = numbers.as_slice() else {
         return None;
     };
-    if n.sign() == Sign::Minus || k.sign() == Sign::Minus {
+    if !k.is_integer() || k.numer().sign() == Sign::Minus {
         return None;
     }
-    if k > n {
-        return Some(int_literal(BigInt::ZERO));
+    if n.is_integer() {
+        if n.numer().sign() == Sign::Minus {
+            return None;
+        }
+        if k > n {
+            return Some(int_literal(BigInt::ZERO));
+        }
     }
-    let k = within_cap(k)?;
-    // One factor per step: n·(n-1)…(n-k+1), exactly k factors.
-    let mut acc = BigInt::ONE;
+    let k = within_cap(k.numer())?;
+    Some(rational_literal(&falling_factorial(n, k)))
+}
+
+/// `n(n-1)…(n-k+1)`, exactly `k` factors, normalized once at the end as in [`binomial`].
+fn falling_factorial(n: &BigRational, k: u64) -> BigRational {
+    let mut numer = BigInt::ONE;
     for i in 0..k {
-        acc *= n - BigInt::from(i);
+        numer *= n.numer() - n.denom() * BigInt::from(i);
     }
-    Some(int_literal(acc))
+    BigRational::new(numer, n.denom().pow(u32::try_from(k).unwrap_or(u32::MAX)))
 }
 
 // ---------------------------------------------------------------- helpers

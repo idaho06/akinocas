@@ -59,7 +59,7 @@ fn golden_results() {
         ("element([7, 8, 9], k)", "element([7, 8, 9], k)"),
         ("identity_matrix(n)", "identity_matrix(n)"),
         ("perm(x, 2)", "perm(x, 2)"),
-        ("perm(1/2, 2)", "perm(1/2, 2)"),
+        ("perm(1/2, 2)", "-1/4"),
         ("cross(u, v)", "cross(u, v)"),
     ] {
         let got = simplify(input);
