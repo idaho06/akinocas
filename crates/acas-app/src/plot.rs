@@ -9,11 +9,13 @@
 //! resamples, and a zoom samples again; the counter of the sampled curves is
 //! [`PlotPane::samples`], like [`crate::app::AkinoApp::layouts`].
 
+use acas_commands::plot::with_domain;
 use acas_commands::{Action, AppState, plot_angle};
 use acas_expr::print_canonical;
 use acas_plot::svg::SvgCurve;
 use acas_plot::{
     Angle, CompiledCurve, CurveStyle, DOT_RADIUS, View, classify, compile_curve, param_range,
+    restrict,
 };
 use acas_session::{Curve, PanePlace, Session};
 use eframe::egui;
@@ -99,7 +101,8 @@ struct CompiledEntry {
     curve: CompiledCurve,
     /// The parametric curve's parameter range, evaluated (ignored by the other kinds).
     range: (f64, f64),
-    /// The legend name: `#n: <canonical text>`, or just the canonical text.
+    /// The legend name: `#n: <canonical text>`, or just the canonical text, then the domain
+    /// relations, comma-separated (see [`legend_name`]).
     name: String,
 }
 
@@ -394,15 +397,16 @@ pub(crate) fn svg_of(state: &AppState, pane: &mut PlotPane) -> String {
     acas_plot::svg::render(&curves, &view, size, state.session.plot_view().grid)
 }
 
-/// Compiles the session's `curves` in `angle` into a cache keyed by them, each with a point count
-/// (`Curve::discrete`) compiled as that many dots. A curve that fails to classify or compile is
-/// skipped silently.
+/// Compiles the session's `curves` in `angle` into a cache keyed by them, each restricted to
+/// its [`Curve::domain`] and with a point count (`Curve::discrete`) compiled as that many dots.
+/// A curve that fails to classify or compile is skipped silently.
 fn compile_all(session: &Session, curves: &[Curve], angle: Angle) -> CompiledCache {
     let entries = curves
         .iter()
         .enumerate()
         .filter_map(|(index, curve)| {
-            let mut compiled = compile_curve(&classify(&curve.expr).ok()?, angle).ok()?;
+            let kind = restrict(classify(&curve.expr).ok()?, &curve.domain);
+            let mut compiled = compile_curve(&kind, angle).ok()?;
             // A discrete curve (discrete mode) is drawn as its dots.
             if let Some(n) = curve.discrete {
                 compiled = compiled.discrete(n);
@@ -454,13 +458,15 @@ fn resample(entries: &[CompiledEntry], view: View, size: (u32, u32)) -> (SampleC
 }
 
 /// The curve's legend name: `#n: <canonical text>` with `n` the source entry's position, or just
-/// the canonical text when the curve came from no entry.
+/// the canonical text when the curve came from no entry, then each [`Curve::domain`] relation's
+/// canonical text, comma-separated — `#11: x^3, x < 0`.
 fn legend_name(session: &Session, curve: &Curve) -> String {
     let text = print_canonical(&curve.expr);
-    match session.curve_position(curve) {
+    let name = match session.curve_position(curve) {
         Some(n) => format!("#{n}: {text}"),
         None => text,
-    }
+    };
+    with_domain(name, &curve.domain)
 }
 
 #[cfg(test)]

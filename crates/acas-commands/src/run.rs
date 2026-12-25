@@ -893,7 +893,7 @@ fn finish_ok(
 
 /// The pending plot job succeeded: its first result is plotted as
 /// the source entry's curve through [`plot::add_simplified`], expanded with the definitions
-/// of the job's `target` — a parametric one through its range
+/// and domain of the job's `target` scope — a parametric one through its range
 /// form, anything else at once — and nothing is appended to the entries. With no result, sets
 /// `Plot: the engine gave no result`. Returns no effects.
 fn finish_plot(state: &mut AppState, target: &JobTarget, output: EngineOutput) -> Vec<Effect> {
@@ -901,7 +901,7 @@ fn finish_plot(state: &mut AppState, target: &JobTarget, output: EngineOutput) -
         Some(expr) => plot::add_simplified(
             state,
             expr,
-            &target.scope.env,
+            &target.scope,
             target.source,
             output.note,
             output.warning,

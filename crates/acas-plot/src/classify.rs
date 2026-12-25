@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use acas_expr::build::{add, neg};
 use acas_expr::names::is_integer_parameter;
 use acas_expr::relation::is_relation_or_chain;
-use acas_expr::{Expr, Head, Name, free_variables};
+use acas_expr::{Expr, Head, Name, build, free_variables, names};
 
 use crate::PlotError;
 
@@ -43,6 +43,33 @@ pub enum CurveKind {
         /// The `(x, y)` pairs, each with no free variables.
         pairs: Vec<[Expr; 2]>,
     },
+}
+
+/// `kind` restricted to `domain`: each function of the kind — the `f` of an explicit or
+/// implicit curve, both `x` and `y` of a parametric one — wrapped in nested
+/// `piecewise(f, relation)` calls, one per relation, without an else. The evaluator gives NaN,
+/// a gap, where no case holds, and the samplers find a gap's edge by bisection, so the curve is
+/// drawn only where every relation holds. An empty domain and a point set are returned
+/// unchanged.
+pub fn restrict(kind: CurveKind, domain: &[Expr]) -> CurveKind {
+    if domain.is_empty() {
+        return kind;
+    }
+    let wrap = |f: Expr| {
+        domain.iter().fold(f, |f, relation| {
+            build::func(names::PIECEWISE_FUNCTION, vec![f, relation.clone()])
+        })
+    };
+    match kind {
+        CurveKind::Explicit { f, var } => CurveKind::Explicit { f: wrap(f), var },
+        CurveKind::Parametric { x, y, param } => CurveKind::Parametric {
+            x: wrap(x),
+            y: wrap(y),
+            param,
+        },
+        CurveKind::Implicit { f, x, y } => CurveKind::Implicit { f: wrap(f), x, y },
+        points @ CurveKind::Points { .. } => points,
+    }
 }
 
 /// How `expr` plots, or why it cannot be plotted.

@@ -10,9 +10,9 @@ mod mode;
 pub(crate) use forms::*;
 pub(crate) use mode::*;
 
-use acas_engine::Env;
-use acas_expr::{Expr, Name};
-use acas_plot::{Angle, CompiledCurve, CurveKind, compile_curve};
+use acas_engine::{Assumption, Env, VarDomain};
+use acas_expr::{Expr, Head, Name, build, print_canonical};
+use acas_plot::{Angle, CompiledCurve, CurveKind, compile_curve, restrict};
 use acas_session::{Curve, EntryId, PanePlace};
 
 use crate::effect::Effect;
@@ -100,7 +100,9 @@ pub(crate) fn run(state: &mut AppState, id: &str) -> Option<Vec<Effect>> {
 /// selected part in Select mode, the whole entry otherwise ([`select::command_target`]) — as
 /// one or more curves of the plot: the target with the definitions above the entry expanded,
 /// split into every expression to plot by [`acas_plot::plot_targets`] (a `vector(…)` family, a
-/// point set, a list), each classified and compiled as acas-plot says. A target whose
+/// point set, a list), each classified and compiled as acas-plot says. Each curve carries the
+/// bounds the declarations above the entry give its own variables as its [`Curve::domain`],
+/// which cut it where they fail. A target whose
 /// definitions cannot be expanded is refused with `Plot: <reason>` and nothing changes — no
 /// curve, no pane, no mode.
 /// The pane opens where it was last visible when it is Hidden, Beside at first. When any target
@@ -130,7 +132,7 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     if !state.prefs.simplify_first
         && let Ok(targets) = plot_targets_of(state, &expanded)
     {
-        return add_targets(state, targets, source);
+        return add_targets(state, targets, source, &scope);
     }
     if refuse_if_busy(state) {
         return Vec::new();
@@ -139,9 +141,9 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
 }
 
 /// The reply of a `plot.add` Simplify job: the engine's first result `expr` is expanded with
-/// the definitions of the job's `env` — the ones `plot.add` started with — split, classified
-/// and compiled as [`add`] does with its target, and added as the source entry `source`'s
-/// curves — a parametric result
+/// the definitions of the job's `scope` — the ones `plot.add` started with — split, classified
+/// and compiled as [`add`] does with its target, domain included, and added as the source entry
+/// `source`'s curves — a parametric result
 /// through its range form. A result that cannot be plotted is refused with `Plot: <reason>`
 /// and nothing changes. The engine's
 /// `note` or `warning`, when there is one, is shown once the curves are decided — the warning as
@@ -151,14 +153,14 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
 pub(crate) fn add_simplified(
     state: &mut AppState,
     expr: Expr,
-    env: &Env,
+    scope: &Scope,
     source: Option<EntryId>,
     note: Option<String>,
     warning: Option<String>,
 ) {
-    match expand(env, &expr).and_then(|expanded| plot_targets_of(state, &expanded)) {
+    match expand(&scope.env, &expr).and_then(|expanded| plot_targets_of(state, &expanded)) {
         Ok(targets) => {
-            let _ = add_targets(state, targets, source);
+            let _ = add_targets(state, targets, source, scope);
             state.show_engine_note(note, warning);
         }
         Err(error) => state.error(format!("Plot: {error}")),
@@ -213,7 +215,8 @@ pub(crate) fn switch_pane_location(state: &mut AppState) {
 }
 
 /// Adds the validated plot `targets` — each an expression and its kind — of one `plot.add` as
-/// curves from the source entry `source`: when any target is parametric, ALL of them wait —
+/// curves from the source entry `source`, each carrying the domain [`domain_of`] reads from the
+/// `scope` the command started with: when any target is parametric, ALL of them wait —
 /// nothing is added yet — for the range form of the first parametric target's parameter, its
 /// submit finishing them through [`submit_range`]. With no form open the curves go to
 /// [`PlotState::pending`] and the range form opens at once; with a form open they go to
@@ -225,6 +228,7 @@ fn add_targets(
     state: &mut AppState,
     targets: Vec<(Expr, CurveKind)>,
     source: Option<EntryId>,
+    scope: &Scope,
 ) -> Vec<Effect> {
     let first_param = targets.iter().find_map(|(_, kind)| match kind {
         CurveKind::Parametric { param, .. } => Some(param.clone()),
@@ -232,11 +236,12 @@ fn add_targets(
     });
     let curves = targets
         .into_iter()
-        .map(|(expr, _)| Curve {
+        .map(|(expr, kind)| Curve {
             expr,
             source,
             range: None,
             discrete: None,
+            domain: domain_of(&kind, &scope.assumptions),
         })
         .collect::<Vec<_>>();
     if let Some(param) = first_param {
@@ -268,12 +273,67 @@ pub(crate) fn open_queued(state: &mut AppState) {
     open_range_form(state, &param);
 }
 
-/// The index of the plotted curve that is exactly `curve` — same expression, parameter range and
-/// point count — if there is one.
+/// The index of the plotted curve that is exactly `curve` — same expression, parameter range,
+/// point count and domain — if there is one.
 fn plotted_index(state: &AppState, curve: &Curve) -> Option<usize> {
     state.session.curves().iter().position(|c| {
-        c.expr == curve.expr && c.range == curve.range && c.discrete == curve.discrete
+        c.expr == curve.expr
+            && c.range == curve.range
+            && c.discrete == curve.discrete
+            && c.domain == curve.domain
     })
+}
+
+/// The domain of a curve `kind` from the assumption texts `assumptions` (`x > 0`,
+/// `n integer`): the bounds of the kind's own variables — an explicit curve's `var`, a
+/// parametric curve's `param`, an implicit curve's `x` and `y` — as relation nodes, in the
+/// order of the assumptions. `real`, `integer` and `complex` give no bound, and so does an
+/// assumption of any other variable; a text that does not parse is skipped.
+pub(crate) fn domain_of(kind: &CurveKind, assumptions: &[String]) -> Vec<Expr> {
+    let own: Vec<&Name> = match kind {
+        CurveKind::Explicit { var, .. } => vec![var],
+        CurveKind::Parametric { param, .. } => vec![param],
+        CurveKind::Implicit { x, y, .. } => vec![x, y],
+        CurveKind::Points { .. } => Vec::new(),
+    };
+    let mut domain = Vec::new();
+    for text in assumptions {
+        let Ok(assumption) = Assumption::parse(text) else {
+            continue;
+        };
+        if !own.iter().any(|name| **name == assumption.var) {
+            continue;
+        }
+        let var = Expr::Sym(assumption.var);
+        let zero = build::int(0);
+        let relation = match assumption.domain {
+            VarDomain::Positive => build::node(Head::Gt, vec![var, zero]),
+            VarDomain::NonNegative => build::node(Head::Ge, vec![var, zero]),
+            VarDomain::Negative => build::node(Head::Lt, vec![var, zero]),
+            VarDomain::NonPositive => build::node(Head::Le, vec![var, zero]),
+            VarDomain::Above { bound, closed } => {
+                build::node(if closed { Head::Ge } else { Head::Gt }, vec![var, bound])
+            }
+            VarDomain::Below { bound, closed } => {
+                build::node(if closed { Head::Le } else { Head::Lt }, vec![var, bound])
+            }
+            VarDomain::Real | VarDomain::Integer | VarDomain::Complex => continue,
+        };
+        domain.push(relation);
+    }
+    domain
+}
+
+/// A curve's `name` with its domain: each relation's canonical text appended, comma-separated
+/// — `x^3, x > 0` —, the name unchanged when the domain is empty. The plot pane's legend and
+/// an MCP picture's label share it, so both name a restricted curve the same way.
+pub fn with_domain(name: String, domain: &[Expr]) -> String {
+    let mut named = name;
+    for relation in domain {
+        named.push_str(", ");
+        named.push_str(&print_canonical(relation));
+    }
+    named
 }
 
 /// `target` with the definitions of `env` expanded, or why it cannot be.
@@ -298,8 +358,8 @@ fn plot_targets_of(state: &AppState, expanded: &Expr) -> Result<Vec<(Expr, Curve
 }
 
 /// The rest of `plot.add` once its curves are decided: a curve already plotted — same expression,
-/// range and point count — is skipped, so `P` again on the same family adds nothing, the rest
-/// are added with ONE [`acas_session::Session::add_curves`] call (one undo step), and the first
+/// range, point count and domain — is skipped, so `P` again on the same family adds nothing, the
+/// rest are added with ONE [`acas_session::Session::add_curves`] call (one undo step), and the first
 /// curve of the list, existing or new, becomes the current one through [`show_curve`]. Returns
 /// [`show_curve`]'s effects, or none when the list is empty.
 fn finish_add(state: &mut AppState, curves: Vec<Curve>) -> Vec<Effect> {
@@ -345,11 +405,13 @@ pub(crate) fn enter_plot(state: &mut AppState) -> Vec<Effect> {
 }
 
 /// A session curve classified and compiled in `angle`: `curve.expr` classified with
-/// [`acas_plot::classify`], compiled with [`compile_curve`], and a discrete curve — a point
-/// count in [`Curve::discrete`] — turned into that many dots. The classification or compile
-/// error's message on failure.
+/// [`acas_plot::classify`], restricted to [`Curve::domain`] with [`acas_plot::restrict`],
+/// compiled with [`compile_curve`], and a discrete curve — a point count in
+/// [`Curve::discrete`] — turned into that many dots. The classification or compile error's
+/// message on failure.
 pub(crate) fn compile_session_curve(curve: &Curve, angle: Angle) -> Result<CompiledCurve, String> {
     let kind = acas_plot::classify(&curve.expr).map_err(|error| error.to_string())?;
+    let kind = restrict(kind, &curve.domain);
     let compiled = compile_curve(&kind, angle).map_err(|error| error.to_string())?;
     Ok(match curve.discrete {
         Some(n) => compiled.discrete(n),
