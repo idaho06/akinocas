@@ -26,7 +26,14 @@ fn every_example_of_the_functions_page_gives_its_stated_result() {
         let text = reply["result"]["content"][0]["text"]
             .as_str()
             .unwrap_or_default();
-        if reply["result"]["isError"] == json!(true) || text != expected {
+        // An unbounded or undefined value comes with a line that explains it.
+        let answer = match expected {
+            "zoo" | "nan" => text
+                .split_once("\nwarning: ")
+                .map_or(text, |(answer, _)| answer),
+            _ => text,
+        };
+        if reply["result"]["isError"] == json!(true) || answer != expected {
             wrong.push(format!("{example} → {expected}, the engine says: {text}"));
         }
         count += 1;

@@ -874,7 +874,10 @@ fn a_divergent_improper_integral_answers_inf_and_an_undecided_one_echoes() {
         "integrate",
         json!({"expr": "1/x", "var": "x", "lower": "-1", "upper": "1"}),
     );
-    assert_eq!(text, "int(1/x, x, -1, 1)");
+    assert_eq!(
+        text,
+        "int(1/x, x, -1, 1)\nwarning: the integrand is not defined at x = 0 inside the interval"
+    );
     chat.ok("declare", json!({"name": "t", "domain": "positive"}));
     let text = chat.ok(
         "integrate",
@@ -943,7 +946,7 @@ fn branch_real_gives_the_real_cube_root_and_integral() {
     // The principal cube root of -8, then the real branch.
     assert_eq!(
         chat.ok("simplify", json!({"expr": "(-8)^(1/3)"})),
-        "1 + sqrt(3)*i"
+        "1 + sqrt(3)*i\nwarning: the real root is -2: use Simplify with Branch Real"
     );
     for branch in ["real", "any"] {
         assert_eq!(

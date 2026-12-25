@@ -162,3 +162,14 @@ fn a_root_with_no_surprise_is_silent() {
     };
     assert_silent_with(simplify("(-8)^(1/3)"), &complex, REAL_ROOT);
 }
+
+#[test]
+fn a_value_in_an_unused_branch_is_silent() {
+    for text in [
+        "piecewise(2, 1 = 1, 1/0)",
+        "piecewise(m, 1 = 1, (r - r^(m + 1))/(1 - 1))",
+    ] {
+        assert_silent(simplify(text), "(`zoo`)");
+        assert_silent(simplify(text), "(`nan`)");
+    }
+}
