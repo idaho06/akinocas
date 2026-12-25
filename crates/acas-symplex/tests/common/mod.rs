@@ -59,3 +59,26 @@ pub fn canonical_one(response: EngineResponse) -> String {
         other => format!("{other:?}"),
     }
 }
+
+/// Like [`canonical_one`], accepting a warning whose every part starts with one of `expected`.
+pub fn canonical_warned(response: EngineResponse, expected: &[&str]) -> String {
+    match response {
+        Ok(EngineOutput {
+            results,
+            note: None,
+            warning,
+        }) if results.len() == 1
+            && warning.iter().all(|warning| {
+                warning
+                    .split("; ")
+                    .all(|part| expected.iter().any(|start| part.starts_with(start)))
+            }) =>
+        {
+            print_canonical(&results[0])
+        }
+        other => format!("{other:?}"),
+    }
+}
+
+/// The starts of the warnings for an unbounded and for an undefined result.
+pub const SPECIAL_VALUES: [&str; 2] = ["`±∞`", "`?`"];

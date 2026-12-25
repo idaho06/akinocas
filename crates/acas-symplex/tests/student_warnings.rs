@@ -73,7 +73,7 @@ fn assert_silent(op: EngineOp, part: &str) {
 
 #[test]
 fn an_unbounded_result_is_explained() {
-    for text in ["1/0", "cot(0)", "tan(pi/2)", "1/0 + 1/0"] {
+    for text in ["1/0", "cot(0)", "tan(pi/2)", "[1/0, 1/0]"] {
         assert_warns(simplify(text), UNBOUNDED);
     }
     assert_warns(approximate("1/0"), UNBOUNDED);
@@ -117,6 +117,7 @@ fn an_integral_that_answers_or_has_no_pole_is_silent() {
         "int(1/x^2, x)",
         "int(1/x^2, x, a, b)",
         "int(1/x^2, x, 1, 2)",
+        "int(1/x^b, x, 0, 1)",
     ] {
         assert_silent(simplify(text), POLE);
     }

@@ -48,7 +48,7 @@ fn golden() -> Vec<(u32, String, String)> {
 fn golden_results() {
     let mut failures = Vec::new();
     for (digits, input, expected) in golden() {
-        let got = canonical_one(run(&input, digits));
+        let got = canonical_warned(run(&input, digits), &["the real root is "]);
         if got != expected {
             failures.push(format!(
                 "{digits} | {input}: expected {expected}, got {got}"

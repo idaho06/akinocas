@@ -4,7 +4,7 @@
 //! as plain names.
 
 mod common;
-use common::canonical_one;
+use common::{SPECIAL_VALUES, canonical_warned};
 
 use acas_engine::{
     AngleUnit, CancelToken, Engine, EngineOp, EngineResponse, Env, EnvDef, EvalSettings, Precision,
@@ -12,6 +12,11 @@ use acas_engine::{
 };
 use acas_expr::{Expr, parse_canonical, print_canonical};
 use acas_symplex::SymplexEngine;
+
+/// The one result, next to which only the warnings for an unbounded or undefined value stand.
+fn canonical_one(response: EngineResponse) -> String {
+    canonical_warned(response, &SPECIAL_VALUES)
+}
 
 fn canon(text: &str) -> Expr {
     parse_canonical(text).unwrap_or_else(|e| panic!("{text}: {e:?}"))
