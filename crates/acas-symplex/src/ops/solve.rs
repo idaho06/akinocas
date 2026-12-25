@@ -33,10 +33,10 @@ use super::{poly_roots, rational, same_shape_cells};
 
 /// The matrix functions that evaluate, with parameters, to their value for general parameters:
 /// their pivots are taken to be nonzero, which a special value of a parameter can break.
-const GENERIC_CALLS: [&str; 4] = ["rank", "nullspace", "row_reduce", "eigenvectors"];
+pub(crate) const GENERIC_CALLS: [&str; 4] = ["rank", "nullspace", "row_reduce", "eigenvectors"];
 
 /// The warning of a solution list that a periodic equation leaves partial.
-const PERIODIC_WARNING: &str =
+pub(crate) const PERIODIC_WARNING: &str =
     "periodic equation: only its principal solutions are listed; try General solve";
 
 /// What this operation adds to the engine's capabilities: the operation itself.

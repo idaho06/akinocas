@@ -6,7 +6,9 @@
 //! (the list generators, `solve`, `factor`, `expand`) before an operation maps over an
 //! expression; `commands` holds `solve` with `factor` and `expand`. [`piecewise`] holds the
 //! guards against handing symplex what it cannot hold — a `piecewise` condition with an
-//! undefined side, a list where a scalar is expected.
+//! undefined side, a list where a scalar is expected. [`special_values`] reads the matrix calls
+//! whose answer is the one for general parameter values and works out the warning that names
+//! the values to check.
 
 pub(crate) mod angle_scale;
 pub(crate) mod approximate;
@@ -30,6 +32,7 @@ pub(crate) mod rational;
 pub(crate) mod simplify;
 pub(crate) mod solve;
 pub(crate) mod solve_general;
+pub(crate) mod special_values;
 pub(crate) mod trig;
 
 use acas_engine::{EngineError, EvalSettings};

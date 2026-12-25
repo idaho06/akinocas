@@ -662,7 +662,10 @@ fn eval_cross(node: &Expr, u: &Expr, v: &Expr) -> Result<Expr, EngineError> {
 
 /// A fresh context with `arg`'s free variables declared (see [`declared_context`]), and the
 /// vector or matrix `arg` converted in it, with whether `arg` was a vector.
-fn matrix_arg(arg: &Expr, settings: &EvalSettings) -> Result<(Context, Matrix, bool), EngineError> {
+pub(crate) fn matrix_arg(
+    arg: &Expr,
+    settings: &EvalSettings,
+) -> Result<(Context, Matrix, bool), EngineError> {
     let ctx = declared_context(arg, settings)?;
     let (m, is_vector) = to_matrix(&ctx, arg)?;
     Ok((ctx, m, is_vector))
