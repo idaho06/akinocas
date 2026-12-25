@@ -23,7 +23,7 @@ use crate::args::{default_args, expr as arg_expr, int, text, vars};
 use crate::display::display_style;
 use crate::effect::{Effect, JobId};
 use crate::env::env_from;
-use crate::mcp::{McpReply, entry_line, send};
+use crate::mcp::{McpReply, entry_line, send, with_warning};
 use crate::plot;
 use crate::registry::Registry;
 use crate::settings::{MCP_DEFAULT_DIGITS, eval_settings};
@@ -85,8 +85,12 @@ pub(crate) fn cancel_mcp(state: &AppState) -> Vec<Effect> {
 }
 
 /// What an MCP request waiting on a job needs when the job answers: its reply channel,
-/// whether the run is transient (no result lands as an entry, see [`engine_done`]), and the
-/// number style the reply's results are written in (see [`reply_style`]).
+/// whether the run is transient (no result lands as an entry, see [`engine_done`]), the
+/// number style the reply's results are written in (see [`reply_style`]), and the parse
+/// warning of the request's expression arguments — diagnosed before the job started, since
+/// the answer comes later, when appends may have changed the parse context. The warning rides
+/// to the reply: merged into an engine reply's warning ahead of the engine's own, or the last
+/// `warning:` line of a trailing-`=` append's replied line (see [`send_done_reply`]).
 #[derive(Clone, Debug)]
 pub(crate) struct McpReplyPlan {
     /// The MCP reply channel: the engine's answer goes to it in [`engine_done`], success or
@@ -97,6 +101,9 @@ pub(crate) struct McpReplyPlan {
     pub(crate) transient: bool,
     /// The number style of the run's reply.
     pub(crate) style: NumberStyle,
+    /// The parse warning of the request's expression arguments, joined by `; `; `None` when
+    /// there are none.
+    pub(crate) parse_warning: Option<String>,
 }
 
 /// An engine job that was started but whose result has not arrived yet. While one is pending
@@ -355,21 +362,26 @@ pub(crate) fn start_guess(
 
 /// The MCP `append` of a text with a trailing `=`: the guess job of [`start_guess`], with the
 /// request's reply channel on the pending job — the new entry's `#n` line is replied when the
-/// job answers (see [`engine_done`]); nothing is appended or replied before.
+/// job answers (see [`engine_done`]); nothing is appended or replied before. `parse_warning` is
+/// the appended text's warning, carried on the job's target as [`start_guess`] carries the
+/// author line's, and on the reply plan so the replied line keeps it as its last `warning:`
+/// line (see [`send_done_reply`]).
 pub(crate) fn start_guess_mcp(
     state: &mut AppState,
     spec: &CommandSpec,
     expr: Expr,
     input: String,
+    parse_warning: Option<String>,
     reply: Sender<McpReply>,
 ) -> Vec<Effect> {
-    guess_job(state, spec, expr, input, None, Some(reply))
+    guess_job(state, spec, expr, input, parse_warning, Some(reply))
 }
 
 /// The trailing `=`'s guess job: a Simplify of `expr` decoded from the `algebra.simplify` spec
 /// `spec`'s default arguments exactly as [`command_op`] does; when it is done,
 /// `expr = result` is appended as typed. `parse_warning` rides on the job's target, shown
-/// ahead of the engine's own message when the job answers. `mcp_reply` rides on the pending
+/// ahead of the engine's own message when the job answers, and on the MCP reply plan when
+/// `mcp_reply` is given, so the replied line keeps it. `mcp_reply` rides on the pending
 /// job's `mcp` plan when an MCP `append` started the job, so its reply channel gets the answer
 /// in [`engine_done`].
 fn guess_job(
@@ -466,7 +478,11 @@ pub(crate) struct McpRunOptions {
 /// recorded under the tool's `command` name on no source entry, with the input text's `#n`
 /// references `refs` recorded in the results' provenance inputs; the answer goes to `reply`
 /// when the job finishes (see [`engine_done`]). With `options.transient`, the answer is
-/// replied as usual but no result lands as an entry. Returns the one [`Effect::RunEngine`];
+/// replied as usual but no result lands as an entry. `parse_warning` is the warning of the
+/// request's expression arguments, diagnosed before the job started: it rides on the reply
+/// plan, so the engine reply's warning carries it ahead of the engine's own (see
+/// [`send_done_reply`]); the job's target keeps none, so the status line is left as the engine
+/// answered it. Returns the one [`Effect::RunEngine`];
 /// when the session's settings do not evaluate, sets `<command>: <error>`, replies the error
 /// on `reply` and returns no effects. While a job is pending the request is refused
 /// instead: the busy message is replied on `reply`, the status line is left alone and no
@@ -477,6 +493,7 @@ pub(crate) fn start_mcp(
     command: &str,
     refs: Vec<EntryId>,
     options: McpRunOptions,
+    parse_warning: Option<String>,
     reply: Sender<McpReply>,
 ) -> Vec<Effect> {
     if state.busy() {
@@ -516,6 +533,7 @@ pub(crate) fn start_mcp(
                     reply,
                     transient: options.transient,
                     style,
+                    parse_warning,
                 }),
             )
         }
@@ -598,7 +616,10 @@ pub(crate) fn engine_done(
 /// A run request's reply is the engine `response` with the number style the run asked for, plus
 /// the first appended result entry's 1-based position when `first` landed as an entry; a
 /// trailing-`=` append's reply is a text — the new entry's `#n` line when `first` landed, the
-/// error's text otherwise.
+/// error's text otherwise. The plan's parse warning rides to the reply: an engine reply carries
+/// it in the output's warning, ahead of the engine's own warning and joined as [`answer_message`]
+/// joins them, and a trailing-`=` append's replied line carries it as its last `warning:` line.
+/// Errors stay as they are.
 fn send_done_reply(
     state: &AppState,
     mcp: &Option<McpReplyPlan>,
@@ -611,7 +632,10 @@ fn send_done_reply(
     };
     if guess {
         let text = match (response, first) {
-            (Ok(_), Some(Ok(id))) => Ok(entry_line(state, id)),
+            (Ok(_), Some(Ok(id))) => Ok(with_warning(
+                entry_line(state, id),
+                plan.parse_warning.as_deref(),
+            )),
             (Ok(_), Some(Err(error))) => Err(error.to_string()),
             (Ok(_), None) => Err("the engine gave no result".to_owned()),
             (Err(error), _) => Err(error.to_string()),
@@ -621,10 +645,22 @@ fn send_done_reply(
         let entry = first
             .and_then(Result::ok)
             .and_then(|id| state.session.position_of(id));
+        // The request's parse warning goes ahead of the engine's own warning in the reply; the
+        // note is not part of the warning, and an error stays as it is.
+        let response = match response {
+            Ok(output) => {
+                let mut output = output.clone();
+                let warning = output.warning.take();
+                output.warning = answer_message(plan.parse_warning.clone(), None, warning)
+                    .map(|message| message.text);
+                Ok(output)
+            }
+            Err(error) => Err(error.clone()),
+        };
         send(
             &plan.reply,
             McpReply::Engine {
-                response: response.clone(),
+                response,
                 entry,
                 style: plan.style,
             },
@@ -687,7 +723,9 @@ fn fail(
 /// Builds the request for `op` and starts the job `kind` for the command `spec` on what `target`
 /// says — the source entry, the selected part and the arguments to record:
 /// returns the one [`Effect::RunEngine`]. The job's fallback digits are the MCP's when an MCP
-/// request started it (`mcp_reply` is `Some`), the window's preference otherwise. When the
+/// request started it (`mcp_reply` is `Some`), the window's preference otherwise. The reply plan
+/// also takes the target's parse warning, so an MCP request's replied answer keeps it (see
+/// [`send_done_reply`]). When the
 /// session's settings do not evaluate, sets
 /// `<Name>(#n): <error>` (see [`error_message`]) — replied on the request's channel when an MCP
 /// request started the job, so it does not wait for an answer that never comes — and returns no
@@ -711,6 +749,7 @@ fn start(
         reply,
         transient: false,
         style: reply_style(state, &op, default_digits),
+        parse_warning: target.parse_warning.clone(),
     });
     match request(state, op, default_digits, &target.scope) {
         Ok(request) => start_job(state, &spec.id, target, kind, request, mcp),
@@ -865,10 +904,12 @@ fn digits(args: &BTreeMap<String, ArgValue>) -> Option<u32> {
 
 // ---------------------------------------------------------------- results
 
-/// The status message of an engine answer, with the job's parse warning `parse_warning`
-/// prepended: without one, the answer's own message (see [`Message::of_answer`]); with one, a
-/// warning — the parse warning alone for a silent answer, else the parse warning joined with
-/// the engine's warning or note by `; `.
+/// The message of an engine answer, with the job's parse warning `parse_warning` prepended:
+/// without one, the answer's own message (see [`Message::of_answer`]); with one, a warning —
+/// the parse warning alone for a silent answer, else the parse warning joined with the engine's
+/// warning or note by `; `. This is the status line's message, and — called with no note — the
+/// warning field of an MCP engine reply, where the request's parse warning rides ahead of the
+/// engine's own warning (see [`send_done_reply`]).
 fn answer_message(
     parse_warning: Option<String>,
     note: Option<String>,

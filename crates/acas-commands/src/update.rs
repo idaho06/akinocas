@@ -920,10 +920,11 @@ fn expression_line(state: &mut AppState) -> Option<String> {
     Some(text)
 }
 
-/// The warnings [`diagnose`] has for the author line `text` in the session's current parse
-/// context, joined by `; `; `None` when there are none. Computed before the line is appended,
-/// which changes the parse context.
-fn parse_warning(state: &AppState, text: &str) -> Option<String> {
+/// The warnings [`diagnose`] has for the input `text` in the session's current parse context,
+/// joined by `; `; `None` when there are none. Computed before anything is appended, which
+/// changes the parse context — the author line's accept and the MCP requests' handlers both
+/// diagnose their texts this way.
+pub(crate) fn parse_warning(state: &AppState, text: &str) -> Option<String> {
     let diagnostics = diagnose(text, &state.session.parse_context());
     if diagnostics.is_empty() {
         None
