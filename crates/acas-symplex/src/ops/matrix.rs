@@ -39,19 +39,27 @@ const MAX_IDENTITY_SIZE: u64 = 100;
 /// Evaluates the vector and matrix arithmetic of `expr` in a fresh symplex context (the
 /// children are already evaluated: Simplify's walk is bottom-up). A list-valued `piecewise`
 /// whose conditions decide is first resolved to its selected value (see
-/// [`super::piecewise::resolve_piecewise`]). A node without a vector or matrix operand — a
-/// matrix function of a symbol such as `det(A)` included —, a sum mixing a matrix and a scalar,
-/// a non-integer matrix power, a quotient whose numerator is not a scalar or whose denominator
-/// is not a matrix (a vector or matrix over a scalar excepted, see [`eval_scaled_down`]), a
-/// singular matrix inverse, and a node still holding a list where a scalar is expected (see
-/// [`holds_pending_list`]) stay unchanged; a shape mismatch is a math error. A node holding
-/// the empty list `[]` anywhere also stays unchanged: no symplex matrix has zero entries (see
-/// [`contains_empty_list`]). The vector and matrix calls that fit their form are evaluated by
-/// [`eval_call`]. A list whose entries have become rows of one length is the matrix they spell
-/// (see [`build::list`]).
+/// [`super::piecewise::resolve_piecewise`]); a node holding a `piecewise` condition with an
+/// undefined side stays as typed, since converting its entries would hand symplex a condition
+/// between NaN sides, which it decides (see [`super::piecewise::holds_undefined`]). A node
+/// without a vector or matrix operand — a matrix function of a symbol such as `det(A)`
+/// included —, a sum mixing a matrix and a scalar, a non-integer matrix power, a quotient whose
+/// numerator is not a scalar or whose denominator is not a matrix (a vector or matrix over a
+/// scalar excepted, see [`eval_scaled_down`]), a singular matrix inverse, and a node still
+/// holding a list where a scalar is expected (see [`holds_pending_list`]) stay unchanged; a
+/// shape mismatch is a math error. A node holding the empty list `[]` anywhere also stays
+/// unchanged: no symplex matrix has zero entries (see [`contains_empty_list`]). The vector and
+/// matrix calls that fit their form are evaluated by [`eval_call`]. A list whose entries have
+/// become rows of one length is the matrix they spell (see [`build::list`]).
 pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     // The cheap test of the node's own shape comes first: looking for `[]` walks the subtree.
     if !may_evaluate(&expr) || contains_empty_list(&expr) {
+        return Ok(expr);
+    }
+    // A node holding a `piecewise` condition with an undefined side stays as typed: converting
+    // its entries would hand symplex the condition between NaN sides, which it decides (see
+    // [`super::piecewise::holds_undefined`]).
+    if super::piecewise::holds_undefined(&expr, settings) {
         return Ok(expr);
     }
     if let Expr::Node(head, args) = &expr

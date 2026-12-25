@@ -63,6 +63,16 @@ pub(crate) fn run(
 ) -> EngineResponse {
     let equation_ast = one_equation(expr)?;
     refuse_held_list(expr)?;
+    // A piecewise condition with an undefined side has no truth value: the equation is echoed
+    // as typed rather than solved on a condition symplex would decide (see
+    // [`super::piecewise::holds_undefined`]).
+    if super::piecewise::holds_undefined(expr, settings) {
+        return Ok(EngineOutput {
+            results: vec![expr.clone()],
+            note: None,
+            warning: None,
+        });
+    }
     let vars: Vec<Name> = var.cloned().into_iter().collect();
     let unknown = unknown_of(expr, &vars)?;
     if let Some((lower, upper)) = interval {

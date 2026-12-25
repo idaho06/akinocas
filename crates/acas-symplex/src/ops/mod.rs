@@ -36,18 +36,56 @@ pub(crate) mod special_values;
 pub(crate) mod trig;
 
 use acas_engine::{EngineError, EvalSettings};
-use acas_expr::{Expr, Head};
+use acas_expr::{Expr, Head, build};
 
 /// `expr` with the value of every node the engine's tree cannot hold, children first: the matrix
 /// pass on each node and, with `calculus`, the calculus pass before it, which collects its
 /// warnings there. Scalar parts keep their form: nothing is simplified, since cancelling a
-/// factor changes the solutions of an equation.
+/// factor changes the solutions of an equation. A sum/product whose body holds a generic matrix
+/// call over the index is decided before the walk descends into the body, which would evaluate
+/// the call once for general index values (see [`calculus::index_call`]).
 pub(crate) fn evaluate_operands(
     expr: &Expr,
     settings: &EvalSettings,
     mut calculus: Option<&mut Vec<String>>,
 ) -> Result<Expr, EngineError> {
-    expr.try_map_bottom_up(|node| {
+    fn go(
+        expr: &Expr,
+        settings: &EvalSettings,
+        calculus: &mut Option<&mut Vec<String>>,
+    ) -> Result<Expr, EngineError> {
+        if let Some(decided) = calculus::index_call(expr, settings) {
+            return match decided {
+                calculus::IndexCall::Held => Ok(expr.clone()),
+                calculus::IndexCall::Terms { terms, is_sum } => {
+                    let mut evaluated = Vec::with_capacity(terms.len());
+                    for term in &terms {
+                        evaluated.push(go(term, settings, calculus)?);
+                    }
+                    let combined = if is_sum {
+                        build::add(evaluated)
+                    } else {
+                        build::mul(evaluated)
+                    };
+                    passes(combined, settings, calculus)
+                }
+            };
+        }
+        let Expr::Node(head, children) = expr else {
+            return Ok(expr.clone());
+        };
+        let children = children
+            .iter()
+            .map(|child| go(child, settings, calculus))
+            .collect::<Result<Vec<_>, _>>()?;
+        passes(Expr::Node(head.clone(), children), settings, calculus)
+    }
+
+    fn passes(
+        node: Expr,
+        settings: &EvalSettings,
+        calculus: &mut Option<&mut Vec<String>>,
+    ) -> Result<Expr, EngineError> {
         // A leaf keeps its form: the passes run on nodes only.
         let Expr::Node(..) = &node else {
             return Ok(node);
@@ -57,7 +95,9 @@ pub(crate) fn evaluate_operands(
             None => node,
         };
         matrix::eval(node, settings)
-    })
+    }
+
+    go(expr, settings, &mut calculus)
 }
 
 /// The paired entries of two vectors of one length, or the paired cells, row by row, of two

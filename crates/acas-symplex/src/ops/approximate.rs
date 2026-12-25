@@ -123,7 +123,9 @@ fn walk_held_free(
 
 /// The value of one maximal numeric subterm under `value`. A subterm holding an integer call
 /// that has no value (`gcd` of non-integers, say) is not an error: its head is kept and each
-/// child walked, down to the call itself. Any other failure is reported.
+/// child walked, down to the call itself. A sum or product is not kept that way — its terms
+/// take a value only once the index is substituted, so the error stands for a caller that
+/// simplifies first (see [`crate::engine`]). Any other failure is reported.
 fn subterm_value(
     expr: &Expr,
     value: Value,
@@ -138,7 +140,9 @@ fn subterm_value(
         return result;
     };
     match expr {
-        Expr::Node(head, children) if holds_integer_call(expr) => {
+        Expr::Node(head, children)
+            if holds_integer_call(expr) && !matches!(head, Head::Sum | Head::Product) =>
+        {
             let children = children
                 .iter()
                 .map(|child| walk_held_free(child, value, digits, settings))
@@ -207,8 +211,9 @@ enum Walked {
 /// children whether it is numeric (no child is non-numeric), so no subtree is walked twice. A
 /// numeric subterm is evaluated exactly once — as a whole, by its nearest non-numeric ancestor
 /// (or by [`walk_held_free`] at the root) — the same maximal numeric subterms a top-down walk
-/// evaluates. It runs only on parts with nothing held (see [`walk`]), so no guard test appears
-/// here.
+/// evaluates. It runs only on parts with nothing held (see [`walk`]), so no `piecewise` guard
+/// test appears here; a numeric child that is a list node stays as typed where no evaluation
+/// would remove the list.
 fn walk_node(
     expr: &Expr,
     value: Value,
@@ -235,11 +240,27 @@ fn walk_node(
                 // original once, so no rewrite is built here.
                 Ok(Walked::Numeric)
             } else {
+                // A rebuilt sibling that still holds a list is stuck: nothing evaluates it
+                // away, so a list next to it stays as typed as well.
+                let sibling_holds_list = walked.iter().any(|child_walked| {
+                    matches!(child_walked, Walked::Rewritten(expr) if super::matrix::holds_list(expr))
+                });
                 let children = children
                     .iter()
                     .zip(walked)
                     .map(|(child, child_walked)| match child_walked {
                         Walked::Integer(expr) | Walked::Rewritten(expr) => Ok(expr),
+                        // A list node is kept as typed where no evaluation removes it: a
+                        // call's list argument (the call itself stays unevaluated), and a
+                        // list next to a stuck sibling. Valuing it would only fail, since no
+                        // symplex tree holds a list (see [`super::matrix::is_matrix`]).
+                        Walked::Numeric
+                            if super::matrix::is_matrix(child)
+                                && (matches!(head, Head::Fn(_) | Head::Call(_))
+                                    || sibling_holds_list) =>
+                        {
+                            Ok(child.clone())
+                        }
                         Walked::Numeric => subterm_value(child, value, digits, settings),
                     })
                     .collect::<Result<Vec<_>, EngineError>>()?;
@@ -293,19 +314,39 @@ fn to_ex_numeric(ctx: &Context, expr: &Expr) -> Result<Ex, EngineError> {
     }
 }
 
-/// Whether the value of `k`, the factor count of a `comb` or `perm` call, is within
-/// [`MAX_COMB_K`] in size: symplex computes either one without a bound of its own.
-fn has_small_count(ctx: &Context, k: &Expr) -> bool {
-    to_ex(ctx, k)
+/// The value of an argument as an f64, read through symplex: the same reading [`has_small_count`]
+/// gives a factor count.
+fn arg_value(ctx: &Context, expr: &Expr) -> Option<f64> {
+    to_ex(ctx, expr)
         .ok()
         .and_then(|ex| ex.eval_decimal(17).ok())
         .and_then(|text| text.parse::<f64>().ok())
-        .is_some_and(|k| k.abs() <= MAX_COMB_K as f64)
 }
 
-/// `comb(n, k)` as symplex's `binomial` and `perm(n, k)` as its `falling_factorial` where `k` is
-/// small enough (see [`has_small_count`]), and `mod(a, b)` as the floor remainder
-/// `a - b*floor(a/b)`, or `a` for a zero `b`. Any other node is returned unchanged.
+/// Whether the value of `k`, the factor count of a `comb` or `perm` call, is within
+/// [`MAX_COMB_K`] in size: symplex computes either one without a bound of its own.
+fn has_small_count(ctx: &Context, k: &Expr) -> bool {
+    arg_value(ctx, k).is_some_and(|k| k.abs() <= MAX_COMB_K as f64)
+}
+
+/// Whether a `perm(n, k)` call may be valued as symplex's `falling_factorial`: `k` within
+/// [`MAX_COMB_K`] and not negative, and `n` not a negative integer — the refusals of the
+/// integer pass (see [`super::integers`]), whose unevaluated call the rewrite would otherwise
+/// replace by a value it does not have.
+fn valued_perm(ctx: &Context, n: &Expr, k: &Expr) -> bool {
+    let Some(k) = arg_value(ctx, k) else {
+        return false;
+    };
+    if k < 0.0 || k > MAX_COMB_K as f64 {
+        return false;
+    }
+    !arg_value(ctx, n).is_some_and(|n| n < 0.0 && n.fract() == 0.0)
+}
+
+/// `comb(n, k)` as symplex's `binomial` and `perm(n, k)` as its `falling_factorial` where the
+/// call may be valued (see [`has_small_count`] and [`valued_perm`]), and `mod(a, b)` as the
+/// floor remainder `a - b*floor(a/b)`, or `a` for a zero `b`. Any other node is returned
+/// unchanged.
 fn valuable_call(ctx: &Context, node: Expr) -> Expr {
     let Expr::Node(Head::Fn(name), children) = &node else {
         return node;
@@ -317,7 +358,7 @@ fn valuable_call(ctx: &Context, node: Expr) -> Expr {
         "comb" if has_small_count(ctx, b) => {
             Expr::Node(Head::Fn(Name::new(BINOMIAL)), children.clone())
         }
-        "perm" if has_small_count(ctx, b) => {
+        "perm" if valued_perm(ctx, a, b) => {
             Expr::Node(Head::Fn(Name::new("falling_factorial")), children.clone())
         }
         "mod" if numeric_value(b).is_some_and(|b| b.numer().sign() == Sign::NoSign) => a.clone(),

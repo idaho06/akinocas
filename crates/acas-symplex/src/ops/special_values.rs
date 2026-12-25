@@ -105,10 +105,11 @@ enum GenericResult {
 /// values; each call's argument is evaluated here instead. A call whose argument mentions a
 /// variable bound around it is left alone — its matrix changes with every value the binder
 /// runs through, so there is no one general answer to warn about — and so is a call whose
-/// argument holds no variable at all.
+/// argument holds no variable at all, and a call in a `piecewise` branch no condition can
+/// select (see [`collect_piecewise_calls`]).
 pub(crate) fn warnings(asked: &Expr, settings: &EvalSettings) -> Vec<CallWarning> {
     let mut found = Vec::new();
-    collect_calls(asked, &mut Vec::new(), &mut found);
+    collect_calls(asked, &mut Vec::new(), &mut found, settings);
     let mut warnings = Vec::new();
     for (call, arg, bound) in found {
         // A variable bound around the call occurs in the argument: no single general answer.
@@ -132,19 +133,26 @@ pub(crate) fn warnings(asked: &Expr, settings: &EvalSettings) -> Vec<CallWarning
 
 /// Every call of [`GENERIC_CALLS`] in `expr`, pre-order, with its argument and the variables
 /// bound around it — the walk mirrors [`acas_expr::free_variable_names`], so a binder's body is
-/// walked with its variable bound and a declaration's domain words are never walked.
-fn collect_calls<'a>(
+/// walked with its variable bound and a declaration's domain words are never walked. A
+/// `piecewise` call walks only what its conditions can still select (see
+/// [`collect_piecewise_calls`]).
+pub(crate) fn collect_calls<'a>(
     expr: &'a Expr,
     bound: &mut Vec<&'a Name>,
     found: &mut Vec<(&'a str, &'a Expr, Vec<&'a Name>)>,
+    settings: &EvalSettings,
 ) {
     let Expr::Node(head, children) = expr else {
         return;
     };
     if *head == Head::Declare {
         if let Some(first) = children.first() {
-            collect_calls(first, bound, found);
+            collect_calls(first, bound, found, settings);
         }
+        return;
+    }
+    if super::piecewise::is_piecewise_head(head) {
+        collect_piecewise_calls(children, bound, found, settings);
         return;
     }
     if let Head::Fn(name) = head
@@ -159,11 +167,45 @@ fn collect_calls<'a>(
             Some(BinderRole::Body) => {
                 let depth = bound.len();
                 bound.extend(expr.bound_variables());
-                collect_calls(child, bound, found);
+                collect_calls(child, bound, found, settings);
                 bound.truncate(depth);
             }
-            Some(BinderRole::Outside) | None => collect_calls(child, bound, found),
+            Some(BinderRole::Outside) | None => collect_calls(child, bound, found, settings),
         }
+    }
+}
+
+/// The calls of a `piecewise` node's arguments: the conditions decided in order, a false one
+/// ruling out its value, a true one selecting its value and ruling out every later condition
+/// and value, an undecided one keeping its value and everything after it in play. A condition
+/// in play is walked too — a matrix call in it can decide the selection.
+fn collect_piecewise_calls<'a>(
+    args: &'a [Expr],
+    bound: &mut Vec<&'a Name>,
+    found: &mut Vec<(&'a str, &'a Expr, Vec<&'a Name>)>,
+    settings: &EvalSettings,
+) {
+    let (pairs, otherwise) = args.as_chunks::<2>();
+    for (i, [value, condition]) in pairs.iter().enumerate() {
+        collect_calls(condition, bound, found, settings);
+        match super::piecewise::decide(condition, settings) {
+            Some(true) => {
+                collect_calls(value, bound, found, settings);
+                return;
+            }
+            Some(false) => {}
+            None => {
+                collect_calls(value, bound, found, settings);
+                for arg in &args[2 * i + 2..] {
+                    collect_calls(arg, bound, found, settings);
+                }
+                return;
+            }
+        }
+    }
+    // Every condition decided false: the unpaired final value is the selected one.
+    if let [otherwise] = otherwise {
+        collect_calls(otherwise, bound, found, settings);
     }
 }
 

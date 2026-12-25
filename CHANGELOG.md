@@ -16,18 +16,23 @@
   `comb(n,k)^2` have closed forms too.
 - Approximate, and the mixed and approximate precision modes, value `mod`, `comb` and `perm` of
   numbers that are not integers: `mod(pi, 2)` is `1.141592654` and `comb(sqrt(2), 2)` is
-  `0.2928932188`. A `comb` or `perm` that takes more than 1000 factors is kept as a call.
+  `0.2928932188`. In mixed precision a value
+  that is rational keeps the call, as in `mod(7/2, 2)`. A `comb` or `perm` that takes more than 1000 factors is kept as a call.
 - `perm` of a rational number with a whole `k` evaluates, as `comb` does: `perm(3/2, 2)` is `3/4`.
 
 ### Fixed
 
 - A `piecewise` condition with an undefined side, such as `0/0 = 0/0`, is decided by no command.
   `check(piecewise(1, 0/0 = 0/0, 2) = 2)` answered `true`, `int` and `sum` took one of the cases,
-  and Approximate and Expand dropped or rewrote the condition.
+  and Approximate and Expand dropped or rewrote the condition. `solve` and the matrix functions decided
+  it too: `solve(x = piecewise(1, 0/0 = 0/0, 2))` gave `x = 2`.
 - Arithmetic on a matrix or vector `piecewise` answers, as in
   `piecewise([[1,2],[3,4]], 1=1) . [1,1]`, instead of `matrices have no symplex tree`. With a
   condition that cannot be decided it stays as typed, `check` says "could not decide" and `solve`
   says that it cannot evaluate the matrix.
+- A `sum` or `prod` over a `rank` or another of these matrix functions takes each value of the
+  index on its own: `sum(rank([[k,1],[1,1]]), k, 1, 3)` is `5`, not `6`. With limits that are not
+  whole numbers, or more than 1000 terms, it stays as typed.
 - `element` with indices from two nested `vector` lists builds the matrix. Both were known issues
   since 1.1.1.
 - `gcd` or `lcm` of numbers that are not integers is kept as a call, instead of the error

@@ -145,6 +145,12 @@ fn a_sum_over_a_matrix_call_takes_each_index_on_its_own() {
     ] {
         assert_eq!(results(simplify_op(text)), [expected], "{text}");
     }
+    for (text, expected) in [
+        ("sum(rank([[k,1],[1,1]]), k, 1, 0)", "0"),
+        ("prod(rank([[k,1],[1,1]]), k, 1, 0)", "1"),
+    ] {
+        assert_eq!(results(simplify_op(text)), [expected], "{text}");
+    }
     let text = "sum(rank([[k,1],[1,1]]), k, 1, n)";
     assert_eq!(results(simplify_op(text)), [as_typed(text)]);
 }

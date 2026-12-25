@@ -178,6 +178,14 @@ pub(crate) fn to_ex(ctx: &Context, expr: &Expr) -> Result<Ex, EngineError> {
     Ok(ctx.from_tree(&tree))
 }
 
+/// Converts `expr` to a symplex value in `ctx`, with `indices` the enclosing sum/product
+/// indices whose binders have numeric limits (see [`crate::to_tree::to_tree_in`]): a `comb`
+/// call whose only free variables are these stays unknown to symplex.
+pub(crate) fn to_ex_in(ctx: &Context, expr: &Expr, indices: &[&str]) -> Result<Ex, EngineError> {
+    let tree = to_tree::to_tree_in(expr, indices)?;
+    Ok(ctx.from_tree(&tree))
+}
+
 /// The distinct names of every `Sym` leaf in `expr`, except the constants — bound variables
 /// included: the names the declaration pass declares.
 pub(crate) fn all_names(expr: &Expr) -> BTreeSet<&str> {

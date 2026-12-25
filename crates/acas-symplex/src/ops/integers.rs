@@ -14,7 +14,8 @@
 //! for `k > n` when `n` is a non-negative integer whatever the size of `k`, and unevaluated
 //! when the number of factors multiplied exceeds [`MAX_COMB_K`], and `perm(n, k)` is the
 //! falling factorial `n(n-1)…(n-k+1)`: `0` for `k > n` when `n` is a whole number, without computing
-//! anything, unevaluated for a `k` beyond [`MAX_COMB_K`] and for a negative argument.
+//! anything, unevaluated for a `k` beyond [`MAX_COMB_K`], a negative `k` and a negative
+//! integer `n` (a negative non-integer `n` still has its falling factorial).
 
 use std::borrow::Cow;
 

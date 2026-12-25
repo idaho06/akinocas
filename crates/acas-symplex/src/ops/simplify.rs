@@ -84,25 +84,65 @@ pub(crate) fn joined_warnings(warnings: &[String]) -> Option<String> {
 
 /// Walks `expr` bottom-up (children first), running on every node the calculus pass, then —
 /// for a binder node — the integer evaluation of its value, then the matrix pass, then the
-/// integer pass. The calculus pass collects its warnings in `warnings`.
+/// integer pass. The calculus pass collects its warnings in `warnings`. A sum/product whose
+/// body holds a generic matrix call over the index is decided before the walk descends into
+/// the body, which would evaluate the call once for general index values (see
+/// [`super::calculus::index_call`]).
 fn walk(
     expr: &Expr,
     settings: &EvalSettings,
     warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
-    expr.try_map_bottom_up(|node| {
-        let binder = matches!(&node, Expr::Node(head, _) if head.is_binder());
-        let node = super::calculus::eval(node, settings, warnings)?;
-        // A binder's value can hold integer calls anywhere below its top node, such as the
-        // terms of a sum.
-        let node = if binder {
-            super::integers::evaluate(&node, settings).unwrap_or(node)
-        } else {
-            node
+    if let Some(decided) = super::calculus::index_call(expr, settings) {
+        return match decided {
+            super::calculus::IndexCall::Held => Ok(expr.clone()),
+            super::calculus::IndexCall::Terms { terms, is_sum } => {
+                let mut evaluated = Vec::with_capacity(terms.len());
+                for term in &terms {
+                    evaluated.push(walk(term, settings, warnings)?);
+                }
+                let combined = if is_sum {
+                    add(evaluated)
+                } else {
+                    mul(evaluated)
+                };
+                passes(combined, true, settings, warnings)
+            }
         };
-        let node = super::matrix::eval(node, settings)?;
-        Ok(super::integers::eval(&node, settings).unwrap_or(node))
-    })
+    }
+    let Expr::Node(head, children) = expr else {
+        return Ok(expr.clone());
+    };
+    let children = children
+        .iter()
+        .map(|child| walk(child, settings, warnings))
+        .collect::<Result<Vec<_>, _>>()?;
+    passes(
+        Expr::Node(head.clone(), children),
+        head.is_binder(),
+        settings,
+        warnings,
+    )
+}
+
+/// The per-node passes of [`walk`] on a node whose children are already walked: the calculus
+/// pass, then — for a binder node — the integer evaluation of its value (a binder's value can
+/// hold integer calls anywhere below its top node, such as the terms of a sum), then the
+/// matrix pass, then the integer pass.
+fn passes(
+    node: Expr,
+    binder: bool,
+    settings: &EvalSettings,
+    warnings: &mut Vec<String>,
+) -> Result<Expr, EngineError> {
+    let node = super::calculus::eval(node, settings, warnings)?;
+    let node = if binder {
+        super::integers::evaluate(&node, settings).unwrap_or(node)
+    } else {
+        node
+    };
+    let node = super::matrix::eval(node, settings)?;
+    Ok(super::integers::eval(&node, settings).unwrap_or(node))
 }
 
 /// Simplifies one non-relation expression: a node with a vector or matrix below it is simplified

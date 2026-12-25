@@ -52,12 +52,26 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 ///
 /// `asked` is `expr` before evaluation. Without `vars`, its names are unknowns of a vector or
 /// matrix equality too: evaluating a product drops a name whose coefficients are all zero.
+///
+/// An expression holding a `piecewise` condition with an undefined side — the equation, any
+/// equation of a system, an inequality — is answered as typed, as the single result: the
+/// condition has no truth value, and symplex would decide it (see
+/// [`super::piecewise::holds_undefined`]).
 pub(crate) fn run(
     expr: &Expr,
     asked: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
 ) -> EngineResponse {
+    if super::piecewise::holds_undefined(expr, settings)
+        || super::piecewise::holds_undefined(asked, settings)
+    {
+        return Ok(EngineOutput {
+            results: vec![asked.clone()],
+            note: None,
+            warning: None,
+        });
+    }
     match expr {
         // A list of equations takes its names from what evaluating leaves.
         Expr::Node(Head::Vector, _) => solve_system(expr, expr, vars, settings),
