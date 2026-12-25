@@ -347,7 +347,7 @@ fn parse_definition(
 }
 
 /// Whether the token at index `d` sits at the top level: the brackets before it balance.
-fn at_top_level(tokens: &[Token], d: usize) -> bool {
+pub(crate) fn at_top_level(tokens: &[Token], d: usize) -> bool {
     let mut depth: i64 = 0;
     for tok in tokens.iter().take(d) {
         match tok.kind {
@@ -555,9 +555,9 @@ fn parse_bound(
 
 /// A normalized left-side name of a definition with its token span: the defined name or one
 /// parameter of `f(x, …)`.
-type DefName = (String, Range<usize>);
+pub(crate) type DefName = (String, Range<usize>);
 /// The left side of `:=` with its names as lexed, before they are normalized and checked.
-struct DefinitionTarget {
+pub(crate) struct DefinitionTarget {
     /// The defined name (a Greek letter not yet stored by its name).
     name: String,
     /// Span of the defined name's token.
@@ -577,7 +577,7 @@ fn define_not_top_level(span: Range<usize>) -> ParseError {
 
 /// The `Name` or `Name ( Name {, Name} )` shape of the left side of `:=`, or `None` if the
 /// tokens have any other shape (at least one parameter, so `f()` is not a definition target).
-fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
+pub(crate) fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
     let name_tok = lhs.first()?;
     let TokenKind::Name(name) = &name_tok.kind else {
         return None;
@@ -619,7 +619,9 @@ fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
 /// gives `NotImplemented`, a built-in or reserved constant `ReservedName`, a parameter
 /// equal to an earlier parameter `DuplicateParameter`. The parameters come back with their
 /// token spans.
-fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<DefName>), ParseError> {
+pub(crate) fn check_target_names(
+    target: &DefinitionTarget,
+) -> Result<(String, Vec<DefName>), ParseError> {
     check_reserved(&target.name, &target.name_span)?;
     let name = normalize_name(&target.name);
     let mut params: Vec<DefName> = Vec::with_capacity(target.params.len());
@@ -1667,7 +1669,7 @@ fn node_count(expr: &Expr) -> usize {
 /// the character-mode set (`chi`, see [`is_non_character_mode_greek`]) directly before `(`, so
 /// the parser reads `chi(1, 2, 3)` as the call, exactly as in word mode; anywhere else `chi`
 /// splits into the letters c·h·i (`2chi` = 2·c·h·i).
-fn split_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
+pub(crate) fn split_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
     let mut out = Vec::with_capacity(tokens.len());
     let mut tokens = tokens.into_iter().peekable();
     while let Some(tok) = tokens.next() {
