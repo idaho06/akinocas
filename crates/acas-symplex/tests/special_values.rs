@@ -200,3 +200,13 @@ fn the_innermost_first_order_warns_too() {
     assert_eq!(result, "3");
     assert_warns(text, warning, &["check a = 1 separately"]);
 }
+
+#[test]
+fn eigenvector_conditions_are_about_eigenvalues_and_listed_once() {
+    let text = "eigenvectors([[a,0],[0,b]])";
+    assert_eq!(
+        simplify(text).1.as_deref(),
+        Some("eigenvectors holds for general a, b; it can differ only where a - b = 0"),
+        "{text}"
+    );
+}
