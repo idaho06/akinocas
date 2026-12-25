@@ -68,7 +68,7 @@ fn a_special_value_is_named() {
         // At zero the count of vectors stays two, but the two general ones coincide.
         (
             "eigenvectors([[0,a^3],[a,0]])",
-            ["eigenvectors holds for general a", "general"],
+            ["eigenvectors holds for general a", "check a = 0 separately"],
         ),
         // The argument is evaluated before it is read.
         (
@@ -223,6 +223,17 @@ fn a_condition_carries_no_leading_minus() {
     assert_eq!(
         simplify(text).1.as_deref(),
         Some("rank holds for general b, c; it can differ only where b*c = 0"),
+        "{text}"
+    );
+}
+
+// A condition in many parameters is too long to print, so no work goes into finding one.
+#[test]
+fn many_parameters_get_the_general_wording_at_once() {
+    let text = "rank([[a,0],[0,b*c*d*f*g*h-1]])";
+    assert_eq!(
+        simplify(text).1.as_deref(),
+        Some("rank holds for general a, b, c, d, f, g, h; special values can differ"),
         "{text}"
     );
 }
