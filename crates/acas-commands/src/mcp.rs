@@ -1635,7 +1635,7 @@ fn compile_targets(
         for target in targets {
             let curve_kind = classify(&target).map_err(|error| error.to_string())?;
             let parametric = matches!(curve_kind, CurveKind::Parametric { .. });
-            let domain = domain_of(&curve_kind, &assumptions);
+            let domain = domain_of(&target, &curve_kind, &assumptions);
             let mut curve = compile_curve(&restrict(curve_kind, &domain), angle)
                 .map_err(|error| error.to_string())?;
             if parametric && let Some(n) = points {

@@ -94,7 +94,8 @@ into one picture and replies with its `curve #n` line — `curves #1, #2: …` f
 `transient plot: …` when `transient` is true — (`format` `text` adds the SVG picture, `json`
 puts it in the `structuredContent`); each expression also lands as an
 entry and a curve unless `transient` is set, and `set_view` points the window's plot pane at
-the same region. The `curves #n` numbers `plot` replies count curves, not entries: call
+the same region. A curve is drawn only where its variables are in their declared ranges. The
+`curves #n` numbers `plot` replies count curves, not entries: call
 `entries` for the `#n` of the expressions it appended. One expression may give several curves: a `vector(..)` family or any list of
 three or more expressions is one curve per element. A 2-element list in one variable is a
 parametric curve, drawn over `t_min..t_max` (default -pi..pi), and `points` draws it as that

@@ -11,7 +11,7 @@ pub(crate) use forms::*;
 pub(crate) use mode::*;
 
 use acas_engine::{Assumption, Env, VarDomain};
-use acas_expr::{Expr, Head, Name, build, print_canonical};
+use acas_expr::{Expr, Head, Name, build, free_variables, print_canonical};
 use acas_plot::{Angle, CompiledCurve, CurveKind, compile_curve, restrict};
 use acas_session::{Curve, EntryId, PanePlace};
 
@@ -237,11 +237,11 @@ fn add_targets(
     let curves = targets
         .into_iter()
         .map(|(expr, kind)| Curve {
+            domain: domain_of(&expr, &kind, &scope.assumptions),
             expr,
             source,
             range: None,
             discrete: None,
-            domain: domain_of(&kind, &scope.assumptions),
         })
         .collect::<Vec<_>>();
     if let Some(param) = first_param {
@@ -284,24 +284,26 @@ fn plotted_index(state: &AppState, curve: &Curve) -> Option<usize> {
     })
 }
 
-/// The domain of a curve `kind` from the assumption texts `assumptions` (`x > 0`,
-/// `n integer`): the bounds of the kind's own variables — an explicit curve's `var`, a
-/// parametric curve's `param`, an implicit curve's `x` and `y` — as relation nodes, in the
+/// The domain of the curve `expr`, of kind `kind`, from the assumption texts `assumptions`
+/// (`x > 0`, `n integer`): the bounds of its own variables — an explicit curve's `var` and the
+/// `y` of `y = f(x)`, a parametric curve's `param`, an implicit curve's `x` and `y` — as
+/// relation nodes, in the
 /// order of the assumptions. `real`, `integer` and `complex` give no bound, and so does an
 /// assumption of any other variable; a text that does not parse is skipped.
-pub(crate) fn domain_of(kind: &CurveKind, assumptions: &[String]) -> Vec<Expr> {
-    let own: Vec<&Name> = match kind {
-        CurveKind::Explicit { var, .. } => vec![var],
-        CurveKind::Parametric { param, .. } => vec![param],
-        CurveKind::Implicit { x, y, .. } => vec![x, y],
-        CurveKind::Points { .. } => Vec::new(),
-    };
+pub(crate) fn domain_of(expr: &Expr, kind: &CurveKind, assumptions: &[String]) -> Vec<Expr> {
+    let mut own = free_variables(expr);
+    match kind {
+        CurveKind::Explicit { var, .. } => own.extend([var.clone()]),
+        CurveKind::Parametric { param, .. } => own.extend([param.clone()]),
+        CurveKind::Implicit { x, y, .. } => own.extend([x.clone(), y.clone()]),
+        CurveKind::Points { .. } => {}
+    }
     let mut domain = Vec::new();
     for text in assumptions {
         let Ok(assumption) = Assumption::parse(text) else {
             continue;
         };
-        if !own.iter().any(|name| **name == assumption.var) {
+        if !own.contains(&assumption.var) {
             continue;
         }
         let var = Expr::Sym(assumption.var);

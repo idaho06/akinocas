@@ -49,25 +49,47 @@ pub enum CurveKind {
 /// implicit curve, both `x` and `y` of a parametric one — wrapped in nested
 /// `piecewise(f, relation)` calls, one per relation, without an else. The evaluator gives NaN,
 /// a gap, where no case holds, and the samplers find a gap's edge by bisection, so the curve is
-/// drawn only where every relation holds. An empty domain and a point set are returned
-/// unchanged.
+/// drawn only where every relation holds. A relation of an explicit curve on another name than
+/// its variable bounds its height (`y = x^3` with `y >= 0`), so it applies to `f`. An empty
+/// domain and a point set are returned unchanged.
 pub fn restrict(kind: CurveKind, domain: &[Expr]) -> CurveKind {
     if domain.is_empty() {
         return kind;
     }
-    let wrap = |f: Expr| {
+    let wrap = |f: Expr, domain: &[Expr]| {
         domain.iter().fold(f, |f, relation| {
             build::func(names::PIECEWISE_FUNCTION, vec![f, relation.clone()])
         })
     };
     match kind {
-        CurveKind::Explicit { f, var } => CurveKind::Explicit { f: wrap(f), var },
+        CurveKind::Explicit { f, var } => {
+            let on_var = domain
+                .iter()
+                .map(|relation| match relation {
+                    Expr::Node(head, sides) => match sides.as_slice() {
+                        [Expr::Sym(name), bound] if *name != var => {
+                            build::node(head.clone(), vec![f.clone(), bound.clone()])
+                        }
+                        _ => relation.clone(),
+                    },
+                    _ => relation.clone(),
+                })
+                .collect::<Vec<_>>();
+            CurveKind::Explicit {
+                f: wrap(f, &on_var),
+                var,
+            }
+        }
         CurveKind::Parametric { x, y, param } => CurveKind::Parametric {
-            x: wrap(x),
-            y: wrap(y),
+            x: wrap(x, domain),
+            y: wrap(y, domain),
             param,
         },
-        CurveKind::Implicit { f, x, y } => CurveKind::Implicit { f: wrap(f), x, y },
+        CurveKind::Implicit { f, x, y } => CurveKind::Implicit {
+            f: wrap(f, domain),
+            x,
+            y,
+        },
         points @ CurveKind::Points { .. } => points,
     }
 }

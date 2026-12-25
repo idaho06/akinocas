@@ -417,7 +417,7 @@ fn define_and_declare_section() -> HelpSection {
                 detail: "Real, Integer or Complex, with an optional interval: \
                          `x :∈ Real (0, inf)`; Complex takes no interval. Also typed \
                          `x :epsilon Real (0, inf)`. Solve leaves out the solutions \
-                         outside the declaration."
+                         outside the declaration, and a plot shows only the declared range."
                     .to_string(),
             },
             HelpRow {
