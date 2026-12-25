@@ -7,8 +7,8 @@
 - `rank`, `nullspace`, `row_reduce` and `eigenvectors` warn when their answer is the one for
   general parameter values: `rank([[1,1],[1,a]])` is `2`, with "check a = 1 separately". With
   several parameters the warning gives the condition, as in "it can differ only where
-  a*b - 1 = 0", and for large matrices it says that special values can differ. No warning is
-  given where no value changes the answer.
+  a*b - 1 = 0", and for large matrices or many parameters it says that special values can differ.
+  With one parameter, no warning is given where no value changes the answer.
 
 ### Changed
 

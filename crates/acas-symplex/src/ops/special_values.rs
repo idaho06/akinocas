@@ -39,6 +39,10 @@ const MAX_SIZE: usize = 6;
 /// faster than the elimination the other calls need.
 const MAX_EIGEN_SIZE: usize = 4;
 
+/// The most parameters the analysis takes on. A condition in more of them is too long to print,
+/// and finding it costs as much again as the answer itself, or more.
+const MAX_PARAMETERS: usize = 6;
+
 /// The most `r`×`r` minors enumerated on a symbolic matrix (the check that some minor never
 /// vanishes); above it the check is skipped rather than run unbounded.
 const MAX_SYMBOLIC_MINORS: usize = 40;
@@ -172,7 +176,7 @@ fn analyze(call: &str, arg: &Expr, parameters: &[String], settings: &EvalSetting
         Err(_) => return None,
     };
     let (nrows, ncols) = m.shape();
-    if nrows > MAX_SIZE || ncols > MAX_SIZE {
+    if nrows > MAX_SIZE || ncols > MAX_SIZE || parameters.len() > MAX_PARAMETERS {
         return Some(Kind::General);
     }
     if call == "eigenvectors" {
