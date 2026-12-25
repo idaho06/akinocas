@@ -39,12 +39,19 @@ use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 /// is mapped element by element (see [`eval_elementwise`]). A node symplex cannot evaluate — an
 /// integral with no closed form, a divergent limit, a series it cannot compute — stays as it
 /// was; a definite integral symplex refuses may instead get the `F(b) - F(a)` fallback answer
-/// (see [`fallback`]), which pushes [`FALLBACK_WARNING`] to `warnings`.
+/// (see [`fallback`]), which pushes [`FALLBACK_WARNING`] to `warnings`. A binder holding a
+/// `piecewise` with an undefined condition stays exactly as typed: symplex would decide that
+/// condition and compute a case (see [`super::piecewise::holds_undefined`]).
 pub(crate) fn eval(
     expr: Expr,
     settings: &EvalSettings,
     warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
+    if matches!(&expr, Expr::Node(head, _) if head.is_binder())
+        && super::piecewise::holds_undefined(&expr, settings)
+    {
+        return Ok(expr);
+    }
     match &expr {
         Expr::Node(head, children)
             if head.is_binder() && children.first().is_some_and(is_matrix) =>

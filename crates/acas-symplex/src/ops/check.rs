@@ -9,7 +9,7 @@
 
 use acas_engine::{Capability, EngineError, EvalSettings, OpKind};
 use acas_expr::build::eq;
-use acas_expr::names::ANGLE_FUNCTIONS;
+use acas_expr::names::{ANGLE_FUNCTIONS, is_piecewise_function};
 use acas_expr::{Expr, Head};
 use symplex::assumptions::Assumption;
 use symplex::eq::Equation;
@@ -47,8 +47,11 @@ pub(crate) enum Verdict {
 }
 
 /// Decides the relation `expr` — `=` ([`check_equality`]), `≠` ([`check_ne`]), an inequality
-/// ([`check_order`]). A NaN side is undecided with [`UNDEFINED`] as the note; anything else
-/// undecided carries its note. A non-relation is refused.
+/// ([`check_order`]). Every `piecewise` call whose conditions decide is first resolved to its
+/// selected value (see [`resolve_all`]); an undefined condition that remains makes the relation
+/// undecided with [`UNDEFINED`] as the note, for `=` and `/=` and the orderings alike — symplex
+/// would decide `nan = nan` and drop the case. A NaN side is undecided with [`UNDEFINED`] as
+/// the note; anything else undecided carries its note. A non-relation is refused.
 pub(crate) fn decide(expr: &Expr, settings: &EvalSettings) -> Result<Verdict, EngineError> {
     let Expr::Node(head, children) = expr else {
         return Err(not_a_relation());
@@ -61,14 +64,41 @@ pub(crate) fn decide(expr: &Expr, settings: &EvalSettings) -> Result<Verdict, En
             "a relation must have exactly two sides".into(),
         ));
     };
-    let ctx = declared_context(expr, settings)?;
+    let lhs = resolve_all(lhs, settings)?;
+    let rhs = resolve_all(rhs, settings)?;
+    if super::piecewise::holds_undefined(&lhs, settings)
+        || super::piecewise::holds_undefined(&rhs, settings)
+    {
+        return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
+    }
+    let resolved = Expr::Node(head.clone(), vec![lhs.clone(), rhs.clone()]);
+    let ctx = declared_context(&resolved, settings)?;
     match head {
-        Head::Eq => check_equality(expr, lhs, rhs, &ctx, settings),
-        Head::Ne => check_ne(expr, lhs, rhs, &ctx, settings),
-        Head::Lt | Head::Le | Head::Gt | Head::Ge => check_order(expr, lhs, rhs, &ctx, settings),
+        Head::Eq => check_equality(&resolved, &lhs, &rhs, &ctx, settings),
+        Head::Ne => check_ne(&resolved, &lhs, &rhs, &ctx, settings),
+        Head::Lt | Head::Le | Head::Gt | Head::Ge => {
+            check_order(&resolved, &lhs, &rhs, &ctx, settings)
+        }
         // Unreachable after the `is_relation` check above, but the match must stay exhaustive.
         _ => Err(not_a_relation()),
     }
+}
+
+/// `expr` with every `piecewise` call whose conditions decide resolved to its selected value,
+/// bottom-up (so a value is resolved before the call holding it); a call with an undecided
+/// condition stays, its values resolved and its conditions left exactly as typed (see
+/// [`super::piecewise::resolve_piecewise`]).
+fn resolve_all(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    expr.try_map_bottom_up(|node| {
+        if let Expr::Node(head, args) = &node
+            && matches!(head, Head::Fn(name) if is_piecewise_function(name.as_str()))
+        {
+            return super::piecewise::resolve_piecewise(&node, head, args, settings, &|value| {
+                Ok(value.clone())
+            });
+        }
+        Ok(node)
+    })
 }
 
 /// The refusal for an input that is not a relation.

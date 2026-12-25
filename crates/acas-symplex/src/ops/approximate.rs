@@ -172,7 +172,10 @@ enum Walked {
 /// The pass behind [`walk`], a single bottom-up traversal: every node learns from its children
 /// whether it is numeric (no child is non-numeric), so no subtree is walked twice. A numeric
 /// subterm is evaluated exactly once — as a whole, by its nearest non-numeric ancestor (or by
-/// [`walk`] at the root) — the same maximal numeric subterms a top-down walk evaluates.
+/// [`walk`] at the root) — the same maximal numeric subterms a top-down walk evaluates. A node
+/// holding a `piecewise` with an undefined condition is never numeric: symplex would decide
+/// that condition and drop the case. It is rebuilt with its values walked and its conditions
+/// untouched (see [`super::piecewise::map_held`]).
 fn walk_node(
     expr: &Expr,
     value: Value,
@@ -181,6 +184,11 @@ fn walk_node(
 ) -> Result<Walked, EngineError> {
     if is_integer(expr) {
         return Ok(Walked::Integer(expr.clone()));
+    }
+    if super::piecewise::holds_undefined(expr, settings) {
+        let held =
+            super::piecewise::map_held(expr, settings, &|e| walk(e, value, digits, settings))?;
+        return Ok(Walked::Rewritten(held));
     }
     match expr {
         // A binder with no free variable (`int(t, t, 0, 1)`, `sum(1/k, k, 1, 3)`) is a number

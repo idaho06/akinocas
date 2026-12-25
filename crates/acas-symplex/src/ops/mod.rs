@@ -4,7 +4,9 @@
 //! and [`declared`] checks solve's solutions against the request's declarations — none of them an
 //! operation of its own. `lists` and [`iterates`] evaluate the command-valued forms
 //! (the list generators, `solve`, `factor`, `expand`) before an operation maps over an
-//! expression; `commands` holds `solve` with `factor` and `expand`.
+//! expression; `commands` holds `solve` with `factor` and `expand`. [`piecewise`] holds the
+//! shared guard against deciding a `piecewise` condition with an undefined side, which every
+//! operation that hands an expression to symplex applies.
 
 pub(crate) mod angle_scale;
 pub(crate) mod approximate;
@@ -22,6 +24,7 @@ pub(crate) mod integers;
 pub(crate) mod iterates;
 pub(crate) mod lists;
 pub(crate) mod matrix;
+pub(crate) mod piecewise;
 pub(crate) mod poly_roots;
 pub(crate) mod rational;
 pub(crate) mod simplify;
