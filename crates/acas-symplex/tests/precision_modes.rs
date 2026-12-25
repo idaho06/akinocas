@@ -371,8 +371,14 @@ fn the_argument_of_a_kept_call_is_in_degrees_in_degree_mode() {
 }
 
 #[test]
-fn a_comb_too_large_to_compute_is_kept_and_answers_promptly() {
-    for text in ["comb(10^9, 5*10^8)", "comb(1/2, 10^9)"] {
+fn a_comb_or_perm_too_large_to_compute_is_kept_and_answers_promptly() {
+    for text in [
+        "comb(10^9, 5*10^8)",
+        "comb(1/2, 10^9)",
+        "comb(10^9*sin(pi/2), 5*10^8)",
+        "perm(10^9, 5*10^8)",
+        "perm(1/2, 10^9)",
+    ] {
         let started = std::time::Instant::now();
         let response = run(
             EngineOp::Approximate {

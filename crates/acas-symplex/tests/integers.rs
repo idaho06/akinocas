@@ -292,3 +292,10 @@ fn a_call_named_binomial_is_not_comb() {
     });
     assert_eq!(canonical_one(response), print_canonical(&expr));
 }
+
+#[test]
+fn a_perm_of_a_rational_is_its_falling_factorial() {
+    for (input, expected) in [("perm(3/2, 2)", "3/4"), ("perm(-1/2, 2)", "3/4")] {
+        assert_eq!(canonical_one(run_simplify(input)), expected, "{input}");
+    }
+}
