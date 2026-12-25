@@ -18,6 +18,7 @@ use crate::context::{
     declared_context, has_free_variable, math, radian_settings, to_ex, to_radians,
 };
 use crate::present::infinity;
+use crate::to_tree::BINOMIAL;
 
 /// What Approximate adds to the engine's capabilities: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
@@ -91,10 +92,10 @@ enum Value {
 
 /// Walks `expr` in a single bottom-up pass (see [`walk_node`]): a maximal numeric subterm that
 /// is not an integer is replaced by its value (see [`subterm_value`]); an integer stays
-/// exact, and anything else keeps its shape with its children walked, so a sum keeps its order and nothing is reordered or
-/// re-simplified. The shared guard is tested once, here at the root, by
-/// [`super::piecewise::map_held`]: the test is existential over the subtree, so a false answer
-/// clears every node below and no node below is tested.
+/// exact, and anything else keeps its shape with its children walked, so a sum keeps its order
+/// and nothing is reordered or re-simplified. A part holding a `piecewise` with an undefined
+/// condition is mapped past by [`super::piecewise::map_held`], which sends the rest to
+/// [`walk_held_free`].
 fn walk(
     expr: &Expr,
     value: Value,
@@ -106,9 +107,7 @@ fn walk(
     })
 }
 
-/// [`walk`]'s pass over a part with nothing held — the whole expression after the root's false
-/// test, or a part [`super::piecewise::map_held`] sends to `f`: the part was tested already,
-/// so no node below is tested.
+/// [`walk`]'s pass over a part with nothing held, so no node in it is tested by the guard.
 fn walk_held_free(
     expr: &Expr,
     value: Value,
@@ -273,11 +272,11 @@ fn is_numeric(expr: &Expr) -> bool {
     !has_free_variable(expr)
 }
 
-/// Whether `expr` holds a `mod`, `gcd`, `lcm`, `comb` or `perm` call (see [`super::integers`]).
+/// Whether `expr` holds a call of an integer function (see [`super::integers`]).
 fn holds_integer_call(expr: &Expr) -> bool {
     expr.any(|node| {
         matches!(node, Expr::Node(Head::Fn(name), _)
-            if matches!(name.as_str(), "mod" | "gcd" | "lcm" | "comb" | "perm"))
+            if super::integers::is_integer_call(name.as_str()))
     })
 }
 
@@ -285,7 +284,12 @@ fn holds_integer_call(expr: &Expr) -> bool {
 /// `perm` call written in a form symplex values for non-integer arguments too (see
 /// [`valuable_call`]).
 fn to_ex_numeric(ctx: &Context, expr: &Expr) -> Result<Ex, EngineError> {
-    to_ex(ctx, &expr.map_bottom_up(valuable_call))
+    // The rewrite copies the whole tree, so it runs only where there is a call to rewrite.
+    if holds_integer_call(expr) {
+        to_ex(ctx, &expr.map_bottom_up(valuable_call))
+    } else {
+        to_ex(ctx, expr)
+    }
 }
 
 /// Whether `expr` is exact arithmetic on number literals: integers joined by sums, products,
@@ -320,9 +324,9 @@ fn valuable_call(node: Expr) -> Expr {
         // An exact `n` with a whole `k` is the integer pass's case: what that pass leaves is
         // too large to compute.
         "comb" if !(is_exact(a, true) && is_exact(b, false)) => {
-            Expr::Node(Head::Call(Name::new("binomial")), children.clone())
+            Expr::Node(Head::Fn(Name::new(BINOMIAL)), children.clone())
         }
-        "perm" => Expr::Node(Head::Call(Name::new("falling_factorial")), children.clone()),
+        "perm" => Expr::Node(Head::Fn(Name::new("falling_factorial")), children.clone()),
         "mod" if numeric_value(b).is_some_and(|b| b.numer().sign() == Sign::NoSign) => a.clone(),
         "mod" => {
             let floor = func("floor", vec![div(a.clone(), b.clone())]);

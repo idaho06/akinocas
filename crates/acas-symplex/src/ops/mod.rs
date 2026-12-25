@@ -5,9 +5,8 @@
 //! operation of its own. `lists` and [`iterates`] evaluate the command-valued forms
 //! (the list generators, `solve`, `factor`, `expand`) before an operation maps over an
 //! expression; `commands` holds `solve` with `factor` and `expand`. [`piecewise`] holds the
-//! shared guards against handing symplex what it cannot hold — a `piecewise` condition with an
-//! undefined side, a list where a scalar is expected — which every operation that hands an
-//! expression to symplex applies.
+//! guards against handing symplex what it cannot hold — a `piecewise` condition with an
+//! undefined side, a list where a scalar is expected.
 
 pub(crate) mod angle_scale;
 pub(crate) mod approximate;

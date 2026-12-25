@@ -65,12 +65,10 @@ pub(crate) fn decide(expr: &Expr, settings: &EvalSettings) -> Result<Verdict, En
     };
     let lhs = resolve_all(lhs, settings)?;
     let rhs = resolve_all(rhs, settings)?;
-    if super::piecewise::holds_undefined(&lhs, settings)
-        || super::piecewise::holds_undefined(&rhs, settings)
-    {
+    let resolved = Expr::Node(head.clone(), vec![lhs.clone(), rhs.clone()]);
+    if super::piecewise::holds_undefined(&resolved, settings) {
         return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
     }
-    let resolved = Expr::Node(head.clone(), vec![lhs.clone(), rhs.clone()]);
     let ctx = declared_context(&resolved, settings)?;
     match head {
         Head::Eq => check_equality(&resolved, &lhs, &rhs, &ctx, settings),
@@ -92,11 +90,7 @@ fn resolve_all(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError
         if let Expr::Node(head, _) = &node
             && super::piecewise::is_piecewise_head(head)
         {
-            return super::piecewise::resolve_piecewise(
-                &node,
-                settings,
-                &|value| Ok(value.clone()),
-            );
+            return super::piecewise::select(&node, settings);
         }
         Ok(node)
     })

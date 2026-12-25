@@ -37,9 +37,7 @@ fn node_holds_undefined(node: &Expr, settings: &EvalSettings) -> bool {
             && args.iter().skip(1).step_by(2).any(undefined))
 }
 
-/// Whether `expr` is or contains a `piecewise` with a condition that has an undefined side —
-/// a side that converts to NaN (see [`super::check::is_undefined`]), which no relation
-/// decides.
+/// Whether `expr` is or contains a `piecewise` call with an undefined condition.
 pub(crate) fn holds_undefined(expr: &Expr, settings: &EvalSettings) -> bool {
     expr.any(|node| node_holds_undefined(node, settings))
 }
@@ -173,6 +171,11 @@ fn map_past_inner(
         // A leaf holds no `piecewise` and no list, so [`map_past`]'s test already sent it to `f`.
         leaf => f(leaf),
     }
+}
+
+/// The `piecewise` call `node` resolved with its values as they are (see [`resolve_piecewise`]).
+pub(crate) fn select(node: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    resolve_piecewise(node, settings, &|value| Ok(value.clone()))
 }
 
 /// Resolves the `piecewise` call `node`: the leading conditions decided in order, the first one

@@ -37,6 +37,13 @@ pub(crate) const SUM_HELD: &str = "sum_held";
 /// The call name a held `Product` node becomes; see [`SUM_HELD`].
 pub(crate) const PRODUCT_HELD: &str = "product_held";
 
+/// The application name symplex rebuilds as its binomial node. An application of this name
+/// that is not a built-in call is the user's own, and carries [`BINOMIAL_HELD`] instead.
+pub(crate) const BINOMIAL: &str = "binomial";
+
+/// The name a user's call named [`BINOMIAL`] carries, one no input spells; see [`SUM_HELD`].
+pub(crate) const BINOMIAL_HELD: &str = "@binomial";
+
 /// Converts an expression to a symplex tree.
 pub fn to_tree(expr: &Expr) -> Result<ExprTree, ConvertError> {
     match expr {
@@ -182,7 +189,11 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
         // [`TRANSPOSE_FUNCTION`], exactly as an `Fn` of that name was carried before.
         Head::Transpose => fn_node(&Name::new(TRANSPOSE_FUNCTION), children),
         Head::Call(name) => Ok(ExprTree::Apply {
-            name: name.as_str().to_owned(),
+            name: match name.as_str() {
+                BINOMIAL => BINOMIAL_HELD,
+                other => other,
+            }
+            .to_owned(),
             args: children_trees(children)?,
         }),
         Head::Vector => Err(ConvertError::Unsupported(
@@ -246,7 +257,7 @@ fn fn_node(name: &Name, children: &[Expr]) -> Result<ExprTree, ConvertError> {
         // ones of a bounded size, and symplex computes any other without a bound.
         "comb" if args.len() == 2 && children.iter().any(has_free_variable) => {
             Ok(ExprTree::Apply {
-                name: "binomial".to_owned(),
+                name: BINOMIAL.to_owned(),
                 args,
             })
         }

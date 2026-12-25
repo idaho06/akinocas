@@ -81,6 +81,11 @@ pub(crate) fn eval(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
 /// evaluated children, or `None` when the arguments do not fit.
 type EvalCall = fn(&[Expr], &EvalSettings) -> Option<Expr>;
 
+/// Whether `name` is one of the integer functions this module evaluates.
+pub(crate) fn is_integer_call(name: &str) -> bool {
+    evaluator(name).is_some()
+}
+
 /// The evaluator of an integer function call, by name: `None` for any other name.
 fn evaluator(name: &str) -> Option<EvalCall> {
     Some(match name {

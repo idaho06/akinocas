@@ -58,7 +58,7 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
         && super::piecewise::is_piecewise_head(head)
         && super::piecewise::values_hold_list(args)
     {
-        return super::piecewise::resolve_piecewise(&expr, settings, &|value| Ok(value.clone()));
+        return super::piecewise::select(&expr, settings);
     }
     if holds_pending_list(&expr) {
         return Ok(expr);
@@ -690,10 +690,7 @@ fn entries_hold_list(expr: &Expr) -> bool {
     };
     match expr {
         Expr::Node(Head::Vector, items) => items.iter().any(below),
-        Expr::Node(Head::Matrix, rows) => rows.iter().any(|row| match row {
-            Expr::Node(Head::Vector, cells) => cells.iter().any(below),
-            _ => false,
-        }),
+        Expr::Node(Head::Matrix, rows) => rows.iter().any(entries_hold_list),
         _ => false,
     }
 }
