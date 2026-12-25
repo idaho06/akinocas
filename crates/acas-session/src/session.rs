@@ -377,10 +377,10 @@ impl Session {
 
     /// The per-variable assumptions a command on `entry` acts with, in the session settings'
     /// spelling (`x > 0`, `n integer`): the settings' own `assumptions` first, unchanged, then
-    /// those of each name's latest declaration entry strictly above `entry`, in the order of
-    /// those entries — the entry's own declaration does not count. A later declaration of a
-    /// name wins; a deleted entry does not exist, so an earlier declaration of the name counts
-    /// again. `None`, or an id that is not in the session, reads all the entries. Reading the
+    /// those of each name's latest declaration entry strictly above `entry` (see
+    /// [`Session::declaration_of`]), in the order of those entries — the entry's own declaration
+    /// does not count. `None` or an id not in the session reads all the entries, as
+    /// [`Session::definitions_for`] does. Reading the
     /// current entries makes undo and redo come out right. Each declaration spells its domain
     /// first — `n integer`, `z complex`, and `x real` for Real with All — and then, when its
     /// interval is not All, the interval's bounds: the sign words give `x > 0`, `x < 0`,
@@ -426,19 +426,17 @@ impl Session {
     }
 
     /// The latest declaration of `name` among the entries, if any: the first declaration of
-    /// `name` walking the entries backwards (as `declarations_rev` does) — a later
-    /// declaration of the name wins, and a deleted entry does not exist, so an earlier
-    /// declaration of the name counts again. The `(domain, interval)` as stored, lowercase.
+    /// `name` walking the entries backwards — a later declaration of the name wins, and a
+    /// deleted entry does not exist, so an earlier declaration of the name counts again. The
+    /// `(domain, interval)` as stored, lowercase.
     pub fn declaration_of(&self, name: &str) -> Option<(&str, &str)> {
         self.declaration_expr(name)
             .and_then(|expr| expr.declaration())
             .map(|(_, domain, interval)| (domain, interval))
     }
 
-    /// The latest declaration entry's expression of `name`, if any: the first declaration of
-    /// `name` walking the entries backwards (as `declarations_rev` does) — a later
-    /// declaration of the name wins, and a deleted entry does not exist, so an earlier
-    /// declaration of the name counts again.
+    /// The latest declaration entry's expression of `name`, if any — the declaration
+    /// [`Session::declaration_of`] finds.
     pub fn declaration_expr(&self, name: &str) -> Option<&Expr> {
         Self::declarations_rev(&self.doc.entries)
             .find(|(_, declared, _, _)| declared.as_str() == name)
@@ -446,9 +444,8 @@ impl Session {
     }
 
     /// The declaration entries among `entries`, latest first: walking them backwards, the
-    /// first declaration of a name is its latest, and a deleted entry does not exist, so an
-    /// earlier declaration of the name counts again. Each item is the entry's expression with
-    /// its `(name, domain, interval)` declaration parts.
+    /// first declaration of a name is its latest — a deleted entry does not exist. Each item
+    /// is the entry's expression with its `(name, domain, interval)` declaration parts.
     fn declarations_rev<'a>(
         entries: &'a [Arc<Entry>],
     ) -> impl Iterator<Item = (&'a Expr, &'a Name, &'a str, &'a str)> + 'a {
@@ -484,8 +481,8 @@ impl Session {
         self.doc.entries.iter().position(|e| e.id == id)
     }
 
-    /// The entries strictly above `entry` in display order: all of them for `None` and for an
-    /// id that is not in the session — what acts with no source entry reads the whole session.
+    /// The entries strictly above `entry` in display order: all of them for `None` and an id
+    /// not in the session.
     fn entries_above(&self, entry: Option<EntryId>) -> &[Arc<Entry>] {
         match entry.and_then(|id| self.index_of(id)) {
             Some(index) => &self.doc.entries[..index],

@@ -10,13 +10,14 @@ mod mode;
 pub(crate) use forms::*;
 pub(crate) use mode::*;
 
+use acas_engine::Env;
 use acas_expr::{Expr, Name};
 use acas_plot::{Angle, CompiledCurve, CurveKind, compile_curve};
 use acas_session::{Curve, EntryId, PanePlace};
 
 use crate::effect::Effect;
-use crate::env::env_from;
 use crate::form;
+use crate::run::Scope;
 use crate::select;
 use crate::spec::Mode;
 use crate::state::AppState;
@@ -118,7 +119,8 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     };
     let source = state.highlight;
     let (target, _) = select::command_target(expr, state.selection.as_ref());
-    let expanded = match expand(state, &target, source) {
+    let scope = Scope::of(&state.session, source);
+    let expanded = match expand(&scope.env, &target) {
         Ok(expanded) => expanded,
         Err(error) => {
             state.error(format!("Plot: {error}"));
@@ -133,12 +135,13 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     if refuse_if_busy(state) {
         return Vec::new();
     }
-    crate::run::start_plot_simplify(state, expanded, source)
+    crate::run::start_plot_simplify(state, expanded, source, scope)
 }
 
 /// The reply of a `plot.add` Simplify job: the engine's first result `expr` is expanded with
-/// the definitions above the source entry `source`, split, classified and compiled as [`add`]
-/// does with its target, and added as the source entry `source`'s curves — a parametric result
+/// the definitions of the job's `env` — the ones `plot.add` started with — split, classified
+/// and compiled as [`add`] does with its target, and added as the source entry `source`'s
+/// curves — a parametric result
 /// through its range form. A result that cannot be plotted is refused with `Plot: <reason>`
 /// and nothing changes. The engine's
 /// `note` or `warning`, when there is one, is shown once the curves are decided — the warning as
@@ -148,11 +151,12 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
 pub(crate) fn add_simplified(
     state: &mut AppState,
     expr: Expr,
+    env: &Env,
     source: Option<EntryId>,
     note: Option<String>,
     warning: Option<String>,
 ) {
-    match expand(state, &expr, source).and_then(|expanded| plot_targets_of(state, &expanded)) {
+    match expand(env, &expr).and_then(|expanded| plot_targets_of(state, &expanded)) {
         Ok(targets) => {
             let _ = add_targets(state, targets, source);
             state.show_engine_note(note, warning);
@@ -272,12 +276,9 @@ fn plotted_index(state: &AppState, curve: &Curve) -> Option<usize> {
     })
 }
 
-/// `target` with the definitions above the source entry `source` expanded — the whole
-/// session's for `None` — or why it cannot be.
-fn expand(state: &AppState, target: &Expr, source: Option<EntryId>) -> Result<Expr, String> {
-    env_from(&state.session.definitions_for(source))
-        .expand(target)
-        .map_err(|error| error.to_string())
+/// `target` with the definitions of `env` expanded, or why it cannot be.
+fn expand(env: &Env, target: &Expr) -> Result<Expr, String> {
+    env.expand(target).map_err(|error| error.to_string())
 }
 
 /// The expanded expression split into every expression to plot by [`acas_plot::plot_targets`] —

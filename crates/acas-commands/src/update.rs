@@ -456,6 +456,7 @@ pub(crate) fn apply_command(
         args,
         refs: Vec::new(),
         settings: state.session.settings().clone(),
+        scope: run::Scope::of(&state.session, source),
     };
     let effects = if let Some(op) = op {
         Some(run::run_op(state, spec, op, job_target, then))

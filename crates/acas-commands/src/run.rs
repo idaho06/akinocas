@@ -11,13 +11,13 @@ use std::fmt::Display;
 use std::sync::mpsc::Sender;
 
 use acas_engine::{
-    Branch, EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse, EvalOrder,
+    Branch, EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse, Env, EvalOrder,
     FactorAmount, LogMode, SimplifyOptions, TrigMode,
 };
 use acas_expr::build::eq;
 use acas_expr::radix::working_digits;
 use acas_expr::{Expr, Name, NumberStyle, ParseErrorKind, Path};
-use acas_session::{ArgValue, EntryId, SessionSettings};
+use acas_session::{ArgValue, EntryId, Session, SessionSettings};
 
 use crate::args::{default_args, expr as arg_expr, int, text, vars};
 use crate::display::display_style;
@@ -121,10 +121,34 @@ pub(crate) struct Pending {
     pub(crate) mcp: Option<McpReplyPlan>,
 }
 
+/// The definitions and assumptions a command acts with: the engine environment of the
+/// definitions above its source entry and the assumptions of the declarations above it — the
+/// whole session's for no source entry. Built once where the command starts and carried on
+/// its [`JobTarget`], so every job a "run and simplify" chain starts reads what the command
+/// started with, however the session changes while the first job runs.
+#[derive(Clone, Debug)]
+pub(crate) struct Scope {
+    /// The engine environment of the definitions in force.
+    pub(crate) env: Env,
+    /// The assumptions of the declarations in force, in the session settings' spelling.
+    pub(crate) assumptions: Vec<String>,
+}
+
+impl Scope {
+    /// The scope of a command on the source entry `source`: what [`Session::definitions_for`]
+    /// and [`Session::assumptions_for`] read for it.
+    pub(crate) fn of(session: &Session, source: Option<EntryId>) -> Scope {
+        Scope {
+            env: env_from(&session.definitions_for(source)),
+            assumptions: session.assumptions_for(source),
+        }
+    }
+}
+
 /// What a job runs on and records: the source entry, the selected part of it the
-/// command ran on, the arguments, the session settings, and the `#n` entry references of an
-/// MCP run's input text. Travels through [`run_op`], [`start`] and [`start_job`] together,
-/// and is kept on the pending job as its `target`.
+/// command ran on, the arguments, the session settings, the `#n` entry references of an
+/// MCP run's input text, and the scope the command started with. Travels through [`run_op`],
+/// [`start`] and [`start_job`] together, and is kept on the pending job as its `target`.
 #[derive(Debug)]
 pub(crate) struct JobTarget {
     /// The entry the command ran on; `None` for a trailing `=` on the author line, or a typed
@@ -140,6 +164,9 @@ pub(crate) struct JobTarget {
     pub(crate) refs: Vec<EntryId>,
     /// The session settings the command ran with, recorded in the results' provenance.
     pub(crate) settings: SessionSettings,
+    /// The definitions and assumptions the command started with; the jobs a chain starts keep
+    /// them (see [`Scope`]).
+    pub(crate) scope: Scope,
 }
 
 /// What a pending job computes.
@@ -359,6 +386,7 @@ fn guess_job(
             args,
             refs: Vec::new(),
             settings: state.session.settings().clone(),
+            scope: Scope::of(&state.session, None),
         },
         op,
         kind,
@@ -369,18 +397,21 @@ fn guess_job(
 /// `plot.add` through the engine (see [`plot::add`]): starts the ONE Simplify job
 /// (default options, [`simplify_op`]) on the expanded expression `expr`, recorded as
 /// [`PendingKind::Plot`] — the reply is plotted as the source entry's curve and nothing is
-/// appended. Returns the job's one [`Effect::RunEngine`]; when the session's settings do not
-/// evaluate, sets `Plot: <error>` and returns no effects.
+/// appended. The job runs in the `scope` `plot::add` built and keeps it on its target, so
+/// the reply is expanded with the same definitions. Returns the job's one
+/// [`Effect::RunEngine`]; when the session's settings do not evaluate, sets `Plot: <error>`
+/// and returns no effects.
 pub(crate) fn start_plot_simplify(
     state: &mut AppState,
     expr: Expr,
     source: Option<EntryId>,
+    scope: Scope,
 ) -> Vec<Effect> {
     match request(
         state,
         simplify_op(expr),
         state.prefs.default_digits(),
-        source,
+        &scope,
     ) {
         Ok(request) => start_job(
             state,
@@ -391,6 +422,7 @@ pub(crate) fn start_plot_simplify(
                 args: BTreeMap::new(),
                 refs: Vec::new(),
                 settings: state.session.settings().clone(),
+                scope,
             },
             PendingKind::Plot,
             request,
@@ -442,7 +474,8 @@ pub(crate) fn start_mcp(
     let style = reply_style(state, &op, MCP_DEFAULT_DIGITS);
     // An MCP request acts at the end of the session: no source entry, so the whole session's
     // definitions and declarations apply.
-    match request(state, op, MCP_DEFAULT_DIGITS, None) {
+    let scope = Scope::of(&state.session, None);
+    match request(state, op, MCP_DEFAULT_DIGITS, &scope) {
         Ok(mut engine_request) => {
             engine_request.time_limit_ms = options.time_limit_ms;
             if let Some(order) = options.order {
@@ -457,6 +490,7 @@ pub(crate) fn start_mcp(
                     args: BTreeMap::new(),
                     refs,
                     settings: state.session.settings().clone(),
+                    scope,
                 },
                 PendingKind::Command {
                     rewrite: false,
@@ -663,7 +697,7 @@ fn start(
         transient: false,
         style: reply_style(state, &op, default_digits),
     });
-    match request(state, op, default_digits, target.source) {
+    match request(state, op, default_digits, &target.scope) {
         Ok(request) => start_job(state, &spec.id, target, kind, request, mcp),
         Err(error) => {
             state.error(error_message(
@@ -681,26 +715,22 @@ fn start(
     }
 }
 
-/// The engine request for `op` acting on the source entry `source`: the definitions and
-/// declarations strictly above it — the whole session's for `None` and for an id not in the
-/// session, so what acts with no source entry reads them all — and the session's settings
-/// with those assumptions, so the declarations reach the engine, and the preferred time
-/// limit. The significant digits fall back to `default_digits`, the surface's own default
-/// when the session does not set `digits` — the window's preference, or
-/// [`MCP_DEFAULT_DIGITS`] for a job an MCP request started. Off base 10 an approximation is
-/// sent with enough decimal digits for its `digits` in the output base, and so is the
-/// precision the settings carry; [`working_digits`] sends base 10's digits unchanged. An
-/// assumption that does not parse is an error.
+/// The engine request for `op` in the `scope` the command started with: its definitions as
+/// the environment and the session's settings with its assumptions, so the declarations
+/// reach the engine, and the preferred time limit. The significant digits fall back to
+/// `default_digits`, the surface's own default when the session does not set `digits` — the
+/// window's preference, or [`MCP_DEFAULT_DIGITS`] for a job an MCP request started. Off
+/// base 10 an approximation is sent with enough decimal digits for its `digits` in the
+/// output base, and so is the precision the settings carry; [`working_digits`] sends base
+/// 10's digits unchanged. An assumption that does not parse is an error.
 fn request(
     state: &AppState,
     op: EngineOp,
     default_digits: u32,
-    source: Option<EntryId>,
+    scope: &Scope,
 ) -> Result<EngineRequest, EngineError> {
-    // The assumptions of the declarations above the source entry — the settings' own plus
-    // each declaration entry's — go with the request, so the declarations reach the engine.
     let mut settings = state.session.settings().clone();
-    settings.assumptions = state.session.assumptions_for(source);
+    settings.assumptions = scope.assumptions.clone();
     let radix_out = settings.radix_out;
     let op = match op {
         EngineOp::Approximate { expr, digits } => EngineOp::Approximate {
@@ -713,7 +743,7 @@ fn request(
     eval.precision_digits = working_digits(eval.precision_digits, radix_out);
     Ok(EngineRequest {
         op,
-        env: env_from(&state.session.definitions_for(source)),
+        env: scope.env.clone(),
         settings: eval,
         time_limit_ms: state.prefs.time_limit_ms(),
         order: state.prefs.evaluation_order,
@@ -857,17 +887,25 @@ fn finish_ok(
             }
             (Vec::new(), first)
         }
-        PendingKind::Plot => (finish_plot(state, target.source, output), None),
+        PendingKind::Plot => (finish_plot(state, &target, output), None),
     }
 }
 
 /// The pending plot job succeeded: its first result is plotted as
-/// the source entry's curve through [`plot::add_simplified`] — a parametric one through its range
+/// the source entry's curve through [`plot::add_simplified`], expanded with the definitions
+/// of the job's `target` — a parametric one through its range
 /// form, anything else at once — and nothing is appended to the entries. With no result, sets
 /// `Plot: the engine gave no result`. Returns no effects.
-fn finish_plot(state: &mut AppState, source: Option<EntryId>, output: EngineOutput) -> Vec<Effect> {
+fn finish_plot(state: &mut AppState, target: &JobTarget, output: EngineOutput) -> Vec<Effect> {
     match output.results.into_iter().next() {
-        Some(expr) => plot::add_simplified(state, expr, source, output.note, output.warning),
+        Some(expr) => plot::add_simplified(
+            state,
+            expr,
+            &target.scope.env,
+            target.source,
+            output.note,
+            output.warning,
+        ),
         None => state.error("Plot: the engine gave no result"),
     }
     Vec::new()
