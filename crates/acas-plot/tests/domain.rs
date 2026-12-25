@@ -83,6 +83,53 @@ fn an_implicit_curve_is_cut_on_both_axes() {
     assert_near(bottom, -3.0, 0.1);
 }
 
+/// The points of `lines` that end a polyline, sorted by `x`.
+fn ends(lines: &[Polyline]) -> Vec<[f64; 2]> {
+    let mut ends: Vec<[f64; 2]> = lines
+        .iter()
+        .flat_map(|line| [line[0], line[line.len() - 1]])
+        .collect();
+    ends.sort_by(|p, q| p[0].total_cmp(&q[0]));
+    ends
+}
+
+#[test]
+fn an_implicit_curve_reaches_the_edge_it_crosses() {
+    let ends = ends(&sampled("x^2 + y^2 = 9", &["x > 0", "y > 0"]));
+    assert_eq!(ends.len(), 2, "{ends:?}");
+    assert_near(ends[0][0], 0.0, 1e-3);
+    assert_near(ends[0][1], 3.0, 1e-2);
+    assert_near(ends[1][0], 3.0, 1e-2);
+    assert_near(ends[1][1], 0.0, 1e-3);
+}
+
+/// The largest horizontal gap between neighbouring points of `lines`, in data units.
+fn widest_gap(lines: &[Polyline]) -> f64 {
+    let mut xs: Vec<f64> = lines.iter().flatten().map(|point| point[0]).collect();
+    xs.sort_by(f64::total_cmp);
+    xs.windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn an_implicit_curve_has_no_hole_where_it_touches_the_edge() {
+    for (text, domain) in [
+        ("b = a^2", vec!["b > 0"]),
+        ("b = a^2", vec!["b > 0", "b <= 2"]),
+        ("x^2 + y^2 = 9", vec!["y > -1", "y < 3"]),
+    ] {
+        let lines = sampled(text, &domain);
+        // A cell of the contouring grid is 0.1 wide in this view.
+        assert!(widest_gap(&lines) < 0.1, "{text}: {}", widest_gap(&lines));
+    }
+}
+
+#[test]
+fn an_implicit_curve_outside_its_domain_draws_nothing() {
+    assert!(sampled("x^2 + y^2 = 9", &["x > 4"]).is_empty());
+}
+
 #[test]
 fn an_equation_solved_for_y_is_cut_by_the_range_of_y() {
     let lines = sampled("y = x^3", &["y >= 0", "x < 1"]);

@@ -41,7 +41,9 @@ fn assert_explicit(text: &str, var: &str, at: f64, expected: f64) {
 #[track_caller]
 fn assert_implicit(text: &str, x: &str, y: &str, on: [f64; 2], off: [f64; 2]) {
     match kind(text) {
-        CurveKind::Implicit { f, x: hx, y: vy } => {
+        CurveKind::Implicit {
+            f, x: hx, y: vy, ..
+        } => {
             assert_eq!((hx.as_str(), vy.as_str()), (x, y), "{text}");
             let at_on = value(&f, &[&hx, &vy], &on);
             assert!(at_on.abs() < 1e-12, "{text} at {on:?}: {at_on}");
