@@ -1771,55 +1771,48 @@ pub(crate) fn split_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Tok
             tokens.peek().map(|next| &next.kind),
             Some(TokenKind::LParen)
         );
-        match tok.kind {
+        match &tok.kind {
             TokenKind::Name(word) => {
-                if before_paren && is_builtin_function(&word) && is_non_character_mode_greek(&word)
-                {
-                    out.push(Token {
-                        kind: TokenKind::Name(word),
-                        span: tok.span,
-                        space_before: tok.space_before,
-                    });
+                if before_paren && is_builtin_function(word) && is_non_character_mode_greek(word) {
+                    out.push(tok);
                 } else if before_paren
-                    && let Some((spelling, canonical)) = spelling_at_end(&word, user)
+                    && let Some((spelling, canonical)) = spelling_at_end(word, user)
                 {
                     // The run before the spelling splits as usual; the spelling itself becomes
                     // one token with the canonical function name, spanning the spelling's bytes.
                     let prefix_len = word.len() - spelling.len();
-                    let mut first = true;
-                    for range in split_character_mode(&word[..prefix_len], user) {
-                        let part = &word[range.clone()];
-                        out.push(Token {
-                            kind: part_kind(part),
-                            span: (tok.span.start + range.start)..(tok.span.start + range.end),
-                            space_before: first && tok.space_before,
-                        });
-                        first = false;
-                    }
+                    let prefix = &word[..prefix_len];
+                    let ranges = split_character_mode(prefix, user);
+                    let spaced = ranges.is_empty() && tok.space_before;
+                    push_name_parts(&mut out, &tok, prefix, &ranges);
                     out.push(Token {
                         kind: TokenKind::Name(canonical.to_string()),
                         span: (tok.span.start + prefix_len)..tok.span.end,
-                        space_before: first && tok.space_before,
+                        space_before: spaced,
                     });
                 } else {
-                    for (i, range) in split_character_mode(&word, user).into_iter().enumerate() {
-                        let part = &word[range.clone()];
-                        out.push(Token {
-                            kind: part_kind(part),
-                            span: (tok.span.start + range.start)..(tok.span.start + range.end),
-                            space_before: i == 0 && tok.space_before,
-                        });
-                    }
+                    let ranges = split_character_mode(word, user);
+                    push_name_parts(&mut out, &tok, word, &ranges);
                 }
             }
-            kind => out.push(Token {
-                kind,
-                span: tok.span,
-                space_before: tok.space_before,
-            }),
+            _ => out.push(tok),
         }
     }
     out
+}
+
+/// Pushes one token per part of `ranges` — byte ranges of `word` — each spanning its range
+/// shifted by `tok`'s span start, so spans index the original input; only the first part
+/// keeps `tok`'s `space_before`.
+fn push_name_parts(out: &mut Vec<Token>, tok: &Token, word: &str, ranges: &[Range<usize>]) {
+    for (i, range) in ranges.iter().enumerate() {
+        let part = &word[range.clone()];
+        out.push(Token {
+            kind: part_kind(part),
+            span: (tok.span.start + range.start)..(tok.span.start + range.end),
+            space_before: i == 0 && tok.space_before,
+        });
+    }
 }
 
 /// The before-`(` spelling ([`PAREN_FUNCTION_SPELLINGS`]) at the end of the name run `word`
@@ -1842,6 +1835,12 @@ fn spelling_at_end(word: &str, user: &UserNames) -> Option<(&'static str, &'stat
 /// A user-defined name keeps its meaning, and anywhere but before `(` the name stays as
 /// typed. In character mode the same reading happens in [`split_name_tokens`].
 fn spell_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
+    // No name is a before-`(` spelling: nothing to rewrite, so the tokens stay as they are.
+    if !tokens.iter().any(
+        |tok| matches!(&tok.kind, TokenKind::Name(word) if paren_function_spelling(word).is_some()),
+    ) {
+        return tokens;
+    }
     let mut out = Vec::with_capacity(tokens.len());
     let mut tokens = tokens.into_iter().peekable();
     while let Some(tok) = tokens.next() {
@@ -1849,10 +1848,10 @@ fn spell_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
             tokens.peek().map(|next| &next.kind),
             Some(TokenKind::LParen)
         );
-        match tok.kind {
+        match &tok.kind {
             TokenKind::Name(word) => {
-                let canonical = if before_paren && user.get(&word).is_none() {
-                    paren_function_spelling(&word)
+                let canonical = if before_paren && user.get(word).is_none() {
+                    paren_function_spelling(word)
                 } else {
                     None
                 };
@@ -1862,18 +1861,10 @@ fn spell_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
                         span: tok.span,
                         space_before: tok.space_before,
                     }),
-                    None => out.push(Token {
-                        kind: TokenKind::Name(word),
-                        span: tok.span,
-                        space_before: tok.space_before,
-                    }),
+                    None => out.push(tok),
                 }
             }
-            kind => out.push(Token {
-                kind,
-                span: tok.span,
-                space_before: tok.space_before,
-            }),
+            _ => out.push(tok),
         }
     }
     out

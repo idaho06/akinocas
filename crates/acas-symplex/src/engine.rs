@@ -187,33 +187,21 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     // The warnings for an answer a reader may not expect: a result unbounded or undefined
     // though the expression as asked is neither, and a principal root where a real one exists.
     // Approximate and Check count as Branch Principal.
-    match &op {
-        EngineOp::Simplify { options, .. } => {
-            warnings.extend(ops::student_warnings::special_value_warnings(
-                &asked,
-                &output.results,
-            ));
-            if options.branch == Branch::Principal {
-                warnings.extend(ops::student_warnings::real_root_warnings(&asked, settings));
-            }
-        }
-        EngineOp::Expand { .. } | EngineOp::Factor { .. } => {
-            warnings.extend(ops::student_warnings::special_value_warnings(
-                &asked,
-                &output.results,
-            ));
-        }
-        EngineOp::Approximate { .. } => {
-            warnings.extend(ops::student_warnings::special_value_warnings(
-                &asked,
-                &output.results,
-            ));
-            warnings.extend(ops::student_warnings::real_root_warnings(&asked, settings));
-        }
-        EngineOp::Check(_) => {
-            warnings.extend(ops::student_warnings::real_root_warnings(&asked, settings));
-        }
-        _ => {}
+    let (special_values, real_roots) = match &op {
+        EngineOp::Simplify { options, .. } => (true, options.branch == Branch::Principal),
+        EngineOp::Expand { .. } | EngineOp::Factor { .. } => (true, false),
+        EngineOp::Approximate { .. } => (true, true),
+        EngineOp::Check(_) => (false, true),
+        _ => (false, false),
+    };
+    if special_values {
+        warnings.extend(ops::student_warnings::special_value_warnings(
+            &asked,
+            &output.results,
+        ));
+    }
+    if real_roots {
+        warnings.extend(ops::student_warnings::real_root_warnings(&asked, settings));
     }
     if !warnings.is_empty() {
         warnings.extend(output.warning.take());

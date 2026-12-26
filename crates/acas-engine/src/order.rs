@@ -26,6 +26,11 @@ pub const UNBOUNDED_WARNING: &str = "`±∞` (`zoo`) is unbounded with no sign, 
 /// The warning for an answer that holds `nan` though the expression as asked does not.
 pub const UNDEFINED_WARNING: &str = "`?` (`nan`) is undefined, as in 0/0";
 
+/// The special constants and the warning an answer holding one calls for, when the
+/// expression as asked holds neither.
+pub const SPECIAL_VALUE_WARNINGS: [(&str, &str); 2] =
+    [("zoo", UNBOUNDED_WARNING), ("nan", UNDEFINED_WARNING)];
+
 /// Runs `req` on `engine` in the order the request asks for. [`EvalOrder::Whole`] sends the
 /// request unchanged. [`EvalOrder::InnermostFirst`] applies to Simplify and Expand on a
 /// non-leaf expression whose root is not a definition: the expression is walked in post-order,
@@ -214,7 +219,7 @@ impl<E: Engine> Walker<'_, E> {
         match response {
             Ok(mut output) => {
                 let mut all = self.warnings.clone();
-                for (name, special) in [("zoo", UNBOUNDED_WARNING), ("nan", UNDEFINED_WARNING)] {
+                for (name, special) in SPECIAL_VALUE_WARNINGS {
                     let held = output.results.iter().any(|result| {
                         result.any(|node| matches!(node, Expr::Sym(n) if n.as_str() == name))
                     });

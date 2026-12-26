@@ -4,7 +4,7 @@
 //! root where a real one exists. No computation here fails the operation: any
 //! error gives no warning.
 
-use acas_engine::{Domain, EvalSettings, UNBOUNDED_WARNING, UNDEFINED_WARNING};
+use acas_engine::{Domain, EvalSettings, SPECIAL_VALUE_WARNINGS};
 use acas_expr::{Expr, print_canonical};
 use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
@@ -12,7 +12,7 @@ use symplex::expr::Ex;
 
 use super::simplify::{numeric_root, real_value};
 use crate::context::from_ex;
-use crate::present::present;
+use crate::present::{contains_sym, present};
 
 /// The most poles a warning names; symplex lists them in ascending order.
 const MAX_POLES: usize = 3;
@@ -20,18 +20,13 @@ const MAX_POLES: usize = 3;
 /// The unbounded/undefined warnings for `results` that hold a special constant the
 /// expression as asked does not hold.
 pub(crate) fn special_value_warnings(asked: &Expr, results: &[Expr]) -> Vec<String> {
-    [("zoo", UNBOUNDED_WARNING), ("nan", UNDEFINED_WARNING)]
+    SPECIAL_VALUE_WARNINGS
         .into_iter()
         .filter(|(name, _)| {
-            !holds_const(asked, name) && results.iter().any(|r| holds_const(r, name))
+            !contains_sym(asked, name) && results.iter().any(|r| contains_sym(r, name))
         })
         .map(|(_, warning)| warning.to_owned())
         .collect()
-}
-
-/// Whether `expr` holds a `Sym` leaf named `name`.
-fn holds_const(expr: &Expr, name: &str) -> bool {
-    expr.any(|node| matches!(node, Expr::Sym(n) if n.as_str() == name))
 }
 
 /// The real-root warnings for every numeric odd root of a negative number in `asked`,

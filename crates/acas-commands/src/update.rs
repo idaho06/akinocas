@@ -938,6 +938,14 @@ pub(crate) fn parse_warning(state: &AppState, text: &str) -> Option<String> {
     }
 }
 
+/// The library hint of `text` as a status-line warning — the one warning a line that does
+/// not parse still shows (see [`accept_author`], [`accept_simplify`]).
+fn warn_library_hint(state: &mut AppState, text: &str) {
+    if let Some(hint) = crate::library::hint(&state.session.parse_context(), text) {
+        state.warn(hint);
+    }
+}
+
 /// `author.accept`: accepts the line (see [`author_line`]) — while the line edits a comment,
 /// by [`accept_edit`]; otherwise a comment is taken by [`accept_comment`], and any other line
 /// goes through [`append_typed`]: a parsed line is appended or guessed, then cleared and Home;
@@ -965,10 +973,7 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
             effects
         }
         Err(_) => {
-            // The line does not parse: the library hint still shows, as a warning.
-            if let Some(hint) = crate::library::hint(&state.session.parse_context(), &text) {
-                state.warn(hint);
-            }
+            warn_library_hint(state, &text);
             Vec::new()
         }
     }
@@ -992,10 +997,7 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let warning = parse_warning(state, &text);
     match parse_typed(state, &text) {
         Err(_) => {
-            // The line does not parse: the library hint still shows, as a warning.
-            if let Some(hint) = crate::library::hint(&state.session.parse_context(), &text) {
-                state.warn(hint);
-            }
+            warn_library_hint(state, &text);
             Vec::new()
         }
         Ok(Parsed::Appended(id)) => {

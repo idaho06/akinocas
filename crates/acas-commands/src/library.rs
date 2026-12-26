@@ -698,14 +698,14 @@ fn check_shared(id: &str, items: &[Item], existing: &[Topic]) -> Result<(), Stri
 
 // ---------------------------------------------------------------- the call hint
 
-/// The map from each function name the catalog defines to the indices of the topics that
-/// define it, in catalog order; computed once from the embedded catalog.
-fn function_topics() -> &'static BTreeMap<String, Vec<usize>> {
-    static CACHED: OnceLock<BTreeMap<String, Vec<usize>>> = OnceLock::new();
+/// The map from each function name the catalog defines to the topics that define it, in
+/// catalog order; computed once from the embedded catalog.
+fn function_topics() -> &'static BTreeMap<String, Vec<&'static Topic>> {
+    static CACHED: OnceLock<BTreeMap<String, Vec<&'static Topic>>> = OnceLock::new();
     CACHED.get_or_init(|| {
-        let mut map: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut map: BTreeMap<String, Vec<&'static Topic>> = BTreeMap::new();
         if let Ok(library) = Library::embedded() {
-            for (index, topic) in library.topics().iter().enumerate() {
+            for topic in library.topics() {
                 for item in &topic.items {
                     let Item::Entry { expr, .. } = item else {
                         continue;
@@ -716,7 +716,7 @@ fn function_topics() -> &'static BTreeMap<String, Vec<usize>> {
                     if entry.function {
                         map.entry(entry.name.as_str().to_string())
                             .or_default()
-                            .push(index);
+                            .push(topic);
                     }
                 }
             }
@@ -735,15 +735,13 @@ pub fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
         return None;
     }
     let topics = function_topics();
-    let library = Library::embedded().ok()?;
     let mut sentences: Vec<String> = Vec::new();
     for call in &calls {
-        let Some(indices) = topics.get(&call.name) else {
+        let Some(topics) = topics.get(&call.name) else {
             continue;
         };
         let mut sentence = format!("did you mean the function `{}`? Load it from ", call.name);
-        for (position, &index) in indices.iter().enumerate() {
-            let topic = &library.topics()[index];
+        for (position, topic) in topics.iter().enumerate() {
             if position == 0 {
                 sentence.push_str("Library ▸ ");
             } else {

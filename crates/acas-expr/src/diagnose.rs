@@ -95,27 +95,17 @@ pub fn diagnose(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
     // read in word mode; else a top-level `:=` makes it a definition, whose left side is
     // read in word mode while its defined name and parameters stay known on the right side.
     let declare = tokens.iter().position(|tok| tok.kind == TokenKind::Declare);
-    let define = tokens.iter().position(|tok| tok.kind == TokenKind::Define);
     let mut known = ctx.user_names.clone();
-    let mut scan = tokens;
-    if let Some(d) = declare {
+    let scan = if let Some(d) = declare {
+        let mut scan = tokens;
         // The declared name is the one name token before the `:∈`.
         if d == 1 && matches!(&scan[0].kind, TokenKind::Name(_)) {
             scan.remove(0);
         }
-    } else if let Some(d) = define
-        && at_top_level(&scan, d)
-    {
-        let lhs: Vec<&Token> = scan.iter().take(d).collect();
-        if let Some(target) = target_shape(&lhs)
-            && let Ok((name, params)) = check_target_names(&target)
-        {
-            // The names the right side knows, defined as the parser defines them.
-            define_target_names(&mut known, &name, &params);
-        }
-        // The left side is read in word mode: only the right side is split.
-        scan = scan.split_off(d + 1);
-    }
+        scan
+    } else {
+        definition_scan(tokens, &mut known)
+    };
     // Split the name runs exactly as the parser does, and collect every digit part directly
     // after a variable part.
     let split = split_name_tokens(scan, &known);
@@ -175,10 +165,7 @@ fn is_variable_part(part: &str, known: &UserNames) -> bool {
         return false;
     }
     // A function name is no variable, not even one that is also a Greek name (`gamma`).
-    if is_builtin_function(part)
-        || is_unimplemented_function(part)
-        || canonical_function(part).is_some()
-    {
+    if is_function_name(part) {
         return false;
     }
     // A Greek name or a single letter (a Greek letter included) is a variable.
@@ -208,18 +195,7 @@ pub fn unknown_calls(input: &str, ctx: &ParseContext) -> Vec<UnknownCall> {
     // A top-level `:=` makes the input a definition: its left side is excluded, and the
     // defined name and parameters stay known on the right side, as the parser reads them.
     let mut known = ctx.user_names.clone();
-    let mut scan = tokens.as_slice();
-    if let Some(d) = tokens.iter().position(|tok| tok.kind == TokenKind::Define)
-        && at_top_level(&tokens, d)
-    {
-        let lhs: Vec<&Token> = tokens.iter().take(d).collect();
-        if let Some(target) = target_shape(&lhs)
-            && let Ok((name, params)) = check_target_names(&target)
-        {
-            define_target_names(&mut known, &name, &params);
-        }
-        scan = &tokens[d + 1..];
-    }
+    let scan = definition_scan(tokens, &mut known);
     let mut calls: Vec<UnknownCall> = Vec::new();
     for pair in scan.windows(2) {
         let (name_tok, next) = (&pair[0], &pair[1]);
@@ -245,10 +221,34 @@ pub fn unknown_calls(input: &str, ctx: &ParseContext) -> Vec<UnknownCall> {
 /// unimplemented function, a constant or function alias, a before-`(` spelling, or a
 /// user-defined name.
 fn is_known_call_name(name: &str, known: &UserNames) -> bool {
-    is_builtin_function(name)
-        || is_unimplemented_function(name)
+    is_function_name(name)
         || canonical_constant(name).is_some()
-        || canonical_function(name).is_some()
         || paren_function_spelling(name).is_some()
         || known.get(name).is_some()
+}
+
+/// The tokens a scan reads, read the way the parser reads a definition: a top-level `:=`
+/// reads its left side in word mode, so the scan starts after it, with the defined name and
+/// parameters added to `known`. With no top-level definition, the whole `tokens`.
+fn definition_scan(mut tokens: Vec<Token>, known: &mut UserNames) -> Vec<Token> {
+    if let Some(d) = tokens.iter().position(|tok| tok.kind == TokenKind::Define)
+        && at_top_level(&tokens, d)
+    {
+        let lhs: Vec<&Token> = tokens.iter().take(d).collect();
+        if let Some(target) = target_shape(&lhs)
+            && let Ok((name, params)) = check_target_names(&target)
+        {
+            define_target_names(known, &name, &params);
+        }
+        return tokens.split_off(d + 1);
+    }
+    tokens
+}
+
+/// Whether `name` reads as a function: a built-in or unimplemented function or a function
+/// alias.
+fn is_function_name(name: &str) -> bool {
+    is_builtin_function(name)
+        || is_unimplemented_function(name)
+        || canonical_function(name).is_some()
 }

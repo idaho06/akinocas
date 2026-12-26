@@ -474,23 +474,23 @@ pub(crate) fn apply(state: &mut AppState, registry: &Registry, request: McpReque
 }
 
 /// The warning of a run request's expression arguments: the [`parse_warning`] of the expression
-/// and of the operation's own arguments given in input syntax — the bounds of SolveGeneral,
-/// Integrate, Sum and Product, the point of Limit and Taylor — the distinct messages joined by
+/// and of the operation's arguments given in input syntax, the distinct messages joined by
 /// `; `; `None` when there are none. The variable arguments are names, not expressions, so they
 /// are not diagnosed.
 fn run_warning(state: &AppState, expr: &str, op: &McpOp) -> Option<String> {
-    let arguments = match op {
+    let mut arguments: Vec<&str> = Vec::new();
+    match op {
         McpOp::SolveGeneral { lower, upper, .. }
         | McpOp::Integrate { lower, upper, .. }
         | McpOp::Sum { lower, upper, .. }
-        | McpOp::Product { lower, upper, .. } => [lower.as_deref(), upper.as_deref()],
-        McpOp::Limit { at, .. } | McpOp::Taylor { at, .. } => [Some(at.as_str()), None],
-        _ => [None, None],
-    };
-    arguments_warning(
-        state,
-        std::iter::once(expr).chain(arguments.into_iter().flatten()),
-    )
+        | McpOp::Product { lower, upper, .. } => {
+            arguments.extend(lower.as_deref());
+            arguments.extend(upper.as_deref());
+        }
+        McpOp::Limit { at, .. } | McpOp::Taylor { at, .. } => arguments.push(at.as_str()),
+        _ => {}
+    }
+    arguments_warning(state, std::iter::once(expr).chain(arguments))
 }
 
 /// The warning of several expression arguments: each text's [`parse_warning`], diagnosed in the
@@ -1231,12 +1231,13 @@ fn declare(
     };
     let domain = domain.to_lowercase();
     let word = domain.as_str();
+    let interval_domain = matches!(word, "real" | "integer");
     let warning = match interval {
-        Some(interval) if matches!(word, "real" | "integer") => parse_warning(state, interval),
+        Some(interval) if interval_domain => parse_warning(state, interval),
         _ => None,
     };
     let expr = match interval {
-        Some(interval) if matches!(word, "real" | "integer") => {
+        Some(interval) if interval_domain => {
             let ctx = state.session.parse_context();
             match parse_declaration(&name, &capitalize_first(word), interval, &ctx) {
                 Some(expr) => expr,
@@ -1812,10 +1813,7 @@ fn parse_expr(state: &AppState, text: &str) -> Result<Expr, String> {
     parse(text, &ctx).map_err(|error| {
         let message = describe_parse_error(text, &error);
         // A call of a library function that is not loaded may be why the text does not parse.
-        match crate::library::hint(&ctx, text) {
-            Some(hint) => format!("{message}\nwarning: {hint}"),
-            None => message,
-        }
+        with_warning(message, crate::library::hint(&ctx, text).as_deref())
     })
 }
 

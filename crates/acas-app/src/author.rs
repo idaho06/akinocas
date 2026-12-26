@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use acas_commands::CommandId;
 use acas_expr::parser::{Input, parse_input};
-use acas_expr::{Diagnostic, Expr, ParseError, diagnose, print_canonical};
+use acas_expr::{Expr, ParseError, diagnose, print_canonical};
 use acas_render::DisplayList;
 use acas_session::{CommentDoc, Session, SessionSettings, comment_line, parse_comment};
 use eframe::egui;
@@ -146,30 +146,19 @@ pub(crate) fn show(
                         }
                         (Err(err), _) => {
                             show_error(ui, err);
-                            // The library hint shows under the parse error too.
-                            if let Some(hint) = hint {
-                                ui.label(
-                                    egui::RichText::new(hint.as_str())
-                                        .color(ui.visuals().warn_fg_color),
-                                );
-                            }
                         }
                     }
                     // The warnings show under the preview only when the line parsed — a parse
-                    // error shows its own message (and the library hint) instead.
+                    // error shows its own message instead.
                     if parsed.is_ok() {
                         for diagnostic in diagnostics {
-                            ui.label(
-                                egui::RichText::new(diagnostic.to_string())
-                                    .color(ui.visuals().warn_fg_color),
-                            );
+                            warn_label(ui, diagnostic);
                         }
-                        if let Some(hint) = hint {
-                            ui.label(
-                                egui::RichText::new(hint.as_str())
-                                    .color(ui.visuals().warn_fg_color),
-                            );
-                        }
+                    }
+                    // The library hint shows under the preview when the line parses and under
+                    // the parse error when it does not.
+                    if let Some(hint) = hint {
+                        warn_label(ui, hint);
                     }
                 }
                 PreviewContent::Comment(doc) => {
@@ -205,6 +194,11 @@ fn show_error(ui: &mut egui::Ui, error: &ParseError) {
     if let Some(hint) = &error.hint {
         ui.label(hint.to_string());
     }
+}
+
+/// Shows a warning text under the preview in the warning colour.
+fn warn_label(ui: &mut egui::Ui, text: &str) {
+    ui.label(egui::RichText::new(text).color(ui.visuals().warn_fg_color));
 }
 
 /// The author line's error mark: the text and the error span of the last accept
@@ -300,9 +294,9 @@ enum PreviewContent {
         /// The laid-out preview, laid out once per key through the painter's cache; `None` =
         /// the parse failed or the layout did (shown as canonical text).
         list: Option<Arc<DisplayList>>,
-        /// The warnings about the text, shown under the preview in the warning colour when the
-        /// parse succeeded; empty for a parse error.
-        diagnostics: Vec<Diagnostic>,
+        /// The warnings about the text as their message texts, shown under the preview in the
+        /// warning colour when the parse succeeded; empty for a parse error.
+        diagnostics: Vec<String>,
         /// The library hint of the text's unknown calls, shown in the warning colour under the
         /// preview when the line parses and under the parse error when it does not; `None`
         /// when no call names a library function.
@@ -346,8 +340,11 @@ impl Preview {
                 let ctx = session.parse_context();
                 // The warnings are diagnosed only for a line that parses: a parse error shows
                 // its own message instead. The library hint shows either way.
-                let diagnostics = match &parsed {
-                    Ok(_) => diagnose(author, &ctx),
+                let diagnostics: Vec<String> = match &parsed {
+                    Ok(_) => diagnose(author, &ctx)
+                        .iter()
+                        .map(|d| d.to_string())
+                        .collect(),
                     Err(_) => Vec::new(),
                 };
                 let hint = acas_commands::library::hint(&ctx, author);
