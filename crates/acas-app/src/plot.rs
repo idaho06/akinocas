@@ -555,4 +555,20 @@ mod tests {
             egui::Color32::from_rgb(r, g, b)
         );
     }
+
+    #[test]
+    fn a_region_is_one_mesh_of_its_cells() {
+        // Two adjacent cells and a degenerate polygon that fills nothing.
+        let cells = vec![
+            vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            vec![[1.0, 0.0], [2.0, 0.0], [2.0, 1.0], [1.0, 1.0]],
+            vec![[3.0, 0.0], [4.0, 0.0]],
+        ];
+        let color = fill_colour(colour(0));
+        let mesh = region_mesh(&cells, |[x, y]| egui::pos2(x as f32, y as f32), color);
+        assert_eq!(mesh.vertices.len(), 8);
+        assert_eq!(mesh.indices, [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+        assert!(mesh.vertices.iter().all(|v| v.color == color));
+        assert_eq!(mesh.vertices[5].pos, egui::pos2(2.0, 0.0));
+    }
 }
