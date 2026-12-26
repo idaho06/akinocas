@@ -17,8 +17,8 @@ use acas_plot::{Angle, CompiledCurve, CurveStyle, DOT_RADIUS, Polyline, View, pa
 use acas_session::{Curve, PanePlace, Session};
 use eframe::egui;
 use egui_plot::{
-    HLine, Legend, Line, LineStyle, Plot, PlotBounds, PlotPoint, PlotPoints, PlotResponse, PlotUi,
-    Points, Polygon, VLine,
+    HLine, Legend, Line, LineStyle, Plot, PlotBounds, PlotGeometry, PlotItem, PlotItemBase,
+    PlotPoint, PlotPoints, PlotResponse, PlotTransform, PlotUi, Points, VLine,
 };
 
 /// The fraction of the window the pane takes by default: half of it — the help
@@ -228,25 +228,23 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
 }
 
 /// Adds one curve's items to the plot, all under its one legend name and colour: a region's
-/// fill polygons first — under its lines, each with no visible stroke so adjacent polygons show
-/// no grid lines —, then a `Points` (dots, of radius [`DOT_RADIUS`]) per polyline of a dots
-/// curve — a point set or a discrete curve —, a `Line` per solid polyline otherwise, and a
-/// dashed `Line` per strict boundary. The bounds are set from the session's view every frame,
-/// so the fill polygons never widen them; a curve with only fills or only dashed boundaries
-/// still appears in the legend through its named items.
+/// [`RegionFill`] first — under its lines —, then a `Points` (dots, of radius [`DOT_RADIUS`])
+/// per polyline of a dots curve — a point set or a discrete curve —, a `Line` per solid
+/// polyline otherwise, and a dashed `Line` per strict boundary. The bounds are set from the
+/// session's view every frame, so a fill never widens them; a curve with only fills or only
+/// dashed boundaries still appears in the legend through its named items.
 fn add_curve<'a>(
     plot_ui: &mut PlotUi<'a>,
     entry: &CompiledEntry,
     sampled: &'a SampledCurve,
     color: egui::Color32,
 ) {
-    for polygon in &sampled.fills {
-        plot_ui.polygon(
-            Polygon::new(entry.name.clone(), PlotPoints::from(polygon.as_slice()))
-                .fill_color(fill_colour(color))
-                // Width zero strokes nothing; the colour keeps the legend's swatch the curve's.
-                .stroke(egui::Stroke::new(0.0, color)),
-        );
+    if !sampled.fills.is_empty() {
+        plot_ui.add(RegionFill {
+            base: PlotItemBase::new(entry.name.clone()),
+            polygons: &sampled.fills,
+            color,
+        });
     }
     let dots = entry.curve.style() == CurveStyle::Dots;
     for polyline in &sampled.lines {
@@ -273,6 +271,73 @@ fn add_curve<'a>(
                 .style(LineStyle::dashed_loose()),
         );
     }
+}
+
+/// A region's fill: the convex cells of one curve, painted as one mesh. Cells drawn as separate
+/// polygons are each anti-aliased at their edges, which shows the sampling grid as seams.
+struct RegionFill<'a> {
+    /// The item's legend name and state.
+    base: PlotItemBase,
+    /// The convex cells, in data coordinates.
+    polygons: &'a [Vec<PlotPoint>],
+    /// The curve's colour, which the legend swatch shows; the fill is [`fill_colour`] of it.
+    color: egui::Color32,
+}
+
+impl PlotItem for RegionFill<'_> {
+    fn shapes(&self, _ui: &egui::Ui, transform: &PlotTransform, shapes: &mut Vec<egui::Shape>) {
+        let mesh = region_mesh(
+            self.polygons,
+            |point| transform.position_from_point(&point),
+            fill_colour(self.color),
+        );
+        shapes.push(egui::Shape::mesh(mesh));
+    }
+
+    fn initialize(&mut self, _x_range: std::ops::RangeInclusive<f64>) {}
+
+    fn color(&self) -> egui::Color32 {
+        self.color
+    }
+
+    fn geometry(&self) -> PlotGeometry<'_> {
+        // A fill has nothing to hover.
+        PlotGeometry::None
+    }
+
+    fn bounds(&self) -> PlotBounds {
+        // The pane sets the bounds itself.
+        PlotBounds::NOTHING
+    }
+
+    fn base(&self) -> &PlotItemBase {
+        &self.base
+    }
+
+    fn base_mut(&mut self) -> &mut PlotItemBase {
+        &mut self.base
+    }
+}
+
+/// One mesh of the convex `polygons`, each a triangle fan in `color` at the screen positions
+/// `to_screen` gives. A polygon of fewer than three points fills nothing.
+fn region_mesh(
+    polygons: &[Vec<PlotPoint>],
+    to_screen: impl Fn(PlotPoint) -> egui::Pos2,
+    color: egui::Color32,
+) -> egui::Mesh {
+    let mut mesh = egui::Mesh::default();
+    for polygon in polygons.iter().filter(|polygon| polygon.len() >= 3) {
+        // The mesh indexes its vertices with `u32`; a pane has far fewer cells than that.
+        let first = mesh.vertices.len() as u32;
+        for &point in polygon {
+            mesh.colored_vertex(to_screen(point), color);
+        }
+        for next in 1..polygon.len() as u32 - 1 {
+            mesh.add_triangle(first, first + next, first + next + 1);
+        }
+    }
+    mesh
 }
 
 /// The fill colour of a region's polygons: the curve's colour at [`FILL_OPACITY`] as an 8-bit
@@ -565,7 +630,8 @@ mod tests {
             vec![[3.0, 0.0], [4.0, 0.0]],
         ];
         let color = fill_colour(colour(0));
-        let mesh = region_mesh(&cells, |[x, y]| egui::pos2(x as f32, y as f32), color);
+        let cells = plot_points(cells);
+        let mesh = region_mesh(&cells, |p| egui::pos2(p.x as f32, p.y as f32), color);
         assert_eq!(mesh.vertices.len(), 8);
         assert_eq!(mesh.indices, [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
         assert!(mesh.vertices.iter().all(|v| v.color == color));
