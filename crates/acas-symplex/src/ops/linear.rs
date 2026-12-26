@@ -34,6 +34,7 @@ pub(crate) enum Source {
 
 /// One exact linear constraint of the system: `halfspace` reads `coeffs·x + constant >= 0`,
 /// and the region wants it strict (`> 0`) when `strict` is set.
+#[derive(Clone)]
 pub(crate) struct Constraint {
     /// The closed half-space.
     pub(crate) halfspace: HalfSpace,

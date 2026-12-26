@@ -94,7 +94,7 @@ pub(crate) fn solve_region(
     if !outside.is_empty() {
         note.push_str(&format!("; not in the region: {}", outside.join(", ")));
     }
-    let superfluous = superfluous_items(&polytope, &constraints, items, typed)?;
+    let superfluous = superfluous_items(&constraints, unknowns.len(), items, typed)?;
     if !superfluous.is_empty() {
         note.push_str(&format!("; superfluous: {}", superfluous.join(", ")));
     }
@@ -189,44 +189,55 @@ pub(crate) fn strict_feasible(constraints: &[Constraint], n: usize) -> Result<bo
     )
 }
 
-/// The typed texts of the inequality items the other constraints imply: an item is superfluous
-/// when none of its half-spaces is tight at any corner — [`Polytope::irredundant`] keeps
-/// exactly the half-spaces tight at a vertex — judged on the closed half-spaces. Only the
-/// inequality items are reported, never a declared-range constraint.
+/// The typed texts of the inequality items the other constraints imply, in the typed order:
+/// an item is superfluous when no point of the other constraints violates it, so one that
+/// only touches a corner counts, and a strict one that excludes a boundary point does not.
+/// Items are dropped one at a time, the last typed first, so of two equal inequalities one is
+/// kept. Only the inequality items are reported, never a declared-range constraint.
 fn superfluous_items(
-    polytope: &Polytope,
     constraints: &[Constraint],
+    n: usize,
     items: &[Expr],
     typed: Option<&[Expr]>,
 ) -> Result<Vec<String>, EngineError> {
-    let kept = polytope.irredundant().map_err(math)?;
+    let mut remaining: Vec<&Constraint> = constraints.iter().collect();
     let mut texts = Vec::new();
-    for (index, item) in items.iter().enumerate() {
+    for (index, item) in items.iter().enumerate().rev() {
         if !matches!(item, Expr::Node(head, _) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge))
         {
             continue;
         }
-        let mut any = false;
-        let mut all_redundant = true;
-        for constraint in constraints
+        let (own, others): (Vec<&Constraint>, Vec<&Constraint>) = remaining
             .iter()
-            .filter(|c| c.source == Source::Item(index))
-        {
-            any = true;
-            if kept.halfspaces().contains(&constraint.halfspace) {
-                all_redundant = false;
-                break;
-            }
+            .copied()
+            .partition(|c| c.source == Source::Item(index));
+        if own.is_empty() || !implied(&own, &others, n)? {
+            continue;
         }
-        if any && all_redundant {
-            let text = match typed {
-                Some(typed) => print_canonical(&typed[index]),
-                None => print_canonical(item),
-            };
-            texts.push(text);
+        remaining = others;
+        let asked = typed.map_or(item, |typed| &typed[index]);
+        texts.push(print_canonical(asked));
+    }
+    texts.reverse();
+    Ok(texts)
+}
+
+/// Whether every constraint of `own` holds wherever all of `others` do: the others together
+/// with the negation of each one — strict for a closed constraint, closed for a strict one —
+/// have no point.
+fn implied(own: &[&Constraint], others: &[&Constraint], n: usize) -> Result<bool, EngineError> {
+    for constraint in own {
+        let mut negated: Vec<Constraint> = others.iter().map(|c| (*c).clone()).collect();
+        negated.push(Constraint {
+            halfspace: constraint.halfspace.flipped(),
+            strict: !constraint.strict,
+            source: constraint.source,
+        });
+        if strict_feasible(&negated, n)? {
+            return Ok(false);
         }
     }
-    Ok(texts)
+    Ok(true)
 }
 
 /// Whether the binomial coefficient `C(m, n)` — the candidate corners of `m` half-spaces in
