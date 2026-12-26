@@ -709,11 +709,15 @@ fn a_defined_variable_in_the_body_of_such_a_function_expands_as_ever() {
         "f(5)",
         "(x + 1)*sum(x, x, 1, 3)",
     );
-    // A defined value passed as the argument is a value too.
-    assert_expands(
-        &[("b", "7"), ("g(x)", "x + sum(x, x, 1, 3)")],
-        "sum(g(1) + b, b, 1, 2)",
-        "sum(1 + sum(x, x, 1, 3) + b, b, 1, 2)",
+    // Expansion does not flatten, so the body stays a node of its own inside the sum that
+    // holds the call.
+    let sum = node(Head::Sum, vec![sym("x"), sym("x"), int(1), int(3)]);
+    assert_eq!(
+        expand(
+            &[(call("g", vec![sym("x")]), canon("x + sum(x, x, 1, 3)"))],
+            &add(vec![call("g", vec![int(7)]), sym("y")]),
+        ),
+        Ok(add(vec![add(vec![int(7), sum]), sym("y")]))
     );
 }
 
