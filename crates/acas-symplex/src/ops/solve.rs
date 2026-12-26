@@ -77,6 +77,21 @@ pub(crate) fn run(
     vars: &[Name],
     settings: &EvalSettings,
 ) -> EngineResponse {
+    run_with_analysis(expr, asked, vars, settings, &mut None)
+}
+
+/// [`run`], handing the built system the special-values analysis reads (see
+/// [`super::special_values::solve_warning`]) to `analysis`: the very equations and unknowns
+/// the operation built and solved, so the analysis reads them instead of building the request
+/// a second time. Left `None` when the request takes a path the analysis does not read or
+/// answers with a result.
+pub(crate) fn run_with_analysis(
+    expr: &Expr,
+    asked: &Expr,
+    vars: &[Name],
+    settings: &EvalSettings,
+    analysis: &mut Option<SystemAnalysis>,
+) -> EngineResponse {
     if super::piecewise::holds_undefined(expr, settings)
         || super::piecewise::holds_undefined(asked, settings)
     {
@@ -88,7 +103,7 @@ pub(crate) fn run(
     }
     match expr {
         // A list of equations takes its names from what evaluating leaves.
-        Expr::Node(Head::Vector, _) => solve_system(expr, expr, vars, settings),
+        Expr::Node(Head::Vector, _) => solve_system(expr, expr, vars, settings, analysis),
         // A lone chain is the conjunction of its two relations.
         Expr::Node(Head::Chain(_), _) => {
             super::inequality_system::solve_chain(expr, asked, vars, settings)
@@ -98,87 +113,28 @@ pub(crate) fn run(
                 if matches!(lhs, Expr::Node(Head::Matrix, _))
                     || matches!(rhs, Expr::Node(Head::Matrix, _)) =>
             {
-                solve_system(&matrix_equation(lhs, rhs)?, asked, vars, settings)
+                solve_system(&matrix_equation(lhs, rhs)?, asked, vars, settings, analysis)
             }
             [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
-                solve_system(&vector_equation(lhs, rhs)?, asked, vars, settings)
+                solve_system(&vector_equation(lhs, rhs)?, asked, vars, settings, analysis)
             }
-            _ => solve_equation(expr, vars, settings, PERIODIC_WARNING),
+            _ => solve_equation(expr, vars, settings, PERIODIC_WARNING, analysis),
         },
         // A lone relation between vectors holds element by element, like a vector equation.
         Expr::Node(head, children) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge) => {
             match children.as_slice() {
-                [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
-                    solve_system(&vector_relation(lhs, rhs, head)?, asked, vars, settings)
-                }
-                _ => solve_equation(expr, vars, settings, PERIODIC_WARNING),
+                [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => solve_system(
+                    &vector_relation(lhs, rhs, head)?,
+                    asked,
+                    vars,
+                    settings,
+                    analysis,
+                ),
+                _ => solve_equation(expr, vars, settings, PERIODIC_WARNING, analysis),
             }
         }
-        _ => solve_equation(expr, vars, settings, PERIODIC_WARNING),
+        _ => solve_equation(expr, vars, settings, PERIODIC_WARNING, analysis),
     }
-}
-
-/// The built system of a solve request, for the special-values analysis (see
-/// [`super::special_values::solve_warning`]): the equations and unknowns built the way
-/// [`run`] builds them, reading the same evaluated `expr` and `asked`. `None` when the
-/// request takes a path the analysis does not read — an inequality or a chain, a refused
-/// form — or names no `vars`, every free name being an unknown then and no parameter left to
-/// warn about. The analysis never fails the request, so any refusal here is a `None`.
-pub(crate) fn analysis_input(
-    expr: &Expr,
-    asked: &Expr,
-    vars: &[Name],
-    settings: &EvalSettings,
-) -> Option<SystemInput> {
-    if vars.is_empty() {
-        return None;
-    }
-    match expr {
-        Expr::Node(Head::Vector, items) => {
-            if holds_relation_item(items) {
-                return None;
-            }
-            build_system(expr, expr, vars, settings).ok()
-        }
-        Expr::Node(Head::Chain(_), _) => None,
-        Expr::Node(Head::Eq, children) => match children.as_slice() {
-            [lhs, rhs]
-                if matches!(lhs, Expr::Node(Head::Matrix, _))
-                    || matches!(rhs, Expr::Node(Head::Matrix, _)) =>
-            {
-                build_system(&matrix_equation(lhs, rhs).ok()?, asked, vars, settings).ok()
-            }
-            [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
-                build_system(&vector_equation(lhs, rhs).ok()?, asked, vars, settings).ok()
-            }
-            _ => single_input(expr, vars, settings),
-        },
-        // A lone inequality is solved piece by piece, a vector relation as a system of
-        // relations — neither is a system of equations.
-        Expr::Node(Head::Lt | Head::Le | Head::Gt | Head::Ge, _) => None,
-        _ => single_input(expr, vars, settings),
-    }
-}
-
-/// The built system of a single-equation request, for the analysis: one equation, one
-/// unknown, and the free names that are not the unknown as parameters.
-fn single_input(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Option<SystemInput> {
-    let unknown = unknown_of(expr, vars).ok()?;
-    let equation_ast = equation(expr).ok()?;
-    refuse_held_list(expr).ok()?;
-    let built = build_equation(expr, unknown, &equation_ast, settings).ok()?;
-    let parameters = free_names(expr)
-        .into_iter()
-        .filter(|name| *name != unknown)
-        .map(str::to_owned)
-        .collect();
-    Some(SystemInput {
-        ctx: built.ctx,
-        unknowns: vec![unknown.to_owned()],
-        equations: vec![built.equation_ex],
-        var_exs: vec![built.var],
-        parameters,
-    })
 }
 
 /// Refuses the one unknown of `vars` when a single equation does not hold it while it holds other
@@ -339,9 +295,9 @@ fn matrix_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
     Ok(system_of(cells))
 }
 
-/// The built input of a single-equation solve, shared by [`solve_equation`] and the
-/// special-values analysis (see [`super::special_values::solve_warning`]), so both read the
-/// same equation in the same context.
+/// The built input of a single-equation solve, handed to the special-values analysis (see
+/// [`super::special_values::solve_warning`]) so the analysis reads the same equation in the
+/// same context.
 struct BuiltEquation {
     /// The context the equation's names are declared in.
     ctx: Context,
@@ -387,6 +343,23 @@ fn build_equation(
     })
 }
 
+/// The built system of a single-equation request, for the special-values analysis (see
+/// [`super::special_values::solve_warning`]): the equation and unknown [`build_equation`]
+/// built, and the free names that are not the unknown as parameters.
+fn single_system(expr: &Expr, unknown: &str, built: BuiltEquation) -> SystemInput {
+    SystemInput {
+        ctx: built.ctx,
+        unknowns: vec![unknown.to_owned()],
+        equations: vec![built.equation_ex],
+        var_exs: vec![built.var],
+        parameters: free_names(expr)
+            .into_iter()
+            .filter(|name| *name != unknown)
+            .map(str::to_owned)
+            .collect(),
+    }
+}
+
 /// Solves one equation for the unknown — the one targeted variable (see [`unknown_of`]). An
 /// `Eq` relation `l = r` is solved as `l - r = 0`, a non-relation expression as `e = 0`. A lone
 /// inequality (`<`, `≤`, `>`, `≥`) is handed to [`super::inequality::solve_inequality`] before
@@ -420,6 +393,7 @@ pub(crate) fn solve_equation(
     vars: &[Name],
     settings: &EvalSettings,
     periodic_warning: &str,
+    analysis: &mut Option<SystemAnalysis>,
 ) -> EngineResponse {
     // A lone inequality is solved piece by piece, not as an equation.
     if let Expr::Node(head, _) = expr
@@ -462,11 +436,29 @@ pub(crate) fn solve_equation(
         roots
     };
     if roots.is_empty() {
+        // Hand the built equation to the special-values analysis (see
+        // [`super::special_values::solve_warning`]): the operation ran no `linsolve`, so the
+        // analysis runs its gate on this very equation instead of a rebuilt one.
+        *analysis = Some(SystemAnalysis {
+            input: single_system(expr, unknown, built),
+            gate: Gate::Untried,
+        });
         return no_solutions();
     }
     // The roots against the request's own declaration of the unknown (see [`super::declared`]).
     let periodic = is_periodic(&simplified, unknown).then_some(periodic_warning);
-    declared_answer(ctx, settings, unknown, roots, periodic, solution_output)
+    let response = declared_answer(ctx, settings, unknown, roots, periodic, solution_output);
+    if response
+        .as_ref()
+        .is_ok_and(|output| output.results.is_empty())
+    {
+        // All roots fall outside the declaration, leaving the empty answer the analysis reads.
+        *analysis = Some(SystemAnalysis {
+            input: single_system(expr, unknown, built),
+            gate: Gate::Untried,
+        });
+    }
+    response
 }
 
 /// The roots of `equation_ex = 0`, empty when there is no solution. `None` when symplex
@@ -538,9 +530,30 @@ pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
     })
 }
 
-/// The built input of a system solve, shared by [`solve_system`] and the special-values
-/// analysis (see [`super::special_values::solve_warning`]), so both read the same equations
-/// and unknowns: the context the names are declared in, the equations as `lhs - rhs`, the
+/// The built system of a solve request, handed to the special-values analysis (see
+/// [`super::special_values::solve_warning`]) so the analysis reads the very equations and
+/// unknowns the operation built and solved instead of building the request a second time.
+pub(crate) struct SystemAnalysis {
+    /// The built system.
+    pub(crate) input: SystemInput,
+    /// The operation's own `linsolve` answer on the system, which decides the analysis gate:
+    /// `Inconsistent` where the operation ran `linsolve` and it answered Inconsistent,
+    /// `Untried` where the request runs no `linsolve` — a single equation — and the analysis
+    /// runs the gate itself.
+    pub(crate) gate: Gate,
+}
+
+/// The operation's own `linsolve` answer on a handed-over system (see [`SystemAnalysis`]).
+pub(crate) enum Gate {
+    /// The operation ran `linsolve` and it answered Inconsistent: the gate is decided.
+    Inconsistent,
+    /// The request runs no `linsolve`: the analysis runs the gate itself.
+    Untried,
+}
+
+/// The built input of a system solve, handed to the special-values analysis (see
+/// [`super::special_values::solve_warning`]) so the analysis reads the same equations and
+/// unknowns: the context the names are declared in, the equations as `lhs - rhs`, the
 /// unknowns in the user's order (as names and as symbols), and the parameters — the free
 /// names that are not unknowns.
 pub(crate) struct SystemInput {
@@ -555,6 +568,15 @@ pub(crate) struct SystemInput {
     /// The parameters: the free names of the system and of `asked` that are not unknowns, in
     /// name order.
     pub(crate) parameters: Vec<String>,
+}
+
+impl SystemInput {
+    /// The unknowns as symbols, reversed: symplex frees the last unknown of the list it is
+    /// given, so `linsolve` is called with the user's order reversed and the first of the
+    /// user's list is freed instead.
+    pub(crate) fn reversed_var_exs(&self) -> Vec<Ex> {
+        self.var_exs.iter().rev().cloned().collect()
+    }
 }
 
 /// Whether a vector's items hold an inequality or a chain — a system of relations, solved by
@@ -585,15 +607,18 @@ fn build_system(
             "a system of equations is a vector".into(),
         ));
     };
+    // The free names of the system and of `asked`, `asked` counting because evaluating can
+    // drop a name whose coefficients are all zero: the unknowns when no `vars` are named,
+    // and the parameters either way.
+    let mut free = free_names(system);
+    free.extend(free_names(asked));
     let unknowns: Vec<&str> = if vars.is_empty() {
-        let mut free = free_names(system);
-        free.extend(free_names(asked));
         if free.len() > items.len() {
             return Err(EngineError::Unsupported(
                 "name the unknowns: the system has more variables than equations (use vars)".into(),
             ));
         }
-        free.into_iter().collect()
+        free.iter().copied().collect()
     } else {
         vars.iter().map(Name::as_str).collect()
     };
@@ -606,12 +631,10 @@ fn build_system(
         equations.push(equation.to_ex(&ctx)?);
     }
     let var_exs: Vec<Ex> = unknowns.iter().map(|&name| ctx.symbol(name)).collect();
-    let mut free = free_names(system);
-    free.extend(free_names(asked));
     let parameters = free
-        .into_iter()
-        .filter(|name| !unknowns.contains(name))
-        .map(str::to_owned)
+        .iter()
+        .filter(|name| !unknowns.contains(*name))
+        .map(|name| (*name).to_owned())
         .collect();
     Ok(SystemInput {
         ctx,
@@ -643,6 +666,7 @@ fn solve_system(
     asked: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
+    analysis: &mut Option<SystemAnalysis>,
 ) -> EngineResponse {
     let Expr::Node(Head::Vector, items) = system else {
         return Err(EngineError::Internal(
@@ -660,9 +684,20 @@ fn solve_system(
     let var_exs = &input.var_exs;
     // The linear attempt first, with the unknowns reversed (see the function docs); the
     // pairs come back mapped to the user's order by symbol (see [`linear_solution`]).
-    let reversed: Vec<Ex> = var_exs.iter().rev().cloned().collect();
+    let reversed = input.reversed_var_exs();
     if let Ok(solution) = linsolve(equations, &reversed) {
-        return linear_solution(ctx, &unknowns, var_exs, solution, settings);
+        let inconsistent = matches!(&solution, LinearSolution::Inconsistent);
+        let response = linear_solution(ctx, &unknowns, var_exs, solution, settings);
+        if inconsistent {
+            // The operation's own `linsolve` answered Inconsistent: hand the built system to
+            // the special-values analysis (see [`super::special_values::solve_warning`]),
+            // which reads this very system instead of building the request again.
+            *analysis = Some(SystemAnalysis {
+                input,
+                gate: Gate::Inconsistent,
+            });
+        }
+        return response;
     }
     let solutions = or_no_solution(
         || solve_system_ex(equations, var_exs),

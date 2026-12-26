@@ -35,7 +35,9 @@ use crate::ops::declared::complex_for;
 use crate::ops::evaluate_operands;
 use crate::ops::matrix::{is_matrix, matrix_arg};
 use crate::ops::simplify::numeric_value;
-use crate::ops::solve::{GENERIC_CALLS, PERIODIC_WARNING, SystemInput, run as solve_run};
+use crate::ops::solve::{
+    GENERIC_CALLS, Gate, PERIODIC_WARNING, SystemAnalysis, SystemInput, run as solve_run,
+};
 use crate::present::present;
 
 /// The largest matrix the analysis reads in either direction; above it the work is not bounded
@@ -141,23 +143,33 @@ pub(crate) fn warnings(asked: &Expr, settings: &EvalSettings) -> Vec<CallWarning
 /// The warning of a linear system that `linsolve` answered Inconsistent for general parameter
 /// values: the reply keeps the empty result and adds what a special parameter value can
 /// change — the values where the system is solvable after all, the condition it can be
-/// solvable under, or the general wording above the size caps. `input` is the system built
-/// the way the operation built it (see [`crate::ops::solve::analysis_input`]). `None` when
-/// there is nothing to warn about: no parameter, a system `linsolve` does not answer
-/// Inconsistent (an empty answer can also come from the declarations or the general solver),
-/// or no candidate value that changes the answer. The analysis never fails the request: any
-/// error falls back to the general wording.
-pub(crate) fn solve_warning(input: &SystemInput, settings: &EvalSettings) -> Option<CallWarning> {
+/// solvable under, or the general wording above the size caps. `analysis` is the system the
+/// operation built and solved, handed over by [`crate::ops::solve::run_with_analysis`] with
+/// the operation's own `linsolve` answer. `None` when there is nothing to warn about: no
+/// parameter, a system `linsolve` does not answer Inconsistent (an empty answer can also come
+/// from the declarations or the general solver), or no candidate value that changes the
+/// answer. The analysis never fails the request: any error falls back to the general wording.
+pub(crate) fn solve_warning(
+    analysis: &SystemAnalysis,
+    settings: &EvalSettings,
+) -> Option<CallWarning> {
+    let input = &analysis.input;
     if input.parameters.is_empty() {
         return None;
     }
-    // The gate: only a system `linsolve` itself answered Inconsistent is analyzed, with the
-    // unknowns reversed as the operation passes them.
-    let reversed: Vec<Ex> = input.var_exs.iter().rev().cloned().collect();
-    if !matches!(
-        linsolve(&input.equations, &reversed),
-        Ok(LinearSolution::Inconsistent)
-    ) {
+    // The gate: only a system `linsolve` answered Inconsistent is analyzed. The operation
+    // hands over its own answer where it ran `linsolve`; a single equation runs none, so the
+    // gate runs here on the handed-over system, with the unknowns reversed as the operation
+    // passes them (see [`SystemInput::reversed_var_exs`]).
+    let reversed = input.reversed_var_exs();
+    let inconsistent = match analysis.gate {
+        Gate::Inconsistent => true,
+        Gate::Untried => matches!(
+            linsolve(&input.equations, &reversed),
+            Ok(LinearSolution::Inconsistent)
+        ),
+    };
+    if !inconsistent {
         return None;
     }
     let warning = |kind: Kind| CallWarning {
@@ -165,7 +177,7 @@ pub(crate) fn solve_warning(input: &SystemInput, settings: &EvalSettings) -> Opt
         parameters: input.parameters.clone(),
         kind,
     };
-    match analyze_system(input, settings) {
+    match analyze_system(input, &reversed, settings) {
         Ok(Some(kind)) => Some(warning(kind)),
         Ok(None) => None,
         Err(_) => Some(warning(Kind::General)),
@@ -250,6 +262,22 @@ fn collect_piecewise_calls<'a>(
     }
 }
 
+/// Whether the analysis of `m` with `parameters` parameters falls back to the general
+/// wording: above the size caps, or a dense matrix of several parameters whose minor is too
+/// long to print.
+fn over_caps(m: &Matrix, parameters: usize) -> bool {
+    let (nrows, ncols) = m.shape();
+    if nrows > MAX_SIZE || ncols > MAX_SIZE || parameters > MAX_PARAMETERS {
+        return true;
+    }
+    parameters > 1
+        && nrows.min(ncols) >= DENSE_SIDE
+        && m.iter()
+            .filter(|entry| !entry.free_symbols().is_empty())
+            .count()
+            > MAX_DENSE_ENTRIES
+}
+
 /// The analysis of one call: evaluate the argument, read it as a matrix, and work out the
 /// warning. An argument that does not evaluate to a readable matrix keeps the call as typed, so
 /// there is no warning; any error after that falls back to the general wording.
@@ -266,16 +294,7 @@ fn analyze(call: &str, arg: &Expr, parameters: &[String], settings: &EvalSetting
         Err(_) => return None,
     };
     let (nrows, ncols) = m.shape();
-    if nrows > MAX_SIZE || ncols > MAX_SIZE || parameters.len() > MAX_PARAMETERS {
-        return Some(Kind::General);
-    }
-    let dense = parameters.len() > 1
-        && nrows.min(ncols) >= DENSE_SIDE
-        && m.iter()
-            .filter(|entry| !entry.free_symbols().is_empty())
-            .count()
-            > MAX_DENSE_ENTRIES;
-    if dense {
+    if over_caps(&m, parameters.len()) {
         return Some(Kind::General);
     }
     if call == "eigenvectors" {
@@ -370,7 +389,7 @@ fn analyze_matrix(
                 keep_value(rank, entries, parameter_ex, value_ex, substituted)
             }
         };
-        one_parameter(call, m, rank, &parameters[0], settings, &candidates, &keep)
+        one_parameter(call, m, rank, &parameters[0], settings, &candidates, keep)
     } else {
         condition_form(call, m, rank, &candidates)
     }
@@ -378,23 +397,15 @@ fn analyze_matrix(
 
 /// The analysis of one solve request on its built system: the augmented matrix, the size
 /// caps, the pivot-minor candidates, then the values or the condition — the same shape as
-/// the matrix calls' [`analyze_matrix`].
+/// the matrix calls' [`analyze_matrix`]. `reversed` is the unknowns reversed as the operation
+/// passes them to `linsolve` (see [`SystemInput::reversed_var_exs`]).
 fn analyze_system(
     input: &SystemInput,
+    reversed: &[Ex],
     settings: &EvalSettings,
 ) -> Result<Option<Kind>, EngineError> {
     let m = augmented_matrix(input)?;
-    let (nrows, ncols) = m.shape();
-    if nrows > MAX_SIZE || ncols > MAX_SIZE || input.parameters.len() > MAX_PARAMETERS {
-        return Ok(Some(Kind::General));
-    }
-    let dense = input.parameters.len() > 1
-        && nrows.min(ncols) >= DENSE_SIDE
-        && m.iter()
-            .filter(|entry| !entry.free_symbols().is_empty())
-            .count()
-            > MAX_DENSE_ENTRIES;
-    if dense {
+    if over_caps(&m, input.parameters.len()) {
         return Ok(Some(Kind::General));
     }
     let (_, pivots) = m.rref();
@@ -408,12 +419,11 @@ fn analyze_system(
     // all drops the rank of [A|b] — every solvable value is a root of this minor.
     let mut candidates: Vec<Candidate> = Vec::new();
     push_pivot_minor(&mut candidates, &m, &pivots)?;
-    let reversed: Vec<Ex> = input.var_exs.iter().rev().cloned().collect();
     if input.parameters.len() == 1 {
         let keep = |parameter_ex: &Ex, value_ex: &Ex, _substituted: &Matrix| {
             Ok(keep_solve_value(
                 &input.equations,
-                &reversed,
+                reversed,
                 parameter_ex,
                 value_ex,
             ))
@@ -425,7 +435,7 @@ fn analyze_system(
             &input.parameters[0],
             settings,
             &candidates,
-            &keep,
+            keep,
         )
     } else {
         condition_form("solve", &m, rank, &candidates)
@@ -440,6 +450,12 @@ fn analyze_system(
 /// every unknown substituted by zero.
 fn augmented_matrix(input: &SystemInput) -> Result<Matrix, EngineError> {
     let zero = input.ctx.int(0);
+    // Every unknown at zero at once, one pass per equation.
+    let at_zero: Vec<(&Ex, &Ex)> = input
+        .var_exs
+        .iter()
+        .map(|unknown| (unknown, &zero))
+        .collect();
     let mut rows = Vec::with_capacity(input.equations.len());
     for equation in &input.equations {
         let mut row = Vec::with_capacity(input.var_exs.len() + 1);
@@ -450,11 +466,7 @@ fn augmented_matrix(input: &SystemInput) -> Result<Matrix, EngineError> {
                 )
             })?);
         }
-        let constant = input
-            .var_exs
-            .iter()
-            .fold(equation.clone(), |part, unknown| part.subs(unknown, &zero));
-        row.push(-constant);
+        row.push(-equation.subs_map(&at_zero));
         rows.push(row);
     }
     Matrix::new(rows).map_err(math)
@@ -473,7 +485,7 @@ fn one_parameter(
     parameter: &str,
     settings: &EvalSettings,
     candidates: &[Candidate],
-    keep: &dyn Fn(&Ex, &Ex, &Matrix) -> Result<bool, EngineError>,
+    keep: impl Fn(&Ex, &Ex, &Matrix) -> Result<bool, EngineError>,
 ) -> Result<Option<Kind>, EngineError> {
     let ctx = m.context();
     let mut values: Vec<Expr> = Vec::new();

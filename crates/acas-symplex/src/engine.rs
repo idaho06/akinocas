@@ -137,6 +137,9 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     let op = evaluate_operands(op, &plan, settings, &mut warnings)?;
     let op = evaluate_integers(op, &plan, settings);
     refuse_absent_unknown(&asked, &op, &plan)?;
+    // The built system a Solve hands to the special-values analysis (see
+    // [`ops::special_values::solve_warning`]), filled by the operation itself.
+    let mut solve_analysis: Option<ops::solve::SystemAnalysis> = None;
     let mut output = match &op {
         EngineOp::Simplify { expr, options } => evaluate_deferred(
             ops::simplify::run(expr, options, settings)?,
@@ -153,7 +156,9 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
                 output => output,
             }
         }
-        EngineOp::Solve { expr, vars } => ops::solve::run(expr, &asked, vars, settings),
+        EngineOp::Solve { expr, vars } => {
+            ops::solve::run_with_analysis(expr, &asked, vars, settings, &mut solve_analysis)
+        }
         EngineOp::SolveGeneral {
             expr,
             var,
@@ -202,11 +207,12 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     // A linear system Solve answered with no solution for general parameter values names the
     // values where it is solvable after all. Only an empty answer is read, and the analysis
     // itself runs only when `linsolve` answered Inconsistent (see
-    // [`ops::special_values::solve_warning`]).
-    if let EngineOp::Solve { expr, vars } = &op
-        && output.results.is_empty()
-        && let Some(input) = ops::solve::analysis_input(expr, &asked, vars, settings)
-        && let Some(warning) = ops::special_values::solve_warning(&input, settings)
+    // [`ops::special_values::solve_warning`]); the operation hands over the system it built
+    // and solved (see [`ops::solve::run_with_analysis`]), so the analysis reads it instead of
+    // building the request again.
+    if output.results.is_empty()
+        && let Some(analysis) = solve_analysis
+        && let Some(warning) = ops::special_values::solve_warning(&analysis, settings)
     {
         warnings.push(format_special_warning(warning, &rescaled, radian.as_ref()));
     }
