@@ -8,6 +8,17 @@
   general parameter values: `rank([[1,1],[1,a]])` is `2`, with "check a = 1 separately". With
   several parameters the warning gives the condition, as in "it can differ only where
   a*b - 1 = 0", and for large matrices or many parameters it says that special values can differ.
+- A number glued to a variable, as in `x0`, is warned about: "did you mean a subscript `x_0`?".
+  It still reads as `x*0`. The warning shows under the author line, on the status line and in MCP
+  replies.
+- A function of the library that is not loaded, as in `mean([1,3,2])`, is named with the topic to
+  load it from.
+- Warnings for a result that is `±∞` or `?` (as in `1/0` and `0/0`), for a definite integral that
+  stays unevaluated because the integrand is not defined inside the interval, and for a principal
+  root where a real one exists, as in `(-8)^(1/3)`.
+- `arcsin`, `arccos`, `arctan` and the other `arc…` and `ar…` spellings of the inverse functions.
+  `sen(x)`, `tg(x)` and `ctg(x)` are read as `sin`, `tan` and `cot` unless you define them.
+- `m².v` is a product. The errors for `log10(x)`, `log2(x)` and `2.v` say what to write.
 
 ### Changed
 
