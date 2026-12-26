@@ -26,6 +26,7 @@
 //! operation maps over it afterwards.
 
 use acas_engine::{EngineError, EvalSettings, SimplifyOptions};
+use acas_expr::ast::BinderRole;
 use acas_expr::names::{is_command_function, is_list_generator, is_optimize_function};
 use acas_expr::{Expr, Head, Name, build, substitute};
 use num_bigint::{BigInt, Sign};
@@ -198,7 +199,9 @@ fn eval_vector(children: &[Expr], settings: &EvalSettings) -> Result<Option<Expr
         return Ok(Some(list_node(Vec::new())));
     }
     let count = capped_count(&count, "vector", "element")?;
-    let body = evaluate_inner_binders(body, var, settings);
+    let Some(body) = evaluate_inner_binders(body, var, settings) else {
+        return Ok(None);
+    };
     let mut elements = Vec::with_capacity(count);
     let mut value = a.clone();
     for _ in 0..count {
@@ -267,9 +270,15 @@ pub(crate) fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr,
 /// head [`Head::is_binder`] and whose bound variable is `var` is replaced by its simplification
 /// (see [`simplify_one`]), kept as rebuilt when that fails or is still a binder. The generators
 /// call this on their body before substituting their value for `var`, because [`substitute`]
-/// keeps `var` bound inside a binder and never reaches its body.
-pub(crate) fn evaluate_inner_binders(body: &Expr, var: &Name, settings: &EvalSettings) -> Expr {
-    body.map_bottom_up(|node| {
+/// keeps `var` bound inside a binder and never reaches its body. `None` when a `diff`, `taylor`
+/// or indefinite `int` on `var` stays: its result depends on `var`, so a substitution would
+/// drop the value, and the generator call has to stay as it is.
+pub(crate) fn evaluate_inner_binders(
+    body: &Expr,
+    var: &Name,
+    settings: &EvalSettings,
+) -> Option<Expr> {
+    let evaluated = body.map_bottom_up(|node| {
         let Expr::Node(head, ..) = &node else {
             return node;
         };
@@ -278,7 +287,24 @@ pub(crate) fn evaluate_inner_binders(body: &Expr, var: &Name, settings: &EvalSet
         } else {
             node
         }
-    })
+    });
+    (!holds_open_binder(&evaluated, var)).then_some(evaluated)
+}
+
+/// Whether `expr` holds a `diff`, `taylor` or indefinite `int` on `var` that a value given to
+/// `var` belongs to: one that is not inside the body of another binder of `var`.
+fn holds_open_binder(expr: &Expr, var: &Name) -> bool {
+    let Expr::Node(head, children) = expr else {
+        return false;
+    };
+    let binds = expr.bound_variables().contains(&var);
+    let open =
+        matches!(head, Head::Diff | Head::Taylor) || *head == Head::Integral && children.len() == 2;
+    binds && open
+        || children.iter().enumerate().any(|(i, child)| {
+            let hidden = binds && expr.binder_role(i) == Some(BinderRole::Body);
+            !hidden && holds_open_binder(child, var)
+        })
 }
 
 /// The exact value of `expr` reduced to a literal number: `expr` read as a literal (see

@@ -39,7 +39,9 @@ pub(crate) fn eval_iterate(
     let Some(steps) = step_count(count, "iterate", settings)? else {
         return Ok(None);
     };
-    let body = evaluate_inner_binders(body, var, settings);
+    let Some(body) = evaluate_inner_binders(body, var, settings) else {
+        return Ok(None);
+    };
     let mut term = simplify_one(start, settings)?;
     for _ in 0..steps {
         term = next_term(&body, var, &term, settings)?;
@@ -65,9 +67,7 @@ pub(crate) fn eval_iterates(
             let Some(steps) = step_count(count, "iterates", settings)? else {
                 return Ok(None);
             };
-            Ok(Some(list_node(iterate_terms(
-                body, var, start, steps, settings,
-            )?)))
+            Ok(iterate_terms(body, var, start, steps, settings)?.map(list_node))
         }
         None => eval_iterates_open(body, var, start, settings, mode),
     }
@@ -103,7 +103,9 @@ fn eval_iterates_open(
     settings: &EvalSettings,
     mode: EvalMode,
 ) -> Result<Option<Expr>, EngineError> {
-    let body = evaluate_inner_binders(body, var, settings);
+    let Some(body) = evaluate_inner_binders(body, var, settings) else {
+        return Ok(None);
+    };
     let cap = MAX_ELEMENTS as usize;
     let mut terms = Vec::with_capacity(cap);
     terms.push(simplify_one(start, settings)?);
@@ -154,15 +156,17 @@ fn iterate_terms(
     start: &Expr,
     steps: usize,
     settings: &EvalSettings,
-) -> Result<Vec<Expr>, EngineError> {
-    let body = evaluate_inner_binders(body, var, settings);
+) -> Result<Option<Vec<Expr>>, EngineError> {
+    let Some(body) = evaluate_inner_binders(body, var, settings) else {
+        return Ok(None);
+    };
     let mut terms = Vec::with_capacity(steps + 1);
     terms.push(simplify_one(start, settings)?);
     for _ in 0..steps {
         let next = next_term(&body, var, &terms[terms.len() - 1], settings)?;
         terms.push(next);
     }
-    Ok(terms)
+    Ok(Some(terms))
 }
 
 /// One iteration step: `body` with `var` at `term`, simplified.
