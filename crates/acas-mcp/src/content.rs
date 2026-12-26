@@ -126,7 +126,17 @@ Inequalities: `solve` of `<`, `<=`, `>` or `>=` in one unknown answers one resul
 A bounded piece is one chained relation `a < x < b` (also `a <= x < b`, `a < x <= b`, `a <= x <= b`: only ascending
 chains exist) — `solve abs(x) < 3` is `-3 < x < 3` — a half line is `x > a`, a point `x = a`, every value `x = @1`, and no
 value is `No solutions found`. `simplify solve(x^2 > 4, x)` is the list `[x < -2, x > 2]`. An inequality the engine cannot
-solve (`sin(x) > 1/2`) comes back as typed. `≠` and systems of inequalities are refused, and `plot` of an inequality is an error.
+solve (`sin(x) > 1/2`) comes back as typed. A list of relations or a chain answers where all of them hold: in one unknown
+piece by piece (`solve 1 < x^2 < 4`), and a linear system in several unknowns with one result per corner point,
+`[x = 0, y = 4]`, and a note saying whether the region is bounded, which corners a strict inequality leaves out and which
+inequalities are superfluous. `A . [x, y] <= b` holds element by element. `≠` is refused.
+
+`maximize(f, constraints)` and `minimize(f, constraints)` optimize a linear `f` under linear constraints:
+`simplify maximize(3x + 2y, [x + y <= 4, x >= 0, y >= 0])` is `[[x = 4, y = 0], 12]`, the optimal corner points then
+the value. No unknown is taken as non-negative.
+
+`plot` shades the region of an inequality, a chain or a list of them in the plane, with strict boundaries dashed; a list
+with one equation draws that curve where the inequalities hold.
 
 A result can also be `zoo`, the undirected infinity (what `1/0` or `tan(pi/2)` gives), or `nan`,
 undefined (what `0/0` gives); the input accepts both as constants, also typed `uinf` and `undef`,

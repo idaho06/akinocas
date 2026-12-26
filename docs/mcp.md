@@ -53,7 +53,10 @@ client to comment its work, so the person watching can follow the expressions an
 - **`parse`** validates an expression and returns its canonical, LaTeX and MathML forms without
   changing the session.
 - **`plot`** draws the `exprs` list into one SVG. `transient` adds the curves without entries;
-  `set_view` points the window's plot pane at the same region.
+  `set_view` points the window's plot pane at the same region. An inequality or a list of them is
+  one curve: the shaded region where all hold.
+- **`solve`** also takes systems of inequalities. `maximize(f, constraints)` and
+  `minimize(f, constraints)` are functions, evaluated by `simplify` like any expression.
 - **`screenshot`** returns a PNG of the `window`, the `entries` pane or the `plot` pane. Without a
   window only `plot` works: the session's curves, rasterized.
 - **`library`** without `topic` lists the ready-made topics, one line each. With a topic's id it
