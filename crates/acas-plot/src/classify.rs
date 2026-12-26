@@ -162,7 +162,7 @@ fn first_variable(vars: &BTreeSet<Name>) -> Name {
 
 /// Whether `expr` is an inequality (`<`, `<=`, `>` or `>=`) or a chain — the relations that make
 /// a lone expression or a list a region. `/=` is not one: classify refuses it.
-fn is_inequality_or_chain(expr: &Expr) -> bool {
+pub(crate) fn is_inequality_or_chain(expr: &Expr) -> bool {
     matches!(
         expr,
         Expr::Node(

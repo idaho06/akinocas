@@ -13,12 +13,12 @@ use acas_commands::plot::{compile_session_curve, with_domain};
 use acas_commands::{Action, AppState, plot_angle};
 use acas_expr::print_canonical;
 use acas_plot::svg::SvgCurve;
-use acas_plot::{Angle, CompiledCurve, CurveStyle, DOT_RADIUS, View, param_range};
+use acas_plot::{Angle, CompiledCurve, CurveStyle, DOT_RADIUS, Polyline, View, param_range};
 use acas_session::{Curve, PanePlace, Session};
 use eframe::egui;
 use egui_plot::{
-    HLine, Legend, Line, Plot, PlotBounds, PlotPoint, PlotPoints, PlotResponse, PlotUi, Points,
-    VLine,
+    HLine, Legend, Line, LineStyle, Plot, PlotBounds, PlotPoint, PlotPoints, PlotResponse, PlotUi,
+    Points, Polygon, VLine,
 };
 
 /// The fraction of the window the pane takes by default: half of it — the help
@@ -30,6 +30,17 @@ const FALLBACK_SIZE: (u32, u32) = (800, 600);
 
 /// One curve's polylines as plot points.
 type Polylines = Vec<Vec<PlotPoint>>;
+
+/// One curve's sampled geometry as plot points: its solid polylines, its region's fill polygons
+/// and its dashed boundaries.
+struct SampledCurve {
+    /// The curve's polylines — a region's solid boundaries.
+    lines: Polylines,
+    /// A region's fill polygons; empty for any other curve.
+    fills: Polylines,
+    /// A region's strict boundaries, drawn dashed; empty for any other curve.
+    dashed: Polylines,
+}
 
 /// The plot pane's app-side state: the data rect as last drawn (for
 /// [`crate::app::AkinoApp::plot_rect`]) and the caches with the sample counter (for
@@ -109,8 +120,8 @@ struct SampleCache {
     view: View,
     /// The pane's pixel size they were sampled for.
     pane: (u32, u32),
-    /// The polylines, aligned with the compiled cache's entries.
-    curves: Vec<Polylines>,
+    /// The sampled geometry, aligned with the compiled cache's entries.
+    curves: Vec<SampledCurve>,
 }
 
 /// Draws the plot pane into `ui` — right of the entry list when the session's pane is Beside,
@@ -142,9 +153,10 @@ pub(crate) fn show(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> 
 }
 
 /// Draws the plot into the pane's `ui`: the bounds from the session's plot view, set
-/// every frame; the grid and the aspect lock from the view; each curve as its cached polylines
-/// — a `Line` per polyline, or `Points` (dots) for a point set or a discrete curve —, coloured by
-/// the curve's session position in the palette, all of a curve under its one legend name; the
+/// every frame; the grid and the aspect lock from the view; each curve as its cached geometry —
+/// a region's fill polygons under its lines, a `Line` per solid polyline, a dashed `Line` per
+/// strict boundary, or `Points` (dots) for a point set or a discrete curve —, coloured by the
+/// curve's session position in the palette, all of a curve under its one legend name; the
 /// cross as an unnamed `VLine` + `HLine`, so it stays out of the legend. Records the data rect
 /// for [`PlotPane::frame`] and reports its pixel size when it changed. Returns the mouse actions.
 fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action> {
@@ -156,7 +168,7 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
         Some((drawn_for, bounds)) if drawn_for == view => bounds,
         _ => view,
     };
-    let (entries, polylines) = sync(pane, state, sample_view);
+    let (entries, sampled) = sync(pane, state, sample_view);
     let mut plot = Plot::new("plot")
         .allow_drag(false)
         .allow_zoom(false)
@@ -181,8 +193,8 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
             [view.x.0, view.y.0],
             [view.x.1, view.y.1],
         ));
-        for (entry, points) in entries.iter().zip(polylines) {
-            add_curve(plot_ui, entry, points, colour(entry.index));
+        for (entry, curve) in entries.iter().zip(sampled) {
+            add_curve(plot_ui, entry, curve, colour(entry.index));
         }
         // The cross: unnamed, so the legend lists the curves only.
         let [cx, cy] = state.plot.cross;
@@ -215,17 +227,29 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
     actions
 }
 
-/// Adds one curve's items to the plot, all under its one legend name and colour: a `Points`
-/// (dots, of radius [`DOT_RADIUS`]) per polyline of a dots curve — a point set or a discrete
-/// curve —, a `Line` per polyline otherwise.
+/// Adds one curve's items to the plot, all under its one legend name and colour: a region's
+/// fill polygons first — under its lines, each with no visible stroke so adjacent polygons show
+/// no grid lines —, then a `Points` (dots, of radius [`DOT_RADIUS`]) per polyline of a dots
+/// curve — a point set or a discrete curve —, a `Line` per solid polyline otherwise, and a
+/// dashed `Line` per strict boundary. The bounds are set from the session's view every frame,
+/// so the fill polygons never widen them; a curve with only fills or only dashed boundaries
+/// still appears in the legend through its named items.
 fn add_curve<'a>(
     plot_ui: &mut PlotUi<'a>,
     entry: &CompiledEntry,
-    polylines: &'a Polylines,
+    sampled: &'a SampledCurve,
     color: egui::Color32,
 ) {
+    for polygon in &sampled.fills {
+        plot_ui.polygon(
+            Polygon::new(entry.name.clone(), PlotPoints::from(polygon.as_slice()))
+                .fill_color(fill_colour(color))
+                // Width zero strokes nothing; the colour keeps the legend's swatch the curve's.
+                .stroke(egui::Stroke::new(0.0, color)),
+        );
+    }
     let dots = entry.curve.style() == CurveStyle::Dots;
-    for polyline in polylines {
+    for polyline in &sampled.lines {
         if dots {
             plot_ui.points(
                 Points::new(entry.name.clone(), PlotPoints::from(polyline.as_slice()))
@@ -242,6 +266,19 @@ fn add_curve<'a>(
             );
         }
     }
+    for polyline in &sampled.dashed {
+        plot_ui.line(
+            Line::new(entry.name.clone(), PlotPoints::from(polyline.as_slice()))
+                .color(color)
+                .style(LineStyle::dashed_loose()),
+        );
+    }
+}
+
+/// The fill colour of a region's polygons: the curve's colour at a quarter alpha — the SVG's
+/// `fill-opacity="0.25"` and the PNG's fill alpha.
+fn fill_colour(color: egui::Color32) -> egui::Color32 {
+    egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 64)
 }
 
 /// The plot's mouse actions of this frame, each only while the pointer is over the plot: a drag
@@ -306,14 +343,14 @@ fn pixel_size(rect: egui::Rect) -> (u32, u32) {
 }
 
 /// Brings the pane's caches up to date for `view` and returns the compiled entries with their
-/// polylines. The compiled curves are rebuilt only when the session's curves or the angle unit
-/// changed — compared in place, cloned only then — and the polylines only when the view or the
-/// pane's pixel size changed, so a pan or zoom does not recompile.
+/// sampled geometry. The compiled curves are rebuilt only when the session's curves or the angle
+/// unit changed — compared in place, cloned only then — and the polylines only when the view or
+/// the pane's pixel size changed, so a pan or zoom does not recompile.
 fn sync<'a>(
     pane: &'a mut PlotPane,
     state: &AppState,
     view: View,
-) -> (&'a [CompiledEntry], &'a [Polylines]) {
+) -> (&'a [CompiledEntry], &'a [SampledCurve]) {
     sync_compiled(pane, state);
     let size = state.plot.pane;
     if !matches!(&pane.sampled, Some(cache) if cache.view == view && cache.pane == size)
@@ -327,11 +364,11 @@ fn sync<'a>(
         Some(cache) => cache.entries.as_slice(),
         None => &[],
     };
-    let polylines = match &pane.sampled {
+    let sampled = match &pane.sampled {
         Some(cache) => cache.curves.as_slice(),
         None => &[],
     };
-    (entries, polylines)
+    (entries, sampled)
 }
 
 /// Brings the pane's compiled cache up to date for the session's current curves and angle unit:
@@ -367,10 +404,10 @@ fn colour(i: usize) -> egui::Color32 {
 
 /// The plot as an SVG document: the session's curves —
 /// from the pane's compiled cache, brought up to date first — each sampled at the picture's size
-/// over the session's stored view (not the aspect-widened one the pane draws), then drawn by
-/// [`acas_plot::svg::render`] with the palette colour of the curve's session position and its
-/// legend name per curve and the view's grid flag. The picture's size is the pane's pixel size
-/// while it is shown, else [`FALLBACK_SIZE`].
+/// over the session's stored view (not the aspect-widened one the pane draws), fills and dashed
+/// boundaries included, then drawn by [`acas_plot::svg::render`] with the palette colour of the
+/// curve's session position and its legend name per curve and the view's grid flag. The
+/// picture's size is the pane's pixel size while it is shown, else [`FALLBACK_SIZE`].
 pub(crate) fn svg_of(state: &AppState, pane: &mut PlotPane) -> String {
     let size = pane.frame().map(pixel_size).unwrap_or(FALLBACK_SIZE);
     sync_compiled(pane, state);
@@ -388,6 +425,8 @@ pub(crate) fn svg_of(state: &AppState, pane: &mut PlotPane) -> String {
                 rgb: [colour.r(), colour.g(), colour.b()],
                 label: entry.name.clone(),
                 dots: entry.curve.style() == CurveStyle::Dots,
+                fills: entry.curve.fill(&view, size),
+                dashed: entry.curve.dashed(&view, size),
             }
         })
         .collect::<Vec<_>>();
@@ -416,25 +455,20 @@ fn compile_all(session: &Session, curves: &[Curve], angle: Angle) -> CompiledCac
     }
 }
 
-/// Samples the compiled `entries` across `view` for a pane of `size` pixels: their polylines as
-/// plot points, in order, and how many curves were sampled.
+/// Samples the compiled `entries` across `view` for a pane of `size` pixels: their solid
+/// polylines, fill polygons and dashed boundaries as plot points, in order, and how many curves
+/// were sampled.
 fn resample(entries: &[CompiledEntry], view: View, size: (u32, u32)) -> (SampleCache, u64) {
     let mut samples = 0;
     let curves = entries
         .iter()
         .map(|entry| {
             samples += 1;
-            entry
-                .curve
-                .sample(entry.range, &view, size)
-                .into_iter()
-                .map(|polyline| {
-                    polyline
-                        .into_iter()
-                        .map(PlotPoint::from)
-                        .collect::<Vec<_>>()
-                })
-                .collect()
+            SampledCurve {
+                lines: plot_points(entry.curve.sample(entry.range, &view, size)),
+                fills: plot_points(entry.curve.fill(&view, size)),
+                dashed: plot_points(entry.curve.dashed(&view, size)),
+            }
         })
         .collect();
     (
@@ -445,6 +479,19 @@ fn resample(entries: &[CompiledEntry], view: View, size: (u32, u32)) -> (SampleC
         },
         samples,
     )
+}
+
+/// The sampled polylines as plot points.
+fn plot_points(polylines: Vec<Polyline>) -> Polylines {
+    polylines
+        .into_iter()
+        .map(|polyline| {
+            polyline
+                .into_iter()
+                .map(PlotPoint::from)
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// The curve's legend name: `#n: <canonical text>` with `n` the source entry's position, or just

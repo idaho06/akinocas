@@ -309,8 +309,10 @@ pub enum McpRequestKind {
     /// plottable, and render them together; the reply is the 1-based curve indices and the
     /// SVG document. With `transient`, no entry is appended and the curves' source is `None`;
     /// with `set_view`, the requested view is also written into the session's plot view. One
-    /// expression may yield several curves (a family or a list); `t_min`/`t_max` set the
-    /// parameter range of parametric curves and `points` draws them as that many dots.
+    /// expression may yield several curves (a family or a list split per element), but a list
+    /// holding an inequality or a chain is one region curve, drawn filled with its strict
+    /// boundaries dashed; `t_min`/`t_max` set the parameter range of parametric curves and
+    /// `points` draws them as that many dots.
     PlotAdd {
         /// The expressions, in input syntax.
         exprs: Vec<String>,
@@ -1632,6 +1634,8 @@ fn plot_add_svg(
                 rgb: PALETTE[index % PALETTE.len()],
                 label: with_domain(label, &target.curve.domain),
                 dots: target.compiled.style() == CurveStyle::Dots,
+                fills: target.compiled.fill(&view, size),
+                dashed: target.compiled.dashed(&view, size),
             });
         }
     }
@@ -1769,6 +1773,8 @@ fn screenshot_reply(state: &AppState, target: &str, reply: &Sender<McpReply>) {
                         rgb: PALETTE[index % PALETTE.len()],
                         label: String::new(),
                         dots: compiled.style() == CurveStyle::Dots,
+                        fills: compiled.fill(&view, size),
+                        dashed: compiled.dashed(&view, size),
                     })
                 })
                 .collect::<Vec<_>>();

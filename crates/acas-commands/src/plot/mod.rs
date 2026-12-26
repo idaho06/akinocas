@@ -386,14 +386,10 @@ pub(crate) fn enter_plot(state: &mut AppState) -> Vec<Effect> {
 /// [`acas_plot::classify`], restricted to [`Curve::domain`] with [`acas_plot::restrict`],
 /// compiled with [`compile_curve`], and a discrete curve — a point count in
 /// [`Curve::discrete`] — turned into that many dots. The classification or compile error's
-/// message on failure. A region is refused with `cannot plot a region`: every consumer of a
-/// session curve — the pane, the SVG and PNG pictures, the trace — strokes the polylines
-/// [`CompiledCurve::sample`] returns, and no renderer draws a region's filled area.
+/// message on failure. A region compiles to its conditions: the pane and the pictures draw its
+/// filled polygons and its solid and dashed boundaries from the compiled curve.
 pub fn compile_session_curve(curve: &Curve, angle: Angle) -> Result<CompiledCurve, String> {
     let kind = acas_plot::classify(&curve.expr).map_err(|error| error.to_string())?;
-    if matches!(kind, CurveKind::Region { .. }) {
-        return Err(acas_plot::PlotError::unsupported("a region").to_string());
-    }
     let kind = restrict(kind, &curve.domain);
     let compiled = compile_curve(&kind, angle).map_err(|error| error.to_string())?;
     Ok(match curve.discrete {
