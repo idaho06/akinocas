@@ -430,7 +430,7 @@ fn a_region_is_translucent_polygons_under_its_boundaries() {
         fills: vec![vec![[0.0, 0.0], [5.0, 0.0], [0.0, 5.0]]],
         ..curve(vec![vec![[0.0, 0.0], [5.0, 0.0]]], "r")
     };
-    let svg = render(&[region], &VIEW, SIZE, false);
+    let svg = render(&[region], &VIEW, (640, 480), false);
     assert_eq!(count(&svg, "<polygon class=\"region\""), 1, "{svg}");
     assert!(
         svg.contains("fill=\"#12abef\" fill-opacity=\"0.25\""),
@@ -448,7 +448,7 @@ fn a_strict_boundary_is_dashed() {
         dashed: vec![vec![[0.0, 0.0], [5.0, 5.0]]],
         ..curve(Vec::new(), "r")
     };
-    let svg = render(&[region], &VIEW, SIZE, false);
+    let svg = render(&[region], &VIEW, (640, 480), false);
     assert_eq!(count(&svg, "<path class=\"curve\""), 1, "{svg}");
     assert_eq!(count(&svg, "stroke-dasharray=\"6 4\""), 1, "{svg}");
 }
