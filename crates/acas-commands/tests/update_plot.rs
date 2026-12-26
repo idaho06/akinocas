@@ -145,7 +145,7 @@ fn what_cannot_be_plotted_is_refused_with_the_reason() {
     for (text, message) in [
         ("erf(x)", "Plot: cannot plot erf"),
         ("a^2 + b", "Plot: cannot plot a surface"),
-        ("x < 1", "Plot: cannot plot an inequality"),
+        ("x /= 1", "Plot: cannot plot an inequality"),
         ("[x, y]", "Plot: cannot plot a vector"),
         ("diff(x^2, x)", "Plot: cannot plot diff"),
     ] {

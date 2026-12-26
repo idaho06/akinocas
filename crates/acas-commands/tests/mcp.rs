@@ -1131,7 +1131,7 @@ fn plot_add_replies_the_curve_index_and_svg_and_adds_the_curve() {
     assert_eq!(entry.input.as_deref(), Some("x^2"));
     assert_eq!(state.session.curves()[0].source, Some(entry.id));
     let (req, rx) = request(McpRequestKind::PlotAdd {
-        exprs: vec!["x > 1".to_owned()],
+        exprs: vec!["x /= 1".to_owned()],
         transient: false,
         set_view: false,
         xmin: None,
@@ -1211,7 +1211,7 @@ fn plot_add_with_several_exprs_plots_them_in_one_svg() {
     assert_eq!(state.session.entries().len(), 2);
     // A failure anywhere in the list is the reply and adds nothing: no entry, no curve.
     let (req, rx) = request(McpRequestKind::PlotAdd {
-        exprs: vec!["x".to_owned(), "x > 1".to_owned()],
+        exprs: vec!["x".to_owned(), "x /= 1".to_owned()],
         transient: false,
         set_view: false,
         xmin: None,

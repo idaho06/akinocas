@@ -2,7 +2,9 @@
 //! unique, parametric with the free unknowns as arbitrary constants `@1`, `@2`, …, or
 //! inconsistent — and a single equation that is an identity answers `unknown = @1`. A solution
 //! outside what the request declares for its unknown is left out and counted in the message
-//! (see [`super::declared`]).
+//! (see [`super::declared`]). A lone inequality is solved piece by piece (see
+//! [`super::inequality`]), a lone chain or a list holding an inequality or a chain as a system
+//! of relations in one unknown (see [`super::inequality_system`]).
 
 use std::collections::BTreeSet;
 
@@ -10,7 +12,7 @@ use acas_engine::{
     Capability, Domain, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind,
     SimplifyOptions,
 };
-use acas_expr::build::{add, div, eq, int, mul, neg, sym, vector};
+use acas_expr::build::{add, div, eq, int, mul, neg, node, sym, vector};
 use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head, Name};
 use num_bigint::Sign;
@@ -39,16 +41,28 @@ pub(crate) const GENERIC_CALLS: [&str; 4] = ["rank", "nullspace", "row_reduce", 
 pub(crate) const PERIODIC_WARNING: &str =
     "periodic equation: only its principal solutions are listed; try General solve";
 
+/// The refusal of `≠`, on its own or among the relations of a system.
+pub(crate) const NE_REFUSAL: &str = "solving ≠ is not available yet";
+
+/// The refusal of a system with an inequality: an inequality among a system's equations, or
+/// a relation system without exactly one unknown.
+pub(crate) const SYSTEM_INEQUALITY_REFUSAL: &str =
+    "solving a system with an inequality is not available yet";
+
 /// What this operation adds to the engine's capabilities: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
     vec![Capability::Op(OpKind::Solve)]
 }
 
-/// Solves `expr`: a vector is a system of equations, an equality of two vectors is zipped into
-/// one system element by element (see [`vector_equation`]), one of two matrices cell by cell
-/// (see [`matrix_equation`]), anything else a single equation —
-/// a lone inequality (`<`, `≤`, `>`, `≥`) is solved piece by piece instead (see
-/// [`super::inequality::solve_inequality`]). See [`solve_equation`] and [`solve_system`].
+/// Solves `expr`: a vector is a system of equations, an equality or an inequality of two
+/// vectors is zipped into one system element by element (see [`vector_equation`],
+/// [`vector_relation`]), one of two matrices cell by cell (see [`matrix_equation`]), anything
+/// else a single equation — a lone inequality (`<`, `≤`, `>`, `≥`) between scalars is solved
+/// piece by piece instead (see [`super::inequality::solve_inequality`]), a lone chain as the
+/// conjunction of its two relations (see [`super::inequality_system::solve_chain`]), and a
+/// vector holding an inequality or a chain as a system of relations — in one unknown (see
+/// [`super::inequality_system::solve_relations`]), in several unknowns the corner points of the
+/// region (see [`super::region`]). See [`solve_equation`] and [`solve_system`].
 ///
 /// `asked` is `expr` before evaluation. Without `vars`, its names are unknowns of a vector or
 /// matrix equality too: evaluating a product drops a name whose coefficients are all zero.
@@ -75,6 +89,10 @@ pub(crate) fn run(
     match expr {
         // A list of equations takes its names from what evaluating leaves.
         Expr::Node(Head::Vector, _) => solve_system(expr, expr, vars, settings),
+        // A lone chain is the conjunction of its two relations.
+        Expr::Node(Head::Chain(_), _) => {
+            super::inequality_system::solve_chain(expr, asked, vars, settings)
+        }
         Expr::Node(head, children) if *head == Head::Eq => match children.as_slice() {
             [lhs, rhs]
                 if matches!(lhs, Expr::Node(Head::Matrix, _))
@@ -87,6 +105,15 @@ pub(crate) fn run(
             }
             _ => solve_equation(expr, vars, settings, PERIODIC_WARNING),
         },
+        // A lone relation between vectors holds element by element, like a vector equation.
+        Expr::Node(head, children) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge) => {
+            match children.as_slice() {
+                [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
+                    solve_system(&vector_relation(lhs, rhs, head)?, asked, vars, settings)
+                }
+                _ => solve_equation(expr, vars, settings, PERIODIC_WARNING),
+            }
+        }
         _ => solve_equation(expr, vars, settings, PERIODIC_WARNING),
     }
 }
@@ -173,22 +200,42 @@ pub(crate) fn is_vector(expr: &Expr) -> bool {
 }
 
 /// The system of a vector equality `lhs = rhs`: the sides zipped element by element into
-/// `[l1 = r1, l2 = r2, …]`, solved as one system. Both sides must be vectors of equal length —
-/// a vector against a scalar has no element-wise pairing.
+/// `[l1 = r1, l2 = r2, …]`, solved as one system (see [`vector_pairs`]).
 fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
+    Ok(system_of(vector_pairs(lhs, rhs, "equation")?))
+}
+
+/// The system of a vector relation `lhs head rhs` (an inequality): the sides zipped element by
+/// element into `[l1 head r1, l2 head r2, …]`, solved as one system (see [`vector_pairs`]).
+fn vector_relation(lhs: &Expr, rhs: &Expr, head: &Head) -> Result<Expr, EngineError> {
+    Ok(vector(
+        vector_pairs(lhs, rhs, "relation")?
+            .map(|(l, r)| node(head.clone(), vec![l.clone(), r.clone()]))
+            .collect(),
+    ))
+}
+
+/// The element-wise pairs of a vector `what` — an `equation` or a `relation` — between two
+/// vectors of equal length: `(l1, r1), (l2, r2), …`. Both sides must be vectors of equal
+/// length — a vector against a scalar has no element-wise pairing — and are refused otherwise.
+pub(crate) fn vector_pairs<'a>(
+    lhs: &'a Expr,
+    rhs: &'a Expr,
+    what: &str,
+) -> Result<impl Iterator<Item = (&'a Expr, &'a Expr)> + 'a, EngineError> {
     let (Expr::Node(Head::Vector, l), Expr::Node(Head::Vector, r)) = (lhs, rhs) else {
-        return Err(EngineError::Unsupported(
-            "cannot solve a vector equation against a scalar".into(),
-        ));
+        return Err(EngineError::Unsupported(format!(
+            "cannot solve a vector {what} against a scalar"
+        )));
     };
     if l.len() != r.len() {
         return Err(EngineError::Unsupported(format!(
-            "vector equation sides have different lengths ({} vs {})",
+            "vector {what} sides have different lengths ({} vs {})",
             l.len(),
             r.len()
         )));
     }
-    Ok(system_of(l.iter().zip(r)))
+    Ok(l.iter().zip(r))
 }
 
 /// The system `[l1 = r1, l2 = r2, …]` of the paired sides.
@@ -232,7 +279,8 @@ fn matrix_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 /// Solves one equation for the unknown — the one targeted variable (see [`unknown_of`]). An
 /// `Eq` relation `l = r` is solved as `l - r = 0`, a non-relation expression as `e = 0`. A lone
 /// inequality (`<`, `≤`, `>`, `≥`) is handed to [`super::inequality::solve_inequality`] before
-/// anything else; `≠` is refused (see [`equation`]). The unknown is declared complex in either
+/// anything else, a lone chain to [`super::inequality_system::solve_chain`] (from [`run`]);
+/// `≠` is refused (see [`equation`]). The unknown is declared complex in either
 /// domain, so its complex roots are found in the real domain too. An identity — an equation
 /// that simplifies to `0 = 0` — is every value of the unknown and answers one result
 /// `unknown = @1`.
@@ -393,9 +441,12 @@ pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
 }
 
 /// Solves a system — a vector of equations.
-/// Each element is one equation: an `Eq` relation `l = r` becomes `l - r`, a non-relation
-/// expression `e` becomes `e = 0`, any other relation is refused — `≠` on its own, an
-/// inequality as an element of a system (see [`equation`]). The unknowns are the names of
+/// A vector holding an inequality or a chain is handed to
+/// [`super::inequality_system::solve_relations`] instead: a system of relations, solved in one
+/// unknown piece by piece and in several unknowns with the corner points of the region (see
+/// [`super::region`]). Each element of an equation-only vector is one equation: an `Eq` relation `l = r'
+/// becomes `l - r`, a non-relation expression `e` becomes `e = 0`, any other relation is
+/// refused — `≠` on its own (see [`equation`]). The unknowns are the names of
 /// `vars` in order when it is not empty, else all free variables of the vector (alphabetical);
 /// they are declared complex in either domain, like a single equation's unknown. When
 /// `vars` is empty the free names of `asked` are unknowns too; when there are more names than
@@ -423,6 +474,12 @@ fn solve_system(
             "a system of equations is a vector".into(),
         ));
     };
+    // A list holding an inequality or a chain is a system of relations in one unknown.
+    if items.iter().any(|item| {
+        matches!(item, Expr::Node(head, _) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_)))
+    }) {
+        return super::inequality_system::solve_relations(system, asked, vars, settings);
+    }
     // The unknowns: the given `vars` in their order when there are any, else the free names
     // of the system and of `asked`, alphabetical; more names than equations without a choice
     // leaves the unknowns unnamed.
@@ -644,7 +701,8 @@ pub(crate) fn unknown_of<'a>(expr: &'a Expr, vars: &'a [Name]) -> Result<&'a str
 
 /// One equation, as decided from its sides: an `Eq` relation `l = r` is solved as `l - r`, a
 /// non-relation expression as `e = 0`. `≠` is refused; so is an inequality, which reaches
-/// here only as an element of a system, a lone one being solved by
+/// here only as an element of an equation-only system, a list holding one being solved by
+/// [`super::inequality_system::solve_relations`] and a lone one by
 /// [`super::inequality::solve_inequality`].
 pub(crate) enum Equation<'a> {
     /// `l - r`.
@@ -654,20 +712,19 @@ pub(crate) enum Equation<'a> {
 }
 
 /// Decides one equation's sides (see [`Equation`]). `≠` is refused on its own; an inequality —
-/// an element of a system here, a lone one being intercepted earlier — is refused as part of a
-/// system.
+/// an element of an equation-only system here, a list holding one being routed to
+/// [`super::inequality_system`] earlier, a lone one intercepted earlier still — is refused as
+/// part of a system.
 pub(crate) fn equation(item: &Expr) -> Result<Equation<'_>, EngineError> {
     match item {
         Expr::Node(head, children) if *head == Head::Eq => match children.as_slice() {
             [lhs, rhs] => Ok(Equation::Sides(lhs, rhs)),
             _ => Ok(Equation::Whole(item)),
         },
-        Expr::Node(Head::Ne, _) => Err(EngineError::Unsupported(
-            "solving ≠ is not available yet".into(),
-        )),
-        Expr::Node(head, _) if head.is_relation() => Err(EngineError::Unsupported(
-            "solving a system with an inequality is not available yet".into(),
-        )),
+        Expr::Node(Head::Ne, _) => Err(EngineError::Unsupported(NE_REFUSAL.into())),
+        Expr::Node(head, _) if head.is_relation() => {
+            Err(EngineError::Unsupported(SYSTEM_INEQUALITY_REFUSAL.into()))
+        }
         _ => Ok(Equation::Whole(item)),
     }
 }
@@ -844,11 +901,14 @@ fn or_no_solution<T>(
     }
 }
 
+/// The note of an empty answer: no point satisfies the relations.
+pub(crate) const NO_SOLUTIONS_NOTE: &str = "No solutions found";
+
 /// The empty result with the "No solutions found" note.
 pub(crate) fn no_solutions() -> EngineResponse {
     Ok(EngineOutput {
         results: Vec::new(),
-        note: Some("No solutions found".into()),
+        note: Some(NO_SOLUTIONS_NOTE.into()),
         warning: None,
     })
 }

@@ -165,6 +165,11 @@ gives the built-in function names, constants, Greek names and the session's **us
   Expand result. The unknown of `solve` is required. `[]` is the empty list.
 - **F6b** `piecewise(v1, c1, v2, c2, …)`: the value of the first pair whose condition `c` (a relation) holds; an odd argument count adds a final `else` value. The conditions are read at relation
   level, as `solve`'s equation is. `sum` and `int` answer it for a parameter with a special case (`sum(r^n,n,1,m)` is `piecewise(m, r = 1, …)`).
+- **F6c** `maximize(f, constraints)` and `minimize(f, constraints)`: the linear objective `f` at its best under linear constraints, one relation or chain or a list of them, read at
+  relation level. The answer is a list of the optimal corner points followed by the value, `[[x = 4, y = 0], 12]`; `inf` or `-inf` when the objective is unbounded, and `[]` when no
+  point meets the constraints. No unknown is taken as non-negative unless a constraint or a declaration says so. Coefficients are rational numbers.
+- **F6d** Inequality systems: `solve` of a list of relations, or of a chain, answers where all hold. In one unknown the pieces come as for one inequality (`1 < x^2 < 4`); in several
+  unknowns a linear system answers one entry per corner point, `[x = 0, y = 4]`. A relation between lists of equal length holds element by element (`A . [x, y] <= b`).
 - **F7** Reserved names: a function name that is reserved but not implemented (`grad`, `numerator`, `random`, …) is a function name in every position, like `sin`, and any use of it
   is the error "`name` is not implemented in AkinoCAS"; in character mode it takes part in the longest match (N2). It cannot be defined or declared. `chi` is a function only before `(`
   in both modes (it is also the Greek letter, N6). `dif`, `product` and `erfc` are spellings of `diff`, `prod` and `Erfc`, and the `arcsin` … `artanh` spellings (F5) of the inverse
@@ -178,6 +183,7 @@ gives the built-in function names, constants, Greek names and the session's **us
   - elementary: `sqrt`, `exp`, `ln`, `log`, `abs`, `sign`, `floor`, `ceil`;
   - trigonometric: `sin`, `cos`, `tan`, `cot`, `sec`, `csc`, `asin`, `acos`, `atan`, `acot`;
   - hyperbolic: `sinh`, `cosh`, `tanh`, `coth`, `asinh`, `acosh`, `atanh`;
+  - linear optimization (F6c): `maximize`, `minimize`;
   - special: `erf`, `gamma`, `comb` (binomial coefficient), `max`, `min`, `mod`, `gcd`, `lcm`;
   - calculus (F4): `diff`, `int`, `lim`, `sum`, `prod`, `taylor`;
   - the reciprocal and inverse functions `sech`, `csch`, `asec`, `acsc`, `acoth`, `asech`, `acsch`; `step(x)` (`sign(x)/2 + 1/2`), `chi(a, x, b)` (`chi` is also the Greek letter: a function only before `(` in both modes, N6)

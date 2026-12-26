@@ -244,3 +244,20 @@ fn a_matrix_with_variables_is_split_into_its_rows() {
             .all(|kind| matches!(kind, CurveKind::Parametric { .. }))
     );
 }
+
+#[test]
+fn a_list_with_an_inequality_is_one_region() {
+    for text in [
+        "[x + y <= 4, x >= 0, y >= 0]",
+        "[x >= 0, y > 0]",
+        "[0 <= x <= 2, 0 <= y <= 3]",
+        "[x + y = 4, x >= 0]",
+    ] {
+        let expr = acas_expr::parser::parse(text, &Default::default()).expect("parses");
+        assert_eq!(
+            acas_plot::plot_targets(&expr).expect("targets"),
+            std::slice::from_ref(&expr),
+            "{text}"
+        );
+    }
+}

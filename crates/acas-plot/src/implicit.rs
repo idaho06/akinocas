@@ -41,10 +41,11 @@ const EDGE_STEPS: usize = 40;
 
 /// `lines` clipped to the domain `domain` (compiled over `[x, y]`, finite inside it, NaN
 /// outside): each polyline is walked segment by segment — a segment with both ends inside is
-/// kept whole (the domain is a box and a segment is straight, so it lies inside), one with a
-/// single inside end is cut by bisection at the last inside point, where the polyline ends or
-/// starts, and one with both ends outside is dropped. No returned point is outside the domain,
-/// and only polylines of at least two points are returned.
+/// kept whole (a straight segment between two inside points lies inside a convex domain, which
+/// declaration boxes and linear relations give), one with a single inside end is cut by
+/// bisection at the last inside point, where the polyline ends or starts, and one with both
+/// ends outside is dropped. No returned point is outside the domain, and only polylines of at
+/// least two points are returned.
 pub(crate) fn clip_to_domain(lines: Vec<Polyline>, domain: &Compiled) -> Vec<Polyline> {
     let inside = |p: &[f64; 2]| domain.eval(p).is_finite();
     let mut clipped = Vec::new();

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0 — 2026-12-26
+
+### Added
+
+- `solve` takes systems of inequalities and chains. In one unknown it answers where all hold, as in
+  `solve(1 < x^2 < 4)` or `[x^2 > 1, x < 5]`. A linear system in several unknowns answers its corner
+  points, and says whether the region is bounded, which corners a strict inequality leaves out and
+  which inequalities are superfluous.
+- `A . [x, y] <= b` and other relations between lists of equal length hold element by element.
+- `maximize(f, constraints)` and `minimize(f, constraints)` for linear programming. Their names are
+  reserved.
+- Plot shades the region of an inequality, a chain or a list of them, with strict boundaries dashed.
+  A list with one equation and some inequalities draws the part of the curve where they hold.
+
 ## 1.2.1 — 2026-12-26
 
 ### Added

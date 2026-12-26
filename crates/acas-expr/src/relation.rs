@@ -4,7 +4,7 @@
 
 use crate::ast::{Expr, Head, build};
 use crate::error::ParseErrorKind;
-use crate::names::{is_piecewise_function, is_solve_function};
+use crate::names::{is_optimize_function, is_piecewise_function, is_solve_function};
 use num_bigint::Sign;
 use std::cmp::Ordering;
 
@@ -35,11 +35,14 @@ pub(crate) struct RelationError {
 /// - A one-argument function of a relation, and the transpose of one: only for `=`.
 /// - `solve(eq, unknowns)`: the equation (or system) stays an argument; a relation among
 ///   the unknowns is `RelationOperand`.
+/// - `maximize(f, constraints)` and `minimize(f, constraints)`: the constraints (child 1)
+///   stay an argument — a relation, a chain or a vector of them; a relation as the objective
+///   (child 0) is `RelationOperand`.
 /// - `piecewise(v1, c1, v2, c2, …)`: the conditions (the odd children, 0-based — the 2nd,
 ///   4th, … argument) stay relations; a relation in a value position is `RelationOperand`.
 /// - A chained relation is not a relation, but like one it stays only on its own, in a
-///   vector, on the right of `:=` or as `solve`'s
-///   equation argument; anywhere else it is `RelationOperand`.
+///   vector, on the right of `:=` or as `solve`'s equation argument or an optimization
+///   function's constraints argument; anywhere else it is `RelationOperand`.
 /// - Anything else with a relation inside is `RelationOperand`.
 ///
 /// On error, the child at fault is reported in the [`RelationError`].
@@ -50,9 +53,11 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
     }
     // A chain is not a relation, but like one it may only sit where a relation may sit without
     // arithmetic applying to it: in a vector, on the right of `:=`, as `solve`'s equation
-    // argument. Anywhere else the chain child is `RelationOperand`.
+    // argument, as an optimization function's constraints argument. Anywhere else the chain
+    // child is `RelationOperand`.
     let chain_stays = matches!(head, Head::Vector | Head::Define)
-        || matches!(&head, Head::Fn(name) if is_solve_function(name.as_str()));
+        || matches!(&head, Head::Fn(name) if is_solve_function(name.as_str()))
+        || matches!(&head, Head::Fn(name) if is_optimize_function(name.as_str()));
     if !chain_stays && let Some(i) = children.iter().position(is_chain) {
         return Err(RelationError {
             kind: ParseErrorKind::RelationOperand,
@@ -188,6 +193,23 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
                         });
                     }
                     Ok(Expr::Node(Head::Fn(name), vec![eq, unknowns]))
+                }
+                Err(children) => no_relation_child(Head::Fn(name), children),
+            }
+        }
+        // `maximize(f, constraints)` and `minimize(f, constraints)`: the constraints
+        // (child 1) are an argument, so a relation or a chain stays as it is — alone or in a
+        // vector; a relation or a chain as the objective (child 0) is refused.
+        Head::Fn(name) if is_optimize_function(name.as_str()) => {
+            match <[Expr; 2]>::try_from(children) {
+                Ok([objective, constraints]) => {
+                    if is_relation_or_chain(&objective) {
+                        return Err(RelationError {
+                            kind: ParseErrorKind::RelationOperand,
+                            child: 0,
+                        });
+                    }
+                    Ok(Expr::Node(Head::Fn(name), vec![objective, constraints]))
                 }
                 Err(children) => no_relation_child(Head::Fn(name), children),
             }

@@ -1,5 +1,6 @@
 //! Splitting one typed expression into the expressions to plot: a family of curves, a point
-//! set, a parametric curve. Each target is an expression that [`crate::classify`] accepts.
+//! set, a parametric curve, a region. Each target is an expression that [`crate::classify`]
+//! accepts.
 
 use std::collections::BTreeSet;
 
@@ -9,14 +10,15 @@ use num_rational::BigRational;
 use num_traits::{Signed, Zero};
 
 use crate::PlotError;
-use crate::classify::all_constant_pairs;
+use crate::classify::{all_constant_pairs, is_inequality_or_chain};
 use crate::eval::rational_value;
 
 /// The expressions to plot for `expr`, in order. A `vector(…)` generator is expanded element by
-/// element; a list or matrix is split into one target per element, except a list of constant
-/// pairs (one point set) and a 2-element list in at most one variable (one parametric curve or
-/// point); anything else is its own target. `iterate(…)`, `iterates(…)`, `solve(…)` and more
-/// than 100 targets are refused.
+/// element; a list or matrix is split into one target per element, except a list holding an
+/// inequality or a chain (one region, kept as typed), a list of constant pairs (one point set)
+/// and a 2-element list in at most one variable (one parametric curve or point); anything else
+/// is its own target. `iterate(…)`, `iterates(…)`, `solve(…)` and more than 100 targets are
+/// refused.
 pub fn plot_targets(expr: &Expr) -> Result<Vec<Expr>, PlotError> {
     let targets = split(expr)?;
     if targets.len() > 100 {
@@ -45,10 +47,15 @@ fn split(expr: &Expr) -> Result<Vec<Expr>, PlotError> {
     }
 }
 
-/// Splits a list (or a matrix's rows) `items` of the original expression `original`: all constant
-/// pairs are one point-set target, kept as typed (a matrix stays a matrix), a 2-element list of
+/// Splits a list (or a matrix's rows) `items` of the original expression `original`: a list
+/// holding an inequality or a chain is one region target, kept as typed (a matrix stays a
+/// matrix) — its conditions must hold together, so splitting it would plot each relation
+/// alone; all constant pairs are one point-set target, kept as typed, a 2-element list of
 /// non-lists in at most one variable is one target, anything else is split element by element.
 fn split_list(original: &Expr, items: &[Expr]) -> Result<Vec<Expr>, PlotError> {
+    if items.iter().any(is_inequality_or_chain) {
+        return Ok(vec![original.clone()]);
+    }
     if all_constant_pairs(items) {
         // A point set: one target, drawn as dots.
         return Ok(vec![original.clone()]);

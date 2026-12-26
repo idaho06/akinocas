@@ -13,10 +13,17 @@
 //!   an axis is out of view, always inside the picture;
 //! - a `<clipPath id="plot">` of the whole picture, and the curves inside
 //!   `<g clip-path="url(#plot)">`;
+//! - one `<polygon class="region" points="x,y …" fill="#rrggbb" fill-opacity="0.25"/>` per
+//!   polygon of each curve's `fills` — a region's filled area — in pixel coordinates from
+//!   [`to_pixel`], each clamped like the path coordinates below, every curve's fills before any
+//!   curve line so the lines stay visible on top;
 //! - one `<path class="curve" d="M x y L x y …" stroke="#rrggbb" fill="none"/>` per run of at
 //!   least two consecutive finite points of each polyline of a line curve (a non-finite point
 //!   splits the run; a lone point draws nothing), in pixel coordinates from [`to_pixel`], each
 //!   clamped to ±4 × the larger picture side so near-pole samples cannot emit huge coordinates;
+//! - one `<path class="curve" d="M x y L x y …" stroke="#rrggbb" stroke-dasharray="6 4"
+//!   fill="none"/>` per such run of each polyline of a curve's `dashed` — a region's strict
+//!   boundaries — after its solid lines;
 //! - for a dots curve, one `<circle class="dot" cx="X" cy="Y" r="3" fill="#rrggbb"/>` per point
 //!   of every polyline whose pixel is finite and inside the picture (a point outside draws
 //!   nothing), in pixel coordinates from [`to_pixel`]; no path is emitted;
@@ -45,6 +52,14 @@ pub const PALETTE: &[[u8; 3]] = &[
 /// points all draw with.
 pub const DOT_RADIUS: f64 = 3.0;
 
+/// The fill opacity of a region's polygons — the one the SVG's `fill-opacity`, the PNG's fill
+/// alpha and the pane's fill colour all draw with.
+pub const FILL_OPACITY: f64 = 0.25;
+
+/// The dash pattern of a strict boundary, in pixels: 6 on, 4 off — the one the SVG's
+/// `stroke-dasharray` and the PNG's dashes draw with.
+pub const DASH: [f32; 2] = [6.0, 4.0];
+
 /// One curve to draw: its sampled polylines (data coordinates), colour and legend label.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SvgCurve {
@@ -56,6 +71,11 @@ pub struct SvgCurve {
     pub label: String,
     /// Draw each point as a dot, not a line.
     pub dots: bool,
+    /// The filled polygons of a region, as sampled; empty for any other curve.
+    pub fills: Vec<Polyline>,
+    /// The dashed boundaries of a region's strict relations, as sampled; empty for any other
+    /// curve.
+    pub dashed: Vec<Polyline>,
 }
 
 /// The tick positions in `lo..=hi`: the multiples of the smallest step of the form 1, 2 or 5
@@ -250,9 +270,16 @@ fn furniture(out: &mut String, view: &View, size: (u32, u32), grid: bool) {
     }
 }
 
-/// Appends the curves' elements inside the clip group: one dot per visible point of a dots
-/// curve, one path per finite run of a line curve.
+/// Appends the curves' elements inside the clip group: every curve's fill polygons first, under
+/// all the lines, then one dot per visible point of a dots curve, one path per finite run of a
+/// line curve, and one dashed path per finite run of a dashed polyline.
 fn curve_elements(out: &mut String, curves: &[SvgCurve], view: &View, size: (u32, u32)) {
+    for curve in curves {
+        let colour = hex(curve.rgb);
+        for polygon in &curve.fills {
+            region_polygon(out, polygon, view, size, &colour);
+        }
+    }
     for curve in curves {
         let colour = hex(curve.rgb);
         if curve.dots {
@@ -265,8 +292,15 @@ fn curve_elements(out: &mut String, curves: &[SvgCurve], view: &View, size: (u32
             for polyline in &curve.polylines {
                 for run in finite_runs(polyline) {
                     if let Some(d) = path_d(run, view, size) {
-                        path(out, &d, &colour);
+                        path(out, &d, &colour, false);
                     }
+                }
+            }
+        }
+        for polyline in &curve.dashed {
+            for run in finite_runs(polyline) {
+                if let Some(d) = path_d(run, view, size) {
+                    path(out, &d, &colour, true);
                 }
             }
         }
@@ -308,11 +342,42 @@ fn text(out: &mut String, class: &str, pos: [f64; 2], font_size: u32, fill: &str
     );
 }
 
-/// Appends one `<path class="curve" …/>` element to `out`.
-fn path(out: &mut String, d: &str, stroke: &str) {
+/// Appends one `<path class="curve" …/>` element to `out`: a curve run stroked in `stroke`,
+/// dashed with [`DASH`] when `dashed` — a strict boundary — and solid otherwise.
+fn path(out: &mut String, d: &str, stroke: &str, dashed: bool) {
+    // The dash attribute of a strict boundary; empty for a solid line.
+    let dash = if dashed {
+        format!(" stroke-dasharray=\"{} {}\"", DASH[0], DASH[1])
+    } else {
+        String::new()
+    };
     let _ = writeln!(
         out,
-        "<path class=\"curve\" d=\"{d}\" stroke=\"{stroke}\" stroke-width=\"1.5\" fill=\"none\"/>"
+        "<path class=\"curve\" d=\"{d}\" stroke=\"{stroke}\" stroke-width=\"1.5\"{dash} fill=\"none\"/>"
+    );
+}
+
+/// Appends one `<polygon class="region" …/>` element for the data polygon `polygon` to `out`,
+/// translucent so the grid shows through; a polygon of fewer than three points or with a
+/// non-finite pixel fills nothing and is skipped. The points are pixel coordinates from
+/// [`clamped_pixel`], `x,y` pairs separated by spaces; the polygon closes itself.
+fn region_polygon(out: &mut String, polygon: &Polyline, view: &View, size: (u32, u32), fill: &str) {
+    if polygon.len() < 3 {
+        return;
+    }
+    let mut points = String::new();
+    for (i, &p) in polygon.iter().enumerate() {
+        let Some([px, py]) = clamped_pixel(view, size, p) else {
+            return;
+        };
+        if i > 0 {
+            points.push(' ');
+        }
+        let _ = write!(points, "{px},{py}");
+    }
+    let _ = writeln!(
+        out,
+        "<polygon class=\"region\" points=\"{points}\" fill=\"{fill}\" fill-opacity=\"{FILL_OPACITY}\"/>"
     );
 }
 

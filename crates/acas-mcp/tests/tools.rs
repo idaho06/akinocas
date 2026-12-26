@@ -978,6 +978,32 @@ fn taylor_builds_the_taylor_node() {
 // ---------------------------------------------------------------- plot
 
 #[test]
+fn plot_of_a_system_of_inequalities_shades_one_region() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "plot",
+        json!({"exprs": ["[x + y <= 4, x >= 0, y >= 0]"], "format": "text"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let blocks = &res["result"]["content"];
+    assert!(
+        blocks[0]["text"].as_str().unwrap().contains("curve #1"),
+        "{res}"
+    );
+    let svg = blocks[1]["text"].as_str().expect("an svg block");
+    assert!(svg.contains("<polygon class=\"region\""), "{res}");
+    assert!(!svg.contains("stroke-dasharray"), "{res}");
+    let res = s.call(3, "plot", json!({"exprs": ["y > x^2"], "format": "text"}));
+    let svg = res["result"]["content"][1]["text"]
+        .as_str()
+        .expect("an svg");
+    assert!(svg.contains("stroke-dasharray"), "{res}");
+    s.finish();
+}
+
+#[test]
 fn plot_returns_svg_and_adds_the_curve_to_the_session() {
     let mut s = Server::spawn(json!([]));
     s.handshake();
@@ -1144,7 +1170,7 @@ fn transient_plot_adds_curves_but_no_entries() {
 fn plot_of_an_unplottable_expr_is_a_tool_error() {
     let mut s = Server::spawn(json!([]));
     s.handshake();
-    let res = s.call(2, "plot", json!({"exprs": ["x > 1"]}));
+    let res = s.call(2, "plot", json!({"exprs": ["x /= 1"]}));
     assert_eq!(res["result"]["isError"], json!(true), "{res}");
     assert!(!Server::text(&res).is_empty(), "{res}");
     s.finish();

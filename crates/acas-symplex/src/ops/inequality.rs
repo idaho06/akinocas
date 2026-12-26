@@ -1,7 +1,9 @@
 //! Solve of an inequality in one unknown: symplex's sign-chart solution of `l - r` against 0,
 //! cut by the whole declared range of the unknown, one result entry per piece of the solution
 //! set, ascending — an inequality symplex leaves unevaluated but that is linear in the unknown
-//! gets a symbolic linear answer, anything else is echoed as typed.
+//! gets a symbolic linear answer, anything else is echoed as typed. The set computation —
+//! the context with its declarations, one relation's solution set, the range cut — is shared
+//! with [`super::inequality_system`].
 
 use acas_engine::{EngineError, EngineOutput, EngineResponse, EvalSettings};
 use acas_expr::build::{div, func, mul, node, sym};
@@ -9,7 +11,7 @@ use acas_expr::{Expr, Head, Name};
 use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::context::Context;
-use symplex::expr::Ex;
+use symplex::expr::{Ex, SetEx};
 use symplex::{Interval, IntervalKind};
 
 use crate::context::{declare, declare_forced, declared_in_request, from_ex, new_context, to_ex};
@@ -17,6 +19,77 @@ use crate::present::{infinity, present};
 
 use super::declared::{Declared, range_relation};
 use super::solve::{no_solutions, solution_entry, unknown_of};
+
+/// The context for solving relations in `unknown`: a fresh context where the unknown is real
+/// whatever the domain setting says, unless the request declares it itself (positive,
+/// integer, …), and every other name keeps its request declaration (default per domain).
+pub(crate) fn relation_context(
+    expr: &Expr,
+    unknown: &str,
+    settings: &EvalSettings,
+) -> Result<Context, EngineError> {
+    let ctx = new_context();
+    if declared_in_request(unknown, settings) {
+        declare(&ctx, expr, settings)?;
+    } else {
+        declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
+    }
+    Ok(ctx)
+}
+
+/// The solution set of `f rel 0` in `var`, as symplex computes it for the inequality head
+/// `head` — `solve_lt`/`solve_le`/`solve_gt`/`solve_ge`. symplex honours only the sign of
+/// the unknown's declaration, so the solution set is cut by the whole declared range later
+/// (see [`cut_pieces`]).
+pub(crate) fn relation_set(f: &Ex, var: &Ex, head: &Head) -> Result<SetEx, EngineError> {
+    Ok(match head {
+        Head::Lt => f.solve_lt(var),
+        Head::Le => f.solve_le(var),
+        Head::Gt => f.solve_gt(var),
+        Head::Ge => f.solve_ge(var),
+        _ => {
+            return Err(EngineError::Internal(
+                "solve: not an inequality head".into(),
+            ));
+        }
+    })
+}
+
+/// The outcome of cutting a solution set by the declared range of the unknown.
+pub(crate) enum SetPieces {
+    /// The interval pieces of the set, ascending, and the warning that goes with them —
+    /// `None` when the declared range was cut into the answer, the could-not-check warning
+    /// when the range could not be applied and the set's own intervals stand.
+    Pieces(Vec<Interval<Ex>>, Option<String>),
+    /// The set has unevaluated parts or is not an interval union (a `ConditionSet`, an
+    /// `ImageSet`), so no pieces can be drawn from it; the warning a fallback answer
+    /// carries.
+    Unevaluated(Option<String>),
+}
+
+/// The pieces of a solution set cut by the declared range of the unknown (see
+/// [`SetPieces`]). `set` is the relation's solution set, or the intersection of several.
+pub(crate) fn cut_pieces(set: &SetEx, declaration: Option<&Declared>, ctx: &Context) -> SetPieces {
+    // The warning of an answer given without the declared range cut into it, built only
+    // where such an answer goes out.
+    let unchecked = || declaration.and_then(Declared::could_not_check_warning);
+    // A set symplex leaves unevaluated has no pieces.
+    if set.has_unevaluated() {
+        return SetPieces::Unevaluated(unchecked());
+    }
+    let cut = declaration.and_then(|declared| {
+        let range = declared.interval(ctx)?;
+        let cut = set.intersection(&range).simplify();
+        (!cut.has_unevaluated()).then(|| cut.as_intervals())?
+    });
+    match cut {
+        Some(pieces) => SetPieces::Pieces(pieces, None),
+        None => match set.as_intervals() {
+            Some(pieces) => SetPieces::Pieces(pieces, unchecked()),
+            None => SetPieces::Unevaluated(unchecked()),
+        },
+    }
+}
 
 /// Solves one inequality `l < r`, `l <= r`, `l > r` or `l >= r` for the unknown — the one
 /// targeted variable (see [`unknown_of`]) — as `l - r` against 0 with the same direction, over
@@ -49,62 +122,28 @@ pub(crate) fn solve_inequality(
         ));
     };
     let unknown = unknown_of(expr, vars)?;
-    let ctx = new_context();
-    // The unknown is real whatever the domain setting says, unless the request declares it
-    // itself; every other name keeps its request declaration (default per domain).
-    if declared_in_request(unknown, settings) {
-        declare(&ctx, expr, settings)?;
-    } else {
-        declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
-    }
+    let ctx = relation_context(expr, unknown, settings)?;
     let f = to_ex(&ctx, l)? - to_ex(&ctx, r)?;
     let var = ctx.symbol(unknown);
-    let set = match head {
-        Head::Lt => f.solve_lt(&var),
-        Head::Le => f.solve_le(&var),
-        Head::Gt => f.solve_gt(&var),
-        Head::Ge => f.solve_ge(&var),
-        _ => {
-            return Err(EngineError::Internal(
-                "solve: not an inequality head".into(),
-            ));
-        }
-    };
+    let set = relation_set(&f, &var, head)?;
     let declaration = Declared::of(settings, unknown);
-    // The warning of an answer given without the declared range cut into it.
-    let unchecked = declaration
-        .as_ref()
-        .and_then(Declared::could_not_check_warning);
-    // A set symplex leaves unevaluated has no pieces.
-    let solved = (!set.has_unevaluated()).then_some(&set);
-    let cut = solved.and_then(|set| {
-        let range = declaration.as_ref()?.interval(&ctx)?;
-        let cut = set.intersection(&range).simplify();
-        (!cut.has_unevaluated()).then(|| cut.as_intervals())?
-    });
-    let warning = if cut.is_some() { None } else { unchecked };
-    let Some(pieces) = cut.or_else(|| solved?.as_intervals()) else {
-        return linear_or_echo(expr, &f, &var, unknown, head.clone(), warning);
-    };
-    if pieces.is_empty() {
-        return no_solutions();
+    match cut_pieces(&set, declaration.as_ref(), &ctx) {
+        SetPieces::Pieces(pieces, warning) => pieces_answer(unknown, &pieces, warning, &ctx),
+        SetPieces::Unevaluated(warning) => {
+            linear_or_echo(expr, &f, &var, unknown, head.clone(), warning)
+        }
     }
-    let results = pieces
-        .iter()
-        .map(|piece| piece_entry(unknown, piece, &ctx))
-        .collect::<Result<Vec<_>, EngineError>>()?;
-    Ok(EngineOutput {
-        results,
-        note: None,
-        warning,
-    })
 }
 
 /// One result entry for one interval piece of the solution set: both ends infinite is every
 /// value of the unknown (`x = @1`), only the lower end infinite a half line below (`x < u` or
 /// `x <= u`), only the upper end infinite one above (`x > l` or `x >= l`), a point an equation
 /// (`x = l`), anything else a chained relation (`l < x < u`, closed ends per the piece's kind).
-fn piece_entry(unknown: &str, piece: &Interval<Ex>, ctx: &Context) -> Result<Expr, EngineError> {
+pub(crate) fn piece_entry(
+    unknown: &str,
+    piece: &Interval<Ex>,
+    ctx: &Context,
+) -> Result<Expr, EngineError> {
     let x = sym(unknown);
     // A closed end of the piece belongs to the set: Closed at both ends, RightOpen at the
     // lower one, LeftOpen at the upper one.
@@ -123,13 +162,36 @@ fn piece_entry(unknown: &str, piece: &Interval<Ex>, ctx: &Context) -> Result<Exp
     }
 }
 
+/// The answer of a solution set cut into `pieces`: the empty set gives the "No solutions
+/// found" note (see [`no_solutions`]), otherwise one result entry per piece, ascending (see
+/// [`piece_entry`]), with the warning the cut carries.
+pub(crate) fn pieces_answer(
+    unknown: &str,
+    pieces: &[Interval<Ex>],
+    warning: Option<String>,
+    ctx: &Context,
+) -> EngineResponse {
+    if pieces.is_empty() {
+        return no_solutions();
+    }
+    let results = pieces
+        .iter()
+        .map(|piece| piece_entry(unknown, piece, ctx))
+        .collect::<Result<Vec<_>, EngineError>>()?;
+    Ok(EngineOutput {
+        results,
+        note: None,
+        warning,
+    })
+}
+
 /// One interval end converted back and presented.
 fn end(e: &Ex) -> Result<Expr, EngineError> {
     Ok(present(from_ex(e)?))
 }
 
-/// The inequality echoed as typed: one result, no rewriting, no note.
-fn echo(expr: &Expr) -> EngineResponse {
+/// The relation echoed as typed: one result, no rewriting, no note.
+pub(crate) fn echo(expr: &Expr) -> EngineResponse {
     Ok(EngineOutput {
         results: vec![expr.clone()],
         note: None,

@@ -190,6 +190,8 @@ pub fn syntax_page() -> HelpPage {
             ("expand((x + 1)^3)", "The expanded form: x^3 + 3*x^2 + 3*x + 1.", "F6a"),
             ("[]", "The empty list.", "F6a"),
             ("piecewise(m, r = 1, f)", "The value of the first case whose condition holds; a final value without a condition is the else.", "F6b"),
+            ("maximize(3x + 2y, [x + y <= 4, x >= 0, y >= 0])", "The optimal corner points then the value: [[x = 4, y = 0], 12]; minimize likewise.", "F6c"),
+            ("solve([x + y <= 4, x >= 0, y >= 0], [x, y])", "A linear system of inequalities answers its corner points.", "F6d"),
             ("sum(r^n, n, 1, m)", "A case split on the ratio: the answer is a piecewise.", "F6b"),
         ]),
         ("Definitions and relations", &[
@@ -319,6 +321,7 @@ pub fn functions_page() -> HelpPage {
             ("iterates(f, x, x0)\niterates(f, x, x0, n)", "The iterates of f from x0: up to the first repeat, or n applications.", "iterates(1 + 1/x, x, 1, 4) → [1, 2, 3/2, 5/3, 8/5]"),
             ("iterate(f, x, x0, n)", "The n-th iterate of f starting at x0.", "iterate(2*x, x, 1, 10) → 1024"),
             ("solve(eq, x)\nsolve([eq1, eq2], [x, y])", "The solutions of an equation in x, or of a system in several unknowns.", "solve(sin(x) = 1/2, x) → [x = pi/6, x = 5*pi/6]"),
+            ("maximize(f, c)\nminimize(f, c)", "The best value of the linear f under the linear constraints c, after the corner points that reach it.", "maximize(3x, [x <= 2]) → [[x = 2], 6]"),
             ("factor(u)", "The factored form of u.", "factor(x^2 - 1) → (x + 1)*(x - 1)"),
             ("expand(u)", "The expanded form of u.", "expand((x + 1)^3) → x^3 + 3*x^2 + 3*x + 1"),
         ]),
