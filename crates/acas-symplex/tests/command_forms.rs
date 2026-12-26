@@ -253,3 +253,48 @@ fn a_generator_evaluates_over_a_binder_that_resolves_or_ignores_its_variable() {
     let text = simplify("iterate(x + int(t^t, t), x, 3, 1)");
     assert!(text.contains('3') && !text.starts_with("iterate"), "{text}");
 }
+
+// ---- iterate under solve and check ----
+
+fn solve(text: &str, var: &str) -> String {
+    let response = run_default(EngineOp::Solve {
+        expr: typed(text),
+        vars: vec![acas_expr::Name::new(var)],
+    });
+    match response {
+        Ok(output) => output
+            .results
+            .iter()
+            .map(acas_expr::print_canonical)
+            .collect::<Vec<_>>()
+            .join(" ; "),
+        other => format!("{other:?}"),
+    }
+}
+
+#[test]
+fn solve_evaluates_iterate() {
+    assert_eq!(solve("y = iterate(diff(x^2, x), x, 3, 1)", "y"), "y = 6");
+    assert_eq!(solve("iterate(diff(x^2, x), x, 2t, 1) = 8", "t"), "t = 2");
+    assert_eq!(solve("iterate(2x, x, t, 3) = 8", "t"), "t = 1");
+    assert_eq!(solve("iterate(diff(x^2 y, x), x, 3, 1) = 12", "y"), "y = 2");
+    assert_eq!(solve("iterate(diff(x^2, x), x, t, 1) > 4", "t"), "t > 2");
+    assert_eq!(
+        solve("[iterate(diff(x^2, x), x, 3, 1) = t, t + z = 7]", "t"),
+        solve("[6 = t, t + z = 7]", "t")
+    );
+}
+
+#[test]
+fn check_evaluates_iterate() {
+    let check = |text: &str| canonical_one(run_default(EngineOp::Check(typed(text))));
+    assert_eq!(check("iterate(diff(x^2, x), x, 3, 1) = 6"), "true");
+    assert_eq!(check("iterate(diff(x^2, x), x, 3, 1) = 7"), "false");
+    assert_eq!(check("iterate(5-6/x, x, 11, 3) = 601/179"), "true");
+}
+
+#[test]
+fn solve_leaves_an_iterate_it_cannot_evaluate() {
+    let text = solve("iterate(int(x^x, x), x, t, 1) = 8", "t");
+    assert!(text.contains("iterate"), "{text}");
+}
