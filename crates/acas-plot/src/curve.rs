@@ -1,11 +1,12 @@
-//! A classified curve compiled for sampling: one
-//! [`CompiledCurve`] per [`CurveKind`], compiled with [`compile_curve`] and sampled with
-//! [`CompiledCurve::sample`].
+//! A classified curve compiled for sampling: one [`CompiledCurve`] per [`CurveKind`], compiled
+//! with [`compile_curve`], sampled with [`CompiledCurve::sample`], and a region filled with
+//! [`CompiledCurve::fill`].
 
 use acas_expr::build;
 
 use crate::classify::wrap_domain;
 use crate::implicit::clip_to_domain;
+use crate::region::{self, RegionCondition};
 use crate::{
     Angle, Compiled, CurveKind, PlotError, Polyline, View, compile, eval_const, sample_discrete,
     sample_explicit, sample_implicit, sample_parametric,
@@ -25,6 +26,9 @@ pub enum CompiledCurve {
     /// finite inside the domain and NaN outside. `None` when the domain is empty, so an
     /// unrestricted curve does no extra work.
     Implicit(Compiled, Option<Compiled>),
+    /// A region: its conditions compiled over `[x, y]`, each with its margin, its strictness and
+    /// the other conditions as a domain.
+    Region(Vec<RegionCondition>),
     /// The constant `(x, y)` pairs of a point set, each coordinate evaluated as a constant.
     Points(Vec<[f64; 2]>),
 }
@@ -40,8 +44,9 @@ pub enum CurveStyle {
 
 /// Compiles `kind` in `angle`: an explicit curve compiles its function over its variable, a
 /// parametric curve its `x` then its `y` over the parameter, an implicit curve its function over
-/// `[x, y]` and, when restricted, its domain over `[x, y]`, a point set each pair's coordinates
-/// as constants; the first error wins, in that order.
+/// `[x, y]` and, when restricted, its domain over `[x, y]`, a region each condition's margin over
+/// `[x, y]` with the other conditions as a domain, a point set each pair's coordinates as
+/// constants; the first error wins, in that order.
 pub fn compile_curve(kind: &CurveKind, angle: Angle) -> Result<CompiledCurve, PlotError> {
     Ok(match kind {
         CurveKind::Explicit { f, var } => {
@@ -60,6 +65,10 @@ pub fn compile_curve(kind: &CurveKind, angle: Angle) -> Result<CompiledCurve, Pl
                 Some(compile(&wrap_domain(build::int(1), domain), &vars, angle)?)
             };
             CompiledCurve::Implicit(f, domain)
+        }
+        CurveKind::Region { conds, x, y } => {
+            let vars = [x.clone(), y.clone()];
+            CompiledCurve::Region(region::compile_conditions(conds, &vars, angle)?)
         }
         CurveKind::Points { pairs } => {
             let mut points = Vec::with_capacity(pairs.len());
@@ -93,9 +102,10 @@ impl CompiledCurve {
     /// Samples the curve for a pane of `px` pixels (width, height) showing `view`, with `range`
     /// the parameter range of a parametric curve (ignored by the other kinds): the polylines of
     /// [`sample_explicit`], [`sample_parametric`], [`sample_discrete`] or [`sample_implicit`],
-    /// an implicit curve's clipped to its domain when it has one. A point set or a discrete
-    /// curve samples to exactly one polyline holding all its points
-    /// in order — the view and `range` do not filter them, the renderers clip — so the usual
+    /// an implicit curve's clipped to its domain when it has one. A region samples to the
+    /// boundaries of its non-strict conditions, each drawn only where the other conditions hold.
+    /// A point set or a discrete curve samples to exactly one polyline holding all its points in
+    /// order — the view and `range` do not filter them, the renderers clip — so the usual
     /// invariant that every polyline of a line curve has at least two points does not hold for
     /// them.
     pub fn sample(&self, range: (f64, f64), view: &View, px: (u32, u32)) -> Vec<Polyline> {
@@ -110,7 +120,27 @@ impl CompiledCurve {
                     None => lines,
                 }
             }
+            CompiledCurve::Region(conditions) => region::boundaries(conditions, false, view, px),
             CompiledCurve::Points(points) => vec![points.clone()],
+        }
+    }
+
+    /// The filled polygons of a region for a pane of `px` pixels showing `view`: the convex
+    /// polygons covering where every condition holds. Any other curve fills nothing.
+    pub fn fill(&self, view: &View, px: (u32, u32)) -> Vec<Polyline> {
+        match self {
+            CompiledCurve::Region(conditions) => region::fill(conditions, view, px),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The dashed boundaries of a region for a pane of `px` pixels showing `view`: the zero sets
+    /// of its strict conditions, each drawn only where the other conditions hold. Any other
+    /// curve has no dashes.
+    pub fn dashed(&self, view: &View, px: (u32, u32)) -> Vec<Polyline> {
+        match self {
+            CompiledCurve::Region(conditions) => region::boundaries(conditions, true, view, px),
+            _ => Vec::new(),
         }
     }
 }

@@ -285,12 +285,14 @@ fn plotted_index(state: &AppState, curve: &Curve) -> Option<usize> {
 
 /// The domain of the curve `expr`, of kind `kind`: the `assumptions` (`x > 0`, `n integer`) that
 /// are bounds of its own variables, in their order. Those variables are the free ones of `expr`
-/// — so the `y` of `y = f(x)` counts — and the axes it leaves out, as `x` in `y = 5`.
+/// — so the `y` of `y = f(x)` counts — and the axes it leaves out, as `x` in `y = 5`; a region
+/// owns both its axes.
 pub(crate) fn domain_of(expr: &Expr, kind: &CurveKind, assumptions: &[String]) -> Vec<Expr> {
     let mut own = free_variables(expr);
     match kind {
         CurveKind::Explicit { var, .. } => own.extend([var.clone()]),
         CurveKind::Implicit { x, y, .. } => own.extend([x.clone(), y.clone()]),
+        CurveKind::Region { x, y, .. } => own.extend([x.clone(), y.clone()]),
         CurveKind::Parametric { .. } | CurveKind::Points { .. } => {}
     }
     assumptions
@@ -384,9 +386,14 @@ pub(crate) fn enter_plot(state: &mut AppState) -> Vec<Effect> {
 /// [`acas_plot::classify`], restricted to [`Curve::domain`] with [`acas_plot::restrict`],
 /// compiled with [`compile_curve`], and a discrete curve — a point count in
 /// [`Curve::discrete`] — turned into that many dots. The classification or compile error's
-/// message on failure.
+/// message on failure. A region is refused with `cannot plot a region`: every consumer of a
+/// session curve — the pane, the SVG and PNG pictures, the trace — strokes the polylines
+/// [`CompiledCurve::sample`] returns, and no renderer draws a region's filled area.
 pub fn compile_session_curve(curve: &Curve, angle: Angle) -> Result<CompiledCurve, String> {
     let kind = acas_plot::classify(&curve.expr).map_err(|error| error.to_string())?;
+    if matches!(kind, CurveKind::Region { .. }) {
+        return Err(acas_plot::PlotError::unsupported("a region").to_string());
+    }
     let kind = restrict(kind, &curve.domain);
     let compiled = compile_curve(&kind, angle).map_err(|error| error.to_string())?;
     Ok(match curve.discrete {
