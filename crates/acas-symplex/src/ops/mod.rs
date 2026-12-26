@@ -10,7 +10,9 @@
 //! whose answer is the one for general parameter values and works out the warning that names
 //! the values to check. [`student_warnings`] works out the warnings for an answer a reader may
 //! not expect: a result unbounded or undefined, a pole inside a definite integral's interval,
-//! and a principal root where a real one exists.
+//! and a principal root where a real one exists. [`inequality`] solves a lone inequality and
+//! shares its set computation with [`inequality_system`], which solves a system of relations
+//! in one unknown — a list holding an inequality or a chain, or a lone chain.
 
 pub(crate) mod angle_scale;
 pub(crate) mod approximate;
@@ -24,6 +26,7 @@ pub(crate) mod expand;
 pub(crate) mod factor;
 pub(crate) mod families;
 pub(crate) mod inequality;
+pub(crate) mod inequality_system;
 pub(crate) mod integers;
 pub(crate) mod iterates;
 pub(crate) mod lists;
