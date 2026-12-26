@@ -18,7 +18,8 @@
   root where a real one exists, as in `(-8)^(1/3)`.
 - `arcsin`, `arccos`, `arctan` and the other `arc…` and `ar…` spellings of the inverse functions.
   `sen(x)`, `tg(x)` and `ctg(x)` are read as `sin`, `tan` and `cot` unless you define them.
-- `m².v` is a product. The errors for `log10(x)`, `log2(x)` and `2.v` say what to write.
+- `m².v` is a product. The errors for `log10(x)`, `log2(x)` and `2.v` say what to write. In
+  word mode, where `log10(x)` is a product, a warning says it.
 
 ### Changed
 

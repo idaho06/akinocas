@@ -1,9 +1,10 @@
 //! Diagnostics: the warnings about an input that may not say what its writer means.
 //!
 //! In character mode a number glued to a variable (`x0`) reads as a product (`x·0`), so
-//! [`diagnose`] offers the subscript name (`x_0`) the writer may have meant. The warnings
-//! reuse the lexer and the parser's own name splitting, so they fire exactly where the
-//! parser reads a name run as several parts, and they never change how the input parses.
+//! [`diagnose`] offers the subscript name (`x_0`) the writer may have meant. In word mode
+//! `log10(u)` reads as a product too (`log10·u`), and the warning offers `log(u, 10)`. The
+//! warnings reuse the lexer and the parser's own name splitting, so they fire exactly where
+//! the parser reads a product, and they never change how the input parses.
 
 use std::fmt;
 use std::ops::Range;
@@ -44,6 +45,11 @@ pub enum DiagnosticKind {
         /// The subscript names offered, in order of their first occurrence, without repeats.
         names: Vec<String>,
     },
+    /// A call of `log10` or `log2`, which name no function, so it reads as a product.
+    LogBase {
+        /// The call of `log` offered, with the base as its second argument.
+        call: String,
+    },
 }
 
 impl fmt::Display for DiagnosticKind {
@@ -63,29 +69,30 @@ impl fmt::Display for DiagnosticKind {
                     }
                 }
             }
+            Self::LogBase { call } => write!(f, "did you mean `{call}`?"),
         }
     }
 }
 
-/// The warnings for `input` read in `ctx`: at most one [`Diagnostic`], which offers every
-/// subscript name the input suggests — in order, without repeats — and spans the first
-/// occurrence.
-///
-/// The warning fires in character mode with decimal input only, the one case where the
-/// parser splits a name run into parts (see [`crate::names::split_character_mode`]): an
-/// all-digit part directly after a variable part offers `{variable}_{digits}`, because `x0`
-/// reads as the product `x·0`. A variable part is a single letter, a Greek name or a
-/// user-defined variable — never a built-in or unimplemented function, a user function or a
-/// constant such as `pi`, `e`, `i` or `deg`.
-///
-/// Names the input itself introduces are read whole and stay silent: the left side of `:=`,
-/// whose defined name and parameters stay known on the right side, and the name of a `:∈`
-/// declaration. An input that does not lex gives no warning, and the input does not have to
+/// The warnings for `input` read in `ctx`: at most one [`Diagnostic`]. Only decimal input is
+/// warned about, and an input that does not lex gives no warning; the input does not have to
 /// parse otherwise.
+///
+/// In character mode, where the parser splits a name run into parts (see
+/// [`crate::names::split_character_mode`]), an all-digit part directly after a variable part
+/// offers `{variable}_{digits}`, because `x0` reads as the product `x·0`. The one warning
+/// offers every such name — in order, without repeats — and spans the first occurrence. A
+/// variable part is a single letter, a Greek name or a user-defined variable — never a
+/// built-in or unimplemented function, a user function or a constant such as `pi`, `e`, `i`
+/// or `deg`. Names the input itself introduces are read whole and stay silent: the left side
+/// of `:=`, whose defined name and parameters stay known on the right side, and the name of a
+/// `:∈` declaration.
+///
+/// In word mode the first `log10(u)` or `log2(u)` offers `log(u, 10)` or `log(u, 2)`, unless
+/// the name is user-defined.
 pub fn diagnose(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
-    // The warning is about the character-mode splitting of name runs, which decimal
-    // character-mode input alone does.
-    if ctx.input_mode != InputMode::Character || ctx.radix_in != RADIX_TEN {
+    // In another base the digits of a name or of a log base are other numbers.
+    if ctx.radix_in != RADIX_TEN {
         return Vec::new();
     }
     let Ok(tokens) = lex(input, ctx.radix_in) else {
@@ -106,6 +113,9 @@ pub fn diagnose(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
     } else {
         definition_scan(tokens, &mut known)
     };
+    if ctx.input_mode == InputMode::Word {
+        return log_base(input, &scan, &known).into_iter().collect();
+    }
     // Split the name runs exactly as the parser does, and collect every digit part directly
     // after a variable part.
     let split = split_name_tokens(scan, &known);
@@ -144,6 +154,40 @@ pub fn diagnose(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
         span,
         kind: DiagnosticKind::Subscript { names },
     }]
+}
+
+/// The warning for the first call of `log10` or `log2` in the `tokens` of `input` that has a
+/// matching `)` and something between the parentheses.
+fn log_base(input: &str, tokens: &[Token], known: &UserNames) -> Option<Diagnostic> {
+    tokens.windows(2).enumerate().find_map(|(at, pair)| {
+        let TokenKind::Name(name) = &pair[0].kind else {
+            return None;
+        };
+        let base = match name.as_str() {
+            "log10" => 10,
+            "log2" => 2,
+            _ => return None,
+        };
+        if pair[1].kind != TokenKind::LParen || known.get(name).is_some() {
+            return None;
+        }
+        let mut depth = 0usize;
+        let close = tokens[at + 1..].iter().find(|tok| {
+            match tok.kind {
+                TokenKind::LParen => depth += 1,
+                TokenKind::RParen => depth -= 1,
+                _ => {}
+            }
+            depth == 0
+        })?;
+        let inner = input[pair[1].span.end..close.span.start].trim();
+        (!inner.is_empty()).then(|| Diagnostic {
+            span: pair[0].span.start..close.span.end,
+            kind: DiagnosticKind::LogBase {
+                call: format!("log({inner}, {base})"),
+            },
+        })
+    })
 }
 
 /// Whether the name part `part` reads as a variable whose glued digits could be a subscript:

@@ -368,7 +368,8 @@ From lowest to highest:
     input;
   - `log10(u)` and `log2(u)` in character mode, which N2 reads as `log` with the simple argument
     `10`/`2` followed by `(u)` (F2): `log10(x)` → "write log(x, 10)", `log2(8)` → "write log(8, 2)",
-    with `u` as typed; a user-defined `log10`/`log2` is called as usual and gets no hint;
+    with `u` as typed; a user-defined `log10`/`log2` is called as usual and gets no hint. In word mode
+    the same input parses, as the product `log10·u`, and carries the warning "did you mean `log(x, 10)`?";
   - a malformed number made of digits and a `.` directly followed by a name, `(` or `[` (M3a):
     the whole input with that `.` replaced by `*` — `2.v` → "write 2*v", `m^2.v` → "write m^2*v";
     a trailing `.` (`1.`) gets no hint;
