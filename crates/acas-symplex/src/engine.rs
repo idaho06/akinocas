@@ -199,6 +199,17 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             warnings.push(format_special_warning(warning, &rescaled, radian.as_ref()));
         }
     }
+    // A linear system Solve answered with no solution for general parameter values names the
+    // values where it is solvable after all. Only an empty answer is read, and the analysis
+    // itself runs only when `linsolve` answered Inconsistent (see
+    // [`ops::special_values::solve_warning`]).
+    if let EngineOp::Solve { expr, vars } = &op
+        && output.results.is_empty()
+        && let Some(input) = ops::solve::analysis_input(expr, &asked, vars, settings)
+        && let Some(warning) = ops::special_values::solve_warning(&input, settings)
+    {
+        warnings.push(format_special_warning(warning, &rescaled, radian.as_ref()));
+    }
     // The warnings for an answer a reader may not expect: a result unbounded or undefined
     // though the expression as asked is neither, and a principal root where a real one exists.
     // Approximate and Check count as Branch Principal.

@@ -118,6 +118,69 @@ pub(crate) fn run(
     }
 }
 
+/// The built system of a solve request, for the special-values analysis (see
+/// [`super::special_values::solve_warning`]): the equations and unknowns built the way
+/// [`run`] builds them, reading the same evaluated `expr` and `asked`. `None` when the
+/// request takes a path the analysis does not read — an inequality or a chain, a refused
+/// form — or names no `vars`, every free name being an unknown then and no parameter left to
+/// warn about. The analysis never fails the request, so any refusal here is a `None`.
+pub(crate) fn analysis_input(
+    expr: &Expr,
+    asked: &Expr,
+    vars: &[Name],
+    settings: &EvalSettings,
+) -> Option<SystemInput> {
+    if vars.is_empty() {
+        return None;
+    }
+    match expr {
+        Expr::Node(Head::Vector, items) => {
+            if holds_relation_item(items) {
+                return None;
+            }
+            build_system(expr, expr, vars, settings).ok()
+        }
+        Expr::Node(Head::Chain(_), _) => None,
+        Expr::Node(Head::Eq, children) => match children.as_slice() {
+            [lhs, rhs]
+                if matches!(lhs, Expr::Node(Head::Matrix, _))
+                    || matches!(rhs, Expr::Node(Head::Matrix, _)) =>
+            {
+                build_system(&matrix_equation(lhs, rhs).ok()?, asked, vars, settings).ok()
+            }
+            [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
+                build_system(&vector_equation(lhs, rhs).ok()?, asked, vars, settings).ok()
+            }
+            _ => single_input(expr, vars, settings),
+        },
+        // A lone inequality is solved piece by piece, a vector relation as a system of
+        // relations — neither is a system of equations.
+        Expr::Node(Head::Lt | Head::Le | Head::Gt | Head::Ge, _) => None,
+        _ => single_input(expr, vars, settings),
+    }
+}
+
+/// The built system of a single-equation request, for the analysis: one equation, one
+/// unknown, and the free names that are not the unknown as parameters.
+fn single_input(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Option<SystemInput> {
+    let unknown = unknown_of(expr, vars).ok()?;
+    let equation_ast = equation(expr).ok()?;
+    refuse_held_list(expr).ok()?;
+    let built = build_equation(expr, unknown, &equation_ast, settings).ok()?;
+    let parameters = free_names(expr)
+        .into_iter()
+        .filter(|name| *name != unknown)
+        .map(str::to_owned)
+        .collect();
+    Some(SystemInput {
+        ctx: built.ctx,
+        unknowns: vec![unknown.to_owned()],
+        equations: vec![built.equation_ex],
+        var_exs: vec![built.var],
+        parameters,
+    })
+}
+
 /// Refuses the one unknown of `vars` when a single equation does not hold it while it holds other
 /// names: the answer "no solutions" would be about another question. `asked` is the equation
 /// before evaluation, so an unknown that cancels while a determinant is evaluated still occurs,
@@ -276,12 +339,61 @@ fn matrix_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
     Ok(system_of(cells))
 }
 
+/// The built input of a single-equation solve, shared by [`solve_equation`] and the
+/// special-values analysis (see [`super::special_values::solve_warning`]), so both read the
+/// same equation in the same context.
+struct BuiltEquation {
+    /// The context the equation's names are declared in.
+    ctx: Context,
+    /// The equation as `lhs - rhs`.
+    equation_ex: Ex,
+    /// The unknown as a symbol of `ctx`.
+    var: Ex,
+    /// Whether the one-`abs` path keeps the unknown real (see [`solve_equation`]).
+    real_abs: bool,
+}
+
+/// Builds the input of a single-equation solve (see [`BuiltEquation`]): a fresh context with
+/// the equation's names declared, the equation as `lhs - rhs`, and the unknown's symbol. One
+/// absolute value over the reals is two linear branches, so the unknown keeps real; declared
+/// complex, `abs(x - 1) = 3` is a circle symplex cannot list. A request that declares the
+/// unknown with a range or integer gets it plain real instead: symplex would enforce the
+/// declaration silently and drop roots the filter counts.
+fn build_equation(
+    expr: &Expr,
+    unknown: &str,
+    equation_ast: &Equation<'_>,
+    settings: &EvalSettings,
+) -> Result<BuiltEquation, EngineError> {
+    let ctx = new_context();
+    let real_abs = abs_calls(expr) == 1 && settings.domain == Domain::Real;
+    if real_abs {
+        match Declared::of(settings, unknown) {
+            Some(declared) if declared.narrows() => {
+                declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
+            }
+            _ => declare(&ctx, expr, settings)?,
+        }
+    } else {
+        declare_except(&ctx, expr, settings, &[unknown])?;
+    }
+    let equation_ex = equation_ast.to_ex(&ctx)?;
+    let var = ctx.symbol(unknown);
+    Ok(BuiltEquation {
+        ctx,
+        equation_ex,
+        var,
+        real_abs,
+    })
+}
+
 /// Solves one equation for the unknown — the one targeted variable (see [`unknown_of`]). An
 /// `Eq` relation `l = r` is solved as `l - r = 0`, a non-relation expression as `e = 0`. A lone
 /// inequality (`<`, `≤`, `>`, `≥`) is handed to [`super::inequality::solve_inequality`] before
 /// anything else, a lone chain to [`super::inequality_system::solve_chain`] (from [`run`]);
-/// `≠` is refused (see [`equation`]). The unknown is declared complex in either
-/// domain, so its complex roots are found in the real domain too. An identity — an equation
+/// `≠` is refused (see [`equation`]). The equation and its context are built by
+/// [`build_equation`]: the unknown is declared complex in either domain, so its complex roots
+/// are found in the real domain too. An identity — an equation
 /// that simplifies to `0 = 0` — is every value of the unknown and answers one result
 /// `unknown = @1`.
 /// Every root gives one `unknown = root` result, in symplex's order; no solution gives an empty
@@ -300,10 +412,9 @@ fn matrix_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 /// Solutions of an equation that is periodic in the unknown (see [`is_periodic`])
 /// are only the principal ones, and carry `periodic_warning` — Solve's own text, or General
 /// solve's own when it falls back here.
-/// An equation with exactly one `abs` call in the real domain keeps the unknown real, so symplex
-/// solves both branches — declared plain real when the request declares the unknown with a range
-/// or integer, so the filter counts what symplex would drop silently; every root is checked
-/// against the equation (see [`checked_abs_roots`]).
+/// An equation with exactly one `abs` call in the real domain keeps the unknown real (see
+/// [`build_equation`]), so symplex solves both branches; every root is checked against the
+/// equation (see [`checked_abs_roots`]).
 pub(crate) fn solve_equation(
     expr: &Expr,
     vars: &[Name],
@@ -321,24 +432,11 @@ pub(crate) fn solve_equation(
     // even when declaring the unknown would fail.
     let equation_ast = equation(expr)?;
     refuse_held_list(expr)?;
-    let ctx = new_context();
-    // One absolute value over the reals is two linear branches, so the unknown keeps real;
-    // declared complex, `abs(x - 1) = 3` is a circle symplex cannot list. A request that
-    // declares the unknown with a range or integer gets it plain real instead: symplex would
-    // enforce the declaration silently and drop roots the filter counts.
-    let real_abs = abs_calls(expr) == 1 && settings.domain == Domain::Real;
-    if real_abs {
-        match Declared::of(settings, unknown) {
-            Some(declared) if declared.narrows() => {
-                declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
-            }
-            _ => declare(&ctx, expr, settings)?,
-        }
-    } else {
-        declare_except(&ctx, expr, settings, &[unknown])?;
-    }
-    let equation_ex = equation_ast.to_ex(&ctx)?;
-    let var = ctx.symbol(unknown);
+    let built = build_equation(expr, unknown, &equation_ast, settings)?;
+    let ctx = &built.ctx;
+    let equation_ex = &built.equation_ex;
+    let var = &built.var;
+    let real_abs = built.real_abs;
     let simplified = equation_ex.simplify();
     // An identity `0 = 0` holds for every value of the unknown: one result `unknown = @1`.
     if simplified.is_zero_structural() {
@@ -348,17 +446,17 @@ pub(crate) fn solve_equation(
             warning: None,
         });
     }
-    let roots = match found_roots(&equation_ex, &var)? {
+    let roots = match found_roots(equation_ex, var)? {
         Some(roots) => roots,
-        None => match scaled_roots(&ctx, expr, unknown)? {
+        None => match scaled_roots(ctx, expr, unknown)? {
             Some(roots) => roots,
-            None => return echo_response(&equation_ast, &equation_ex, &var),
+            None => return echo_response(&equation_ast, equation_ex, var),
         },
     };
     let roots = if real_abs {
         match checked_abs_roots(&equation_ast, unknown, roots, settings)? {
             Some(roots) => roots,
-            None => return echo_response(&equation_ast, &equation_ex, &var),
+            None => return echo_response(&equation_ast, equation_ex, var),
         }
     } else {
         roots
@@ -368,7 +466,7 @@ pub(crate) fn solve_equation(
     }
     // The roots against the request's own declaration of the unknown (see [`super::declared`]).
     let periodic = is_periodic(&simplified, unknown).then_some(periodic_warning);
-    declared_answer(&ctx, settings, unknown, roots, periodic, solution_output)
+    declared_answer(ctx, settings, unknown, roots, periodic, solution_output)
 }
 
 /// The roots of `equation_ex = 0`, empty when there is no solution. `None` when symplex
@@ -440,18 +538,95 @@ pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
     })
 }
 
+/// The built input of a system solve, shared by [`solve_system`] and the special-values
+/// analysis (see [`super::special_values::solve_warning`]), so both read the same equations
+/// and unknowns: the context the names are declared in, the equations as `lhs - rhs`, the
+/// unknowns in the user's order (as names and as symbols), and the parameters — the free
+/// names that are not unknowns.
+pub(crate) struct SystemInput {
+    /// The context the system's names are declared in.
+    pub(crate) ctx: Context,
+    /// The unknowns, in the user's order.
+    pub(crate) unknowns: Vec<String>,
+    /// The equations, each as `lhs - rhs`.
+    pub(crate) equations: Vec<Ex>,
+    /// The unknowns as symbols of `ctx`, in the user's order.
+    pub(crate) var_exs: Vec<Ex>,
+    /// The parameters: the free names of the system and of `asked` that are not unknowns, in
+    /// name order.
+    pub(crate) parameters: Vec<String>,
+}
+
+/// Whether a vector's items hold an inequality or a chain — a system of relations, solved by
+/// [`super::inequality_system::solve_relations`] instead of as a system of equations.
+fn holds_relation_item(items: &[Expr]) -> bool {
+    items.iter().any(|item| {
+        matches!(item, Expr::Node(head, _) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_)))
+    })
+}
+
+/// Builds the input of a system solve (see [`SystemInput`]). Each element of an
+/// equation-only vector is one equation: an `Eq` relation `l = r` becomes `l - r`, a
+/// non-relation expression `e` becomes `e = 0`, any other relation is refused — `≠` on its
+/// own (see [`equation`]). The unknowns are the names of `vars` in order when it is not
+/// empty, else all free variables of the vector and of `asked` (alphabetical); they are
+/// declared complex in either domain, like a single equation's unknown. When there are more
+/// names than equations without a choice of `vars`, the unknowns must be named, so the
+/// system is refused with an `Unsupported` error instead of an answer about the wrong
+/// variables.
+fn build_system(
+    system: &Expr,
+    asked: &Expr,
+    vars: &[Name],
+    settings: &EvalSettings,
+) -> Result<SystemInput, EngineError> {
+    let Expr::Node(Head::Vector, items) = system else {
+        return Err(EngineError::Internal(
+            "a system of equations is a vector".into(),
+        ));
+    };
+    let unknowns: Vec<&str> = if vars.is_empty() {
+        let mut free = free_names(system);
+        free.extend(free_names(asked));
+        if free.len() > items.len() {
+            return Err(EngineError::Unsupported(
+                "name the unknowns: the system has more variables than equations (use vars)".into(),
+            ));
+        }
+        free.into_iter().collect()
+    } else {
+        vars.iter().map(Name::as_str).collect()
+    };
+    let ctx = new_context();
+    declare_except(&ctx, system, settings, &unknowns)?;
+    let mut equations = Vec::with_capacity(items.len());
+    for item in items {
+        let equation = equation(item)?;
+        refuse_held_list(item)?;
+        equations.push(equation.to_ex(&ctx)?);
+    }
+    let var_exs: Vec<Ex> = unknowns.iter().map(|&name| ctx.symbol(name)).collect();
+    let mut free = free_names(system);
+    free.extend(free_names(asked));
+    let parameters = free
+        .into_iter()
+        .filter(|name| !unknowns.contains(name))
+        .map(str::to_owned)
+        .collect();
+    Ok(SystemInput {
+        ctx,
+        unknowns: unknowns.iter().map(|name| (*name).to_owned()).collect(),
+        equations,
+        var_exs,
+        parameters,
+    })
+}
+
 /// Solves a system — a vector of equations.
 /// A vector holding an inequality or a chain is handed to
 /// [`super::inequality_system::solve_relations`] instead: a system of relations, solved in one
 /// unknown piece by piece and in several unknowns with the corner points of the region (see
-/// [`super::region`]). Each element of an equation-only vector is one equation: an `Eq` relation `l = r'
-/// becomes `l - r`, a non-relation expression `e` becomes `e = 0`, any other relation is
-/// refused — `≠` on its own (see [`equation`]). The unknowns are the names of
-/// `vars` in order when it is not empty, else all free variables of the vector (alphabetical);
-/// they are declared complex in either domain, like a single equation's unknown. When
-/// `vars` is empty the free names of `asked` are unknowns too; when there are more names than
-/// equations, the unknowns must be named, so the system is refused with an `Unsupported`
-/// error instead of an answer about the wrong variables.
+/// [`super::region`]). The equations and unknowns are built by [`build_system`].
 ///
 /// A linear system is answered first with its generic solution (see [`linear_solution`]):
 /// `linsolve` is tried before the general path, with the unknowns reversed — symplex frees the
@@ -475,43 +650,22 @@ fn solve_system(
         ));
     };
     // A list holding an inequality or a chain is a system of relations in one unknown.
-    if items.iter().any(|item| {
-        matches!(item, Expr::Node(head, _) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_)))
-    }) {
+    if holds_relation_item(items) {
         return super::inequality_system::solve_relations(system, asked, vars, settings);
     }
-    // The unknowns: the given `vars` in their order when there are any, else the free names
-    // of the system and of `asked`, alphabetical; more names than equations without a choice
-    // leaves the unknowns unnamed.
-    let unknowns: Vec<&str> = if vars.is_empty() {
-        let mut free = free_names(system);
-        free.extend(free_names(asked));
-        if free.len() > items.len() {
-            return Err(EngineError::Unsupported(
-                "name the unknowns: the system has more variables than equations (use vars)".into(),
-            ));
-        }
-        free.into_iter().collect()
-    } else {
-        vars.iter().map(Name::as_str).collect()
-    };
-    let ctx = new_context();
-    declare_except(&ctx, system, settings, &unknowns)?;
-    let mut equations = Vec::with_capacity(items.len());
-    for item in items {
-        let equation = equation(item)?;
-        refuse_held_list(item)?;
-        equations.push(equation.to_ex(&ctx)?);
-    }
-    let var_exs: Vec<Ex> = unknowns.iter().map(|&name| ctx.symbol(name)).collect();
+    let input = build_system(system, asked, vars, settings)?;
+    let unknowns: Vec<&str> = input.unknowns.iter().map(String::as_str).collect();
+    let ctx = &input.ctx;
+    let equations = &input.equations;
+    let var_exs = &input.var_exs;
     // The linear attempt first, with the unknowns reversed (see the function docs); the
     // pairs come back mapped to the user's order by symbol (see [`linear_solution`]).
     let reversed: Vec<Ex> = var_exs.iter().rev().cloned().collect();
-    if let Ok(solution) = linsolve(&equations, &reversed) {
-        return linear_solution(&ctx, &unknowns, &var_exs, solution, settings);
+    if let Ok(solution) = linsolve(equations, &reversed) {
+        return linear_solution(ctx, &unknowns, var_exs, solution, settings);
     }
     let solutions = or_no_solution(
-        || solve_system_ex(&equations, &var_exs),
+        || solve_system_ex(equations, var_exs),
         |error| system_error(&error, vars.is_empty()),
     )?;
     if solutions.is_empty() {
@@ -522,7 +676,7 @@ fn solve_system(
         .iter()
         .map(|solution| pair_solution(&unknowns, solution))
         .collect::<Result<Vec<_>, EngineError>>()?;
-    let checked = check_solutions(&ctx, settings, &candidates);
+    let checked = check_solutions(ctx, settings, &candidates);
     checked.answer(None, |keep| {
         let results = candidates
             .iter()

@@ -14,6 +14,12 @@
 //! answer changes, or cannot prove it does not. With several parameters, or a candidate that
 //! cannot be solved completely, the condition itself is named. The analysis never fails the
 //! request: any error, and any matrix above the size caps, falls back to the general wording.
+//!
+//! A linear system `solve` answers with its generic solution carries the same kind of warning
+//! (see [`solve_warning`]): when `linsolve` answers Inconsistent for general parameter values,
+//! the augmented matrix `[A|b]` takes the role of the matrix — a value where the system is
+//! solvable after all drops its rank, so the pivot minor's roots hold every solvable value,
+//! and each candidate is checked by solving the system substituted at the value.
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::ast::BinderRole;
@@ -21,6 +27,7 @@ use acas_expr::build::{eq, int};
 use acas_expr::{Expr, Head, Name};
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
+use symplex::polysys::{LinearSolution, linsolve};
 
 use crate::context::{free_names, from_ex, math, new_context, to_ex};
 use crate::from_tree::ROOT_OF;
@@ -28,7 +35,7 @@ use crate::ops::declared::complex_for;
 use crate::ops::evaluate_operands;
 use crate::ops::matrix::{is_matrix, matrix_arg};
 use crate::ops::simplify::numeric_value;
-use crate::ops::solve::{GENERIC_CALLS, PERIODIC_WARNING, run as solve_run};
+use crate::ops::solve::{GENERIC_CALLS, PERIODIC_WARNING, SystemInput, run as solve_run};
 use crate::present::present;
 
 /// The largest matrix the analysis reads in either direction; above it the work is not bounded
@@ -61,7 +68,7 @@ const MAX_MINORS: usize = 500;
 /// One call's warning, as structured data: the engine formats it, converting values and
 /// conditions back to the session's angle unit first.
 pub(crate) struct CallWarning {
-    /// The call's name (`rank`, `nullspace`, `row_reduce`, `eigenvectors`).
+    /// The call's name (`rank`, `nullspace`, `row_reduce`, `eigenvectors`, `solve`).
     pub(crate) call: String,
     /// The parameters of the call's argument, in name order.
     pub(crate) parameters: Vec<String>,
@@ -91,7 +98,7 @@ struct Candidate {
     numerator: Ex,
 }
 
-/// The generic result of the call, for the denominator candidates and the value checks.
+/// The generic result of the call, from which the value check of [`one_parameter`] is built.
 enum GenericResult {
     /// `row_reduce` and `nullspace`: the entries of the generic result; empty for `rank`,
     /// whose answer is a number, never undefined at a value.
@@ -129,6 +136,40 @@ pub(crate) fn warnings(asked: &Expr, settings: &EvalSettings) -> Vec<CallWarning
         }
     }
     warnings
+}
+
+/// The warning of a linear system that `linsolve` answered Inconsistent for general parameter
+/// values: the reply keeps the empty result and adds what a special parameter value can
+/// change — the values where the system is solvable after all, the condition it can be
+/// solvable under, or the general wording above the size caps. `input` is the system built
+/// the way the operation built it (see [`crate::ops::solve::analysis_input`]). `None` when
+/// there is nothing to warn about: no parameter, a system `linsolve` does not answer
+/// Inconsistent (an empty answer can also come from the declarations or the general solver),
+/// or no candidate value that changes the answer. The analysis never fails the request: any
+/// error falls back to the general wording.
+pub(crate) fn solve_warning(input: &SystemInput, settings: &EvalSettings) -> Option<CallWarning> {
+    if input.parameters.is_empty() {
+        return None;
+    }
+    // The gate: only a system `linsolve` itself answered Inconsistent is analyzed, with the
+    // unknowns reversed as the operation passes them.
+    let reversed: Vec<Ex> = input.var_exs.iter().rev().cloned().collect();
+    if !matches!(
+        linsolve(&input.equations, &reversed),
+        Ok(LinearSolution::Inconsistent)
+    ) {
+        return None;
+    }
+    let warning = |kind: Kind| CallWarning {
+        call: "solve".to_owned(),
+        parameters: input.parameters.clone(),
+        kind,
+    };
+    match analyze_system(input, settings) {
+        Ok(Some(kind)) => Some(warning(kind)),
+        Ok(None) => None,
+        Err(_) => Some(warning(Kind::General)),
+    }
 }
 
 /// Every call of [`GENERIC_CALLS`] in `expr`, pre-order, with its argument and the variables
@@ -321,32 +362,118 @@ fn analyze_matrix(
         _ => GenericResult::Entries(Vec::new()),
     };
     if parameters.len() == 1 {
-        one_parameter(
-            call,
-            m,
-            rank,
-            &parameters[0],
-            settings,
-            &generic,
-            &candidates,
-        )
+        let keep = |parameter_ex: &Ex, value_ex: &Ex, substituted: &Matrix| match &generic {
+            GenericResult::Eigen(groups) => {
+                keep_eigen_value(groups, parameter_ex, value_ex, substituted)
+            }
+            GenericResult::Entries(entries) => {
+                keep_value(rank, entries, parameter_ex, value_ex, substituted)
+            }
+        };
+        one_parameter(call, m, rank, &parameters[0], settings, &candidates, &keep)
     } else {
         condition_form(call, m, rank, &candidates)
     }
 }
 
+/// The analysis of one solve request on its built system: the augmented matrix, the size
+/// caps, the pivot-minor candidates, then the values or the condition — the same shape as
+/// the matrix calls' [`analyze_matrix`].
+fn analyze_system(
+    input: &SystemInput,
+    settings: &EvalSettings,
+) -> Result<Option<Kind>, EngineError> {
+    let m = augmented_matrix(input)?;
+    let (nrows, ncols) = m.shape();
+    if nrows > MAX_SIZE || ncols > MAX_SIZE || input.parameters.len() > MAX_PARAMETERS {
+        return Ok(Some(Kind::General));
+    }
+    let dense = input.parameters.len() > 1
+        && nrows.min(ncols) >= DENSE_SIDE
+        && m.iter()
+            .filter(|entry| !entry.free_symbols().is_empty())
+            .count()
+            > MAX_DENSE_ENTRIES;
+    if dense {
+        return Ok(Some(Kind::General));
+    }
+    let (_, pivots) = m.rref();
+    let rank = pivots.len();
+    if rank == 0 {
+        // The zero matrix has nowhere to drop.
+        return Ok(None);
+    }
+    // The minor at the independent rows and columns: the system is inconsistent for general
+    // values, so rank A < rank [A|b] there, and a value where the system is solvable after
+    // all drops the rank of [A|b] — every solvable value is a root of this minor.
+    let mut candidates: Vec<Candidate> = Vec::new();
+    push_pivot_minor(&mut candidates, &m, &pivots)?;
+    let reversed: Vec<Ex> = input.var_exs.iter().rev().cloned().collect();
+    if input.parameters.len() == 1 {
+        let keep = |parameter_ex: &Ex, value_ex: &Ex, _substituted: &Matrix| {
+            Ok(keep_solve_value(
+                &input.equations,
+                &reversed,
+                parameter_ex,
+                value_ex,
+            ))
+        };
+        one_parameter(
+            "solve",
+            &m,
+            rank,
+            &input.parameters[0],
+            settings,
+            &candidates,
+            &keep,
+        )
+    } else {
+        condition_form("solve", &m, rank, &candidates)
+    }
+}
+
+/// The augmented matrix `[A|b]` of the system: one row per equation — the coefficients of
+/// the unknowns and the negated constant part, so an equation `Σ Aⱼ·xⱼ + c = 0` is the row
+/// `[A₁ … Aₙ | −c]`. The system is linear in the unknowns (the analysis runs only when
+/// `linsolve` answered Inconsistent, which refuses a nonlinear system), so each coefficient
+/// is the equation's coefficient of the unknown and the constant part is the equation with
+/// every unknown substituted by zero.
+fn augmented_matrix(input: &SystemInput) -> Result<Matrix, EngineError> {
+    let zero = input.ctx.int(0);
+    let mut rows = Vec::with_capacity(input.equations.len());
+    for equation in &input.equations {
+        let mut row = Vec::with_capacity(input.var_exs.len() + 1);
+        for unknown in &input.var_exs {
+            row.push(equation.coeff(unknown, 1).ok_or_else(|| {
+                EngineError::Internal(
+                    "solve: a linear equation is polynomial in its unknowns".to_owned(),
+                )
+            })?);
+        }
+        let constant = input
+            .var_exs
+            .iter()
+            .fold(equation.clone(), |part, unknown| part.subs(unknown, &zero));
+        row.push(-constant);
+        rows.push(row);
+    }
+    Matrix::new(rows).map_err(math)
+}
+
 /// The one-parameter path: solve each candidate and keep the values whose check proves the
 /// answer changes (or cannot prove it does not). Any candidate that cannot be solved
 /// completely — an error, the periodic warning, a result that is no `parameter = value` —
-/// switches the whole warning to the condition form.
+/// switches the whole warning to the condition form. `keep` decides whether a value stays,
+/// reading the parameter and value symbols and the matrix substituted at the value, already
+/// checked for undefined entries.
 fn one_parameter(
     call: &str,
     m: &Matrix,
     rank: usize,
     parameter: &str,
     settings: &EvalSettings,
-    generic: &GenericResult,
     candidates: &[Candidate],
+    keep: &dyn Fn(&Ex, &Ex, &Matrix) -> Result<bool, EngineError>,
 ) -> Result<Option<Kind>, EngineError> {
     let ctx = m.context();
     let mut values: Vec<Expr> = Vec::new();
@@ -383,15 +510,7 @@ fn one_parameter(
         if matrix_undefined(&substituted) == Some(true) {
             continue;
         }
-        let stays = match generic {
-            GenericResult::Eigen(groups) => {
-                keep_eigen_value(groups, &parameter_ex, &value_ex, &substituted)?
-            }
-            GenericResult::Entries(entries) => {
-                keep_value(rank, entries, &parameter_ex, &value_ex, &substituted)?
-            }
-        };
-        if stays {
+        if keep(&parameter_ex, &value_ex, &substituted)? {
             kept.push(value);
         }
     }
@@ -548,6 +667,18 @@ fn keep_eigen_value(
         }
         Err(_) => Ok(true),
     }
+}
+
+/// Whether the value stays for `solve`: the system substituted at the value is solvable —
+/// `linsolve` answers a solution, or errors, and an undecided check keeps the value; only an
+/// Inconsistent answer drops it. Unlike [`keep_value`], this tests whether the system is
+/// solvable, not whether a rank changes.
+fn keep_solve_value(equations: &[Ex], vars: &[Ex], parameter_ex: &Ex, value_ex: &Ex) -> bool {
+    let at_value: Vec<Ex> = equations
+        .iter()
+        .map(|equation| equation.subs(parameter_ex, value_ex))
+        .collect();
+    !matches!(linsolve(&at_value, vars), Ok(LinearSolution::Inconsistent))
 }
 
 /// The three-valued minor check on a matrix at rank `r`: `AllZero` when every `r`×`r` minor is
