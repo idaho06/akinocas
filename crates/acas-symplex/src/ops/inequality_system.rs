@@ -1,10 +1,13 @@
-//! Solve of a system of relations in one unknown: a list holding an inequality or a chain,
-//! or a lone chain. The answer is the set where every relation holds — the intersection of
-//! each relation's solution set, cut by the declared range of the unknown, over the reals —
-//! one result entry per piece, printed as for a lone inequality (see
-//! [`super::inequality::piece_entry`]). A relation symplex leaves unevaluated echoes the
-//! input as typed; `≠` is refused; several unknowns keep the refusal of a system with an
-//! inequality.
+//! Solve of a system of relations: a list holding an inequality or a chain, or a lone chain.
+//! In one unknown the answer is the set where every relation holds — the intersection of each
+//! relation's solution set, cut by the declared range of the unknown, over the reals — one
+//! result entry per piece, printed as for a lone inequality (see
+//! [`super::inequality::piece_entry`]). In several unknowns the answer is the corner points of
+//! the region (see [`super::region`]), over the exact linear constraints of
+//! [`super::linear`]. A relation symplex leaves unevaluated echoes the input as typed; `≠` is
+//! refused.
+
+use std::collections::BTreeSet;
 
 use acas_engine::{EngineError, EngineResponse, EvalSettings};
 use acas_expr::{Expr, Head, Name};
@@ -41,10 +44,11 @@ pub(crate) fn solve_chain(
     solve_relations(expr, asked, vars, settings)
 }
 
-/// The body of a relation system in one unknown, shared by [`solve_chain`] and the relation
-/// path of [`super::solve`]: `whole` is the system as evaluated — a vector of relations, or a
-/// lone chain, which counts as one item. The solution sets of the relations, intersected and
-/// cut by the declared range of the unknown, give one result entry per piece. A relation
+/// The body of a relation system, shared by [`solve_chain`] and the relation path of
+/// [`super::solve`]: `whole` is the system as evaluated — a vector of relations, or a lone
+/// chain, which counts as one item. In one unknown, the solution sets of the relations,
+/// intersected and cut by the declared range of the unknown, give one result entry per piece;
+/// in several unknowns, the corner points of the region (see [`super::region`]). A relation
 /// symplex leaves unevaluated echoes `asked` as the single result, with no note or warning.
 pub(crate) fn solve_relations(
     whole: &Expr,
@@ -67,6 +71,22 @@ pub(crate) fn solve_relations(
         .any(|item| matches!(item, Expr::Node(Head::Ne, _)))
     {
         return Err(EngineError::Unsupported(NE_REFUSAL.into()));
+    }
+    // The unknowns: the named vars in their order, else every free name alphabetically.
+    let unknowns: Vec<&str> = if vars.is_empty() {
+        let mut free = free_names(whole);
+        free.extend(free_names(asked));
+        free.into_iter().collect()
+    } else {
+        let mut seen = BTreeSet::new();
+        vars.iter()
+            .map(Name::as_str)
+            .filter(|name| seen.insert(*name))
+            .collect()
+    };
+    // Several unknowns: the corner points of the region (see [`super::region`]).
+    if unknowns.len() > 1 {
+        return super::region::solve_region(asked, items, &unknowns, settings);
     }
     let unknown = system_unknown(whole, asked, vars)?;
     let ctx = relation_context(whole, unknown, settings)?;
@@ -99,9 +119,10 @@ pub(crate) fn solve_relations(
     }
 }
 
-/// The unknown of a relation system: the one variable of `vars`, else the single free
-/// variable of the system together with `asked`'s. Anything else — several names, or none —
-/// is the existing refusal of a system with an inequality in several unknowns.
+/// The unknown of a relation system in one unknown: the one variable of `vars`, else the
+/// single free variable of the system together with `asked`'s. Anything else — several names,
+/// or none — is the existing refusal of a system with an inequality; several unknowns never
+/// reach here, [`solve_relations`] hands them to [`super::region`] first.
 fn system_unknown<'a>(
     whole: &'a Expr,
     asked: &'a Expr,

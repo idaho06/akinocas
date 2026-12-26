@@ -12,7 +12,7 @@ use acas_engine::{
     Capability, Domain, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind,
     SimplifyOptions,
 };
-use acas_expr::build::{add, div, eq, int, mul, neg, sym, vector};
+use acas_expr::build::{add, div, eq, int, mul, neg, node, sym, vector};
 use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head, Name};
 use num_bigint::Sign;
@@ -54,15 +54,15 @@ pub(crate) fn capabilities() -> Vec<Capability> {
     vec![Capability::Op(OpKind::Solve)]
 }
 
-/// Solves `expr`: a vector is a system of equations, an equality of two vectors is zipped into
-/// one system element by element (see [`vector_equation`]), one of two matrices cell by cell
-/// (see [`matrix_equation`]), anything else a single equation —
-/// a lone inequality (`<`, `≤`, `>`, `≥`) is solved piece by piece instead (see
-/// [`super::inequality::solve_inequality`]), a lone chain as the conjunction of its two
-/// relations (see [`super::inequality_system::solve_chain`]), and a vector holding an
-/// inequality or a chain as a system of relations in one unknown (see
-/// [`super::inequality_system::solve_relations`]). See [`solve_equation`] and
-/// [`solve_system`].
+/// Solves `expr`: a vector is a system of equations, an equality or an inequality of two
+/// vectors is zipped into one system element by element (see [`vector_equation`],
+/// [`vector_relation`]), one of two matrices cell by cell (see [`matrix_equation`]), anything
+/// else a single equation — a lone inequality (`<`, `≤`, `>`, `≥`) between scalars is solved
+/// piece by piece instead (see [`super::inequality::solve_inequality`]), a lone chain as the
+/// conjunction of its two relations (see [`super::inequality_system::solve_chain`]), and a
+/// vector holding an inequality or a chain as a system of relations — in one unknown (see
+/// [`super::inequality_system::solve_relations`]), in several unknowns the corner points of the
+/// region (see [`super::region`]). See [`solve_equation`] and [`solve_system`].
 ///
 /// `asked` is `expr` before evaluation. Without `vars`, its names are unknowns of a vector or
 /// matrix equality too: evaluating a product drops a name whose coefficients are all zero.
@@ -105,6 +105,15 @@ pub(crate) fn run(
             }
             _ => solve_equation(expr, vars, settings, PERIODIC_WARNING),
         },
+        // A lone relation between vectors holds element by element, like a vector equation.
+        Expr::Node(head, children) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge) => {
+            match children.as_slice() {
+                [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
+                    solve_system(&vector_relation(lhs, rhs, head)?, asked, vars, settings)
+                }
+                _ => solve_equation(expr, vars, settings, PERIODIC_WARNING),
+            }
+        }
         _ => solve_equation(expr, vars, settings, PERIODIC_WARNING),
     }
 }
@@ -191,22 +200,43 @@ pub(crate) fn is_vector(expr: &Expr) -> bool {
 }
 
 /// The system of a vector equality `lhs = rhs`: the sides zipped element by element into
-/// `[l1 = r1, l2 = r2, …]`, solved as one system. Both sides must be vectors of equal length —
-/// a vector against a scalar has no element-wise pairing.
+/// `[l1 = r1, l2 = r2, …]`, solved as one system (see [`vector_pairs`]).
 fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
+    Ok(system_of(vector_pairs(lhs, rhs, "equation")?))
+}
+
+/// The system of a vector relation `lhs head rhs` (an inequality): the sides zipped element by
+/// element into `[l1 head r1, l2 head r2, …]`, solved as one system (see [`vector_pairs`]).
+fn vector_relation(lhs: &Expr, rhs: &Expr, head: &Head) -> Result<Expr, EngineError> {
+    Ok(vector(
+        vector_pairs(lhs, rhs, "relation")?
+            .into_iter()
+            .map(|(l, r)| node(head.clone(), vec![l.clone(), r.clone()]))
+            .collect(),
+    ))
+}
+
+/// The element-wise pairs of a vector `what` — an `equation` or a `relation` — between two
+/// vectors of equal length: `(l1, r1), (l2, r2), …`. Both sides must be vectors of equal
+/// length — a vector against a scalar has no element-wise pairing — and are refused otherwise.
+pub(crate) fn vector_pairs<'a>(
+    lhs: &'a Expr,
+    rhs: &'a Expr,
+    what: &str,
+) -> Result<Vec<(&'a Expr, &'a Expr)>, EngineError> {
     let (Expr::Node(Head::Vector, l), Expr::Node(Head::Vector, r)) = (lhs, rhs) else {
-        return Err(EngineError::Unsupported(
-            "cannot solve a vector equation against a scalar".into(),
-        ));
+        return Err(EngineError::Unsupported(format!(
+            "cannot solve a vector {what} against a scalar"
+        )));
     };
     if l.len() != r.len() {
         return Err(EngineError::Unsupported(format!(
-            "vector equation sides have different lengths ({} vs {})",
+            "vector {what} sides have different lengths ({} vs {})",
             l.len(),
             r.len()
         )));
     }
-    Ok(system_of(l.iter().zip(r)))
+    Ok(l.iter().zip(r).collect())
 }
 
 /// The system `[l1 = r1, l2 = r2, …]` of the paired sides.
@@ -413,8 +443,9 @@ pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
 
 /// Solves a system — a vector of equations.
 /// A vector holding an inequality or a chain is handed to
-/// [`super::inequality_system::solve_relations`] instead: a system of relations in one
-/// unknown. Each element of an equation-only vector is one equation: an `Eq` relation `l = r`
+/// [`super::inequality_system::solve_relations`] instead: a system of relations, solved in one
+/// unknown piece by piece and in several unknowns with the corner points of the region (see
+/// [`super::region`]). Each element of an equation-only vector is one equation: an `Eq` relation `l = r'
 /// becomes `l - r`, a non-relation expression `e` becomes `e = 0`, any other relation is
 /// refused — `≠` on its own (see [`equation`]). The unknowns are the names of
 /// `vars` in order when it is not empty, else all free variables of the vector (alphabetical);

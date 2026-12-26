@@ -11,8 +11,9 @@
 //! the values to check. [`student_warnings`] works out the warnings for an answer a reader may
 //! not expect: a result unbounded or undefined, a pole inside a definite integral's interval,
 //! and a principal root where a real one exists. [`inequality`] solves a lone inequality and
-//! shares its set computation with [`inequality_system`], which solves a system of relations
-//! in one unknown — a list holding an inequality or a chain, or a lone chain.
+//! shares its set computation with [`inequality_system`], which solves a system of relations —
+//! in one unknown piece by piece, in several unknowns with the corner points of the region
+//! (see [`region`]), over the exact linear constraints of [`linear`].
 
 pub(crate) mod angle_scale;
 pub(crate) mod approximate;
@@ -29,11 +30,13 @@ pub(crate) mod inequality;
 pub(crate) mod inequality_system;
 pub(crate) mod integers;
 pub(crate) mod iterates;
+pub(crate) mod linear;
 pub(crate) mod lists;
 pub(crate) mod matrix;
 pub(crate) mod piecewise;
 pub(crate) mod poly_roots;
 pub(crate) mod rational;
+pub(crate) mod region;
 pub(crate) mod simplify;
 pub(crate) mod solve;
 pub(crate) mod solve_general;

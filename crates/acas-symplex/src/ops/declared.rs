@@ -128,6 +128,26 @@ impl Declared {
         self.integer || self.lower.is_some() || self.upper.is_some()
     }
 
+    /// Whether the declaration requires integer values.
+    pub(crate) fn integer(&self) -> bool {
+        self.integer
+    }
+
+    /// The lower bound as declared: its value and whether the end is closed (`x >= c`), open
+    /// otherwise (`x > c`); `None` when no lower bound is declared.
+    pub(crate) fn lower(&self) -> Option<(&Expr, bool)> {
+        self.lower
+            .as_ref()
+            .map(|bound| (&bound.value, bound.closed))
+    }
+
+    /// The upper bound as declared (see [`Declared::lower`]); `None` when none is declared.
+    pub(crate) fn upper(&self) -> Option<(&Expr, bool)> {
+        self.upper
+            .as_ref()
+            .map(|bound| (&bound.value, bound.closed))
+    }
+
     /// The warning of an answer not checked against this declaration, when it narrows the
     /// unknown; `None` when it does not, so there is nothing to warn about.
     pub(crate) fn could_not_check_warning(&self) -> Option<String> {
