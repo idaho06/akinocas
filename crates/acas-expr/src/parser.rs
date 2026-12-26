@@ -252,11 +252,29 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
 }
 
 /// The hint for a lex error on `input`: a malformed number made of digits of the base `radix`
-/// and a `.` — the dot is the last char of the error span — directly followed by a name, `(` or
-/// `[` (`2.v`, `2.(a+b)`, `m^2.v`) reads as a product with `*` in the dot's place, so the hint
-/// is the whole input with that `.` replaced by `*`. A trailing `.` (`1.`) has nothing after it
-/// and gets no hint, and neither does a dot with no digits before it (`.a`).
+/// and a `.` directly followed by a name, `(` or `[` (`2.v`, `2.(a+b)`, `m^2.v`) reads as a
+/// product with `*` in the dot's place. The hint is the whole input with every such `.`
+/// replaced, so that following it does not end at the next one.
 fn malformed_number_hint(input: &str, err: &LexError, radix: u32) -> Option<Hint> {
+    let mut dot = product_dot(input, err, radix)?;
+    let mut fixed = input.to_owned();
+    loop {
+        fixed.replace_range(dot..=dot, "*");
+        let next = lex(&fixed, radix)
+            .err()
+            .and_then(|err| product_dot(&fixed, &err, radix));
+        match next {
+            Some(next) => dot = next,
+            None => return Some(Hint::Write(fixed)),
+        }
+    }
+}
+
+/// The position of the `.` that makes `err` a malformed number on `input` and stands for a
+/// product: the last char of the error span, after digits of the base `radix` and before a
+/// name, `(` or `[`. A trailing `.` (`1.`) has nothing after it, and a dot with no digits
+/// before it (`.a`) is not one.
+fn product_dot(input: &str, err: &LexError, radix: u32) -> Option<usize> {
     if err.kind != LexErrorKind::BadNumber {
         return None;
     }
@@ -265,15 +283,7 @@ fn malformed_number_hint(input: &str, err: &LexError, radix: u32) -> Option<Hint
         return None;
     }
     let next = input.get(err.span.end..)?.chars().next()?;
-    if !is_name_start(next) && !matches!(next, '(' | '[') {
-        return None;
-    }
-    let dot = err.span.end - 1;
-    Some(Hint::Write(format!(
-        "{}*{}",
-        &input[..dot],
-        &input[dot + 1..]
-    )))
+    (is_name_start(next) || matches!(next, '(' | '[')).then(|| err.span.end - 1)
 }
 
 /// Whether implicit multiplication binds tighter than `*` and `/` (level 4b).

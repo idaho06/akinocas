@@ -51,6 +51,22 @@ fn a_dot_glued_to_a_number_points_at_the_star() {
 }
 
 #[test]
+fn the_hint_replaces_every_such_dot() {
+    for ctx in [ParseContext::default(), word_ctx()] {
+        for (input, fixed) in [
+            ("[m.v, m^2.v, m^3.v, m^4.v]", "[m.v, m^2*v, m^3*v, m^4*v]"),
+            (
+                "m^12.v + n^7.(a+b) + k^-305.[1, 2]",
+                "m^12*v + n^7*(a+b) + k^-305*[1, 2]",
+            ),
+            ("2.v + 1.5 + 3.w", "2*v + 1.5 + 3*w"),
+        ] {
+            assert_eq!(hint(input, &ctx), format!("write {fixed}"), "{input}");
+        }
+    }
+}
+
+#[test]
 fn a_number_ending_in_a_dot_has_no_hint() {
     assert_eq!(parse_err("1.", &ParseContext::default()).hint, None);
     assert_eq!(parse_err("x^2.", &ParseContext::default()).hint, None);

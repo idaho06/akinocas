@@ -238,9 +238,51 @@ fn a_relation_with_an_undefined_side_is_undefined() {
 }
 
 #[test]
-fn an_infinity_equals_itself() {
-    assert_eq!(check("-", "1/0 = 1/0"), "true | -");
-    assert_eq!(check("-", "inf = inf"), "true | -");
+fn two_infinities_are_not_compared() {
+    for relation in [
+        "inf = inf",
+        "-inf = -inf",
+        "1/0 = 1/0",
+        "1/0 = -1/0",
+        "inf = 1/0",
+        "inf = inf + 1",
+        "inf = 2*inf",
+        "x + inf = y + inf",
+        "ln(0) = 2*ln(0)",
+        "tan(pi/2) = 1/0",
+        "inf /= inf",
+        "1/0 /= -1/0",
+        "inf <= inf",
+        "inf < inf + 1",
+        "-inf >= -inf",
+    ] {
+        assert_eq!(
+            check("-", relation),
+            echoed(relation, "both sides are infinite"),
+            "{relation}"
+        );
+    }
+}
+
+#[test]
+fn a_cell_of_two_infinities_leaves_the_lists_undecided() {
+    let relation = "[inf, 1] = [inf, 1]";
+    assert_eq!(check("-", relation), echoed(relation, "could not decide"));
+    assert_eq!(check("-", "[inf, 1] = [inf, 2]"), "false | -");
+}
+
+#[test]
+fn an_infinity_differs_from_its_opposite_and_from_a_number() {
+    for (relation, verdict) in [
+        ("inf = -inf", "false"),
+        ("-inf = inf", "false"),
+        ("inf = 1", "false"),
+        ("1/0 = 0", "false"),
+        ("inf /= -inf", "true"),
+        ("inf /= 1", "true"),
+    ] {
+        assert_eq!(check("-", relation), format!("{verdict} | -"), "{relation}");
+    }
 }
 
 #[test]
