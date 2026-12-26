@@ -70,11 +70,12 @@ pub(crate) enum SetPieces {
 /// The pieces of a solution set cut by the declared range of the unknown (see
 /// [`SetPieces`]). `set` is the relation's solution set, or the intersection of several.
 pub(crate) fn cut_pieces(set: &SetEx, declaration: Option<&Declared>, ctx: &Context) -> SetPieces {
-    // The warning of an answer given without the declared range cut into it.
-    let unchecked = declaration.and_then(Declared::could_not_check_warning);
+    // The warning of an answer given without the declared range cut into it, built only
+    // where such an answer goes out.
+    let unchecked = || declaration.and_then(Declared::could_not_check_warning);
     // A set symplex leaves unevaluated has no pieces.
     if set.has_unevaluated() {
-        return SetPieces::Unevaluated(unchecked);
+        return SetPieces::Unevaluated(unchecked());
     }
     let cut = declaration.and_then(|declared| {
         let range = declared.interval(ctx)?;
@@ -84,8 +85,8 @@ pub(crate) fn cut_pieces(set: &SetEx, declaration: Option<&Declared>, ctx: &Cont
     match cut {
         Some(pieces) => SetPieces::Pieces(pieces, None),
         None => match set.as_intervals() {
-            Some(pieces) => SetPieces::Pieces(pieces, unchecked),
-            None => SetPieces::Unevaluated(unchecked),
+            Some(pieces) => SetPieces::Pieces(pieces, unchecked()),
+            None => SetPieces::Unevaluated(unchecked()),
         },
     }
 }
@@ -126,24 +127,12 @@ pub(crate) fn solve_inequality(
     let var = ctx.symbol(unknown);
     let set = relation_set(&f, &var, head)?;
     let declaration = Declared::of(settings, unknown);
-    let (pieces, warning) = match cut_pieces(&set, declaration.as_ref(), &ctx) {
-        SetPieces::Pieces(pieces, warning) => (pieces, warning),
+    match cut_pieces(&set, declaration.as_ref(), &ctx) {
+        SetPieces::Pieces(pieces, warning) => pieces_answer(unknown, &pieces, warning, &ctx),
         SetPieces::Unevaluated(warning) => {
-            return linear_or_echo(expr, &f, &var, unknown, head.clone(), warning);
+            linear_or_echo(expr, &f, &var, unknown, head.clone(), warning)
         }
-    };
-    if pieces.is_empty() {
-        return no_solutions();
     }
-    let results = pieces
-        .iter()
-        .map(|piece| piece_entry(unknown, piece, &ctx))
-        .collect::<Result<Vec<_>, EngineError>>()?;
-    Ok(EngineOutput {
-        results,
-        note: None,
-        warning,
-    })
 }
 
 /// One result entry for one interval piece of the solution set: both ends infinite is every
@@ -171,6 +160,29 @@ pub(crate) fn piece_entry(
         Some(relation) => Ok(relation),
         None => solution_entry(unknown, &ctx.symbol("@1")),
     }
+}
+
+/// The answer of a solution set cut into `pieces`: the empty set gives the "No solutions
+/// found" note (see [`no_solutions`]), otherwise one result entry per piece, ascending (see
+/// [`piece_entry`]), with the warning the cut carries.
+pub(crate) fn pieces_answer(
+    unknown: &str,
+    pieces: &[Interval<Ex>],
+    warning: Option<String>,
+    ctx: &Context,
+) -> EngineResponse {
+    if pieces.is_empty() {
+        return no_solutions();
+    }
+    let results = pieces
+        .iter()
+        .map(|piece| piece_entry(unknown, piece, ctx))
+        .collect::<Result<Vec<_>, EngineError>>()?;
+    Ok(EngineOutput {
+        results,
+        note: None,
+        warning,
+    })
 }
 
 /// One interval end converted back and presented.

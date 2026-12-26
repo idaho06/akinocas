@@ -41,6 +41,14 @@ pub(crate) const GENERIC_CALLS: [&str; 4] = ["rank", "nullspace", "row_reduce", 
 pub(crate) const PERIODIC_WARNING: &str =
     "periodic equation: only its principal solutions are listed; try General solve";
 
+/// The refusal of `≠`, on its own or among the relations of a system.
+pub(crate) const NE_REFUSAL: &str = "solving ≠ is not available yet";
+
+/// The refusal of a system with an inequality: an inequality among a system's equations, or
+/// a relation system without exactly one unknown.
+pub(crate) const SYSTEM_INEQUALITY_REFUSAL: &str =
+    "solving a system with an inequality is not available yet";
+
 /// What this operation adds to the engine's capabilities: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
     vec![Capability::Op(OpKind::Solve)]
@@ -53,7 +61,7 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 /// [`super::inequality::solve_inequality`]), a lone chain as the conjunction of its two
 /// relations (see [`super::inequality_system::solve_chain`]), and a vector holding an
 /// inequality or a chain as a system of relations in one unknown (see
-/// [`super::inequality_system::solve_system_relations`]). See [`solve_equation`] and
+/// [`super::inequality_system::solve_relations`]). See [`solve_equation`] and
 /// [`solve_system`].
 ///
 /// `asked` is `expr` before evaluation. Without `vars`, its names are unknowns of a vector or
@@ -405,7 +413,7 @@ pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
 
 /// Solves a system — a vector of equations.
 /// A vector holding an inequality or a chain is handed to
-/// [`super::inequality_system::solve_system_relations`] instead: a system of relations in one
+/// [`super::inequality_system::solve_relations`] instead: a system of relations in one
 /// unknown. Each element of an equation-only vector is one equation: an `Eq` relation `l = r`
 /// becomes `l - r`, a non-relation expression `e` becomes `e = 0`, any other relation is
 /// refused — `≠` on its own (see [`equation`]). The unknowns are the names of
@@ -440,7 +448,7 @@ fn solve_system(
     if items.iter().any(|item| {
         matches!(item, Expr::Node(head, _) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_)))
     }) {
-        return super::inequality_system::solve_system_relations(system, asked, vars, settings);
+        return super::inequality_system::solve_relations(system, asked, vars, settings);
     }
     // The unknowns: the given `vars` in their order when there are any, else the free names
     // of the system and of `asked`, alphabetical; more names than equations without a choice
@@ -664,7 +672,7 @@ pub(crate) fn unknown_of<'a>(expr: &'a Expr, vars: &'a [Name]) -> Result<&'a str
 /// One equation, as decided from its sides: an `Eq` relation `l = r` is solved as `l - r`, a
 /// non-relation expression as `e = 0`. `≠` is refused; so is an inequality, which reaches
 /// here only as an element of an equation-only system, a list holding one being solved by
-/// [`super::inequality_system::solve_system_relations`] and a lone one by
+/// [`super::inequality_system::solve_relations`] and a lone one by
 /// [`super::inequality::solve_inequality`].
 pub(crate) enum Equation<'a> {
     /// `l - r`.
@@ -683,12 +691,10 @@ pub(crate) fn equation(item: &Expr) -> Result<Equation<'_>, EngineError> {
             [lhs, rhs] => Ok(Equation::Sides(lhs, rhs)),
             _ => Ok(Equation::Whole(item)),
         },
-        Expr::Node(Head::Ne, _) => Err(EngineError::Unsupported(
-            "solving ≠ is not available yet".into(),
-        )),
-        Expr::Node(head, _) if head.is_relation() => Err(EngineError::Unsupported(
-            "solving a system with an inequality is not available yet".into(),
-        )),
+        Expr::Node(Head::Ne, _) => Err(EngineError::Unsupported(NE_REFUSAL.into())),
+        Expr::Node(head, _) if head.is_relation() => {
+            Err(EngineError::Unsupported(SYSTEM_INEQUALITY_REFUSAL.into()))
+        }
         _ => Ok(Equation::Whole(item)),
     }
 }

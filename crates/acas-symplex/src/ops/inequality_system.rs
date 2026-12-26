@@ -6,102 +6,70 @@
 //! input as typed; `≠` is refused; several unknowns keep the refusal of a system with an
 //! inequality.
 
-use std::collections::BTreeSet;
-
-use acas_engine::{EngineError, EngineOutput, EngineResponse, EvalSettings};
-use acas_expr::{ChainKind, Expr, Head, Name};
+use acas_engine::{EngineError, EngineResponse, EvalSettings};
+use acas_expr::{Expr, Head, Name};
 use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
 
 use crate::context::{free_names, single_var, to_ex};
 
 use super::declared::Declared;
-use super::inequality::{SetPieces, cut_pieces, echo, piece_entry, relation_context, relation_set};
-use super::solve::no_solutions;
+use super::inequality::{
+    SetPieces, cut_pieces, echo, pieces_answer, relation_context, relation_set,
+};
+use super::solve::{NE_REFUSAL, SYSTEM_INEQUALITY_REFUSAL};
 
-/// Solves a lone chain `a < x < b` (any of the four kinds) as the conjunction of its two
-/// relations — `x > a` (or `x >= a`) and `x < b` (or `x <= b`) — intersected like the items
-/// of a list (see [`solve_relations`]).
+/// Solves a lone chain `a < x < b` (any of the four kinds) as a relation system of one item,
+/// the chain itself — its two relations, `x > a` (or `x >= a`) and `x < b` (or `x <= b`),
+/// intersected like the items of a list (see [`solve_relations`], [`relation_sets`]).
 pub(crate) fn solve_chain(
     expr: &Expr,
     asked: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
 ) -> EngineResponse {
-    let Expr::Node(Head::Chain(kind), children) = expr else {
+    let Expr::Node(Head::Chain(_), children) = expr else {
         return Err(EngineError::Internal(
             "solve: a chain is a Chain node".into(),
         ));
     };
-    let [a, mid, b] = children.as_slice() else {
+    if children.len() != 3 {
         return Err(EngineError::Internal(
             "solve: a chain has three parts".into(),
         ));
-    };
-    let items = vec![
-        Expr::Node(chain_lower_head(*kind), vec![mid.clone(), a.clone()]),
-        Expr::Node(chain_upper_head(*kind), vec![mid.clone(), b.clone()]),
-    ];
-    solve_relations(&items, asked, vars, settings)
+    }
+    solve_relations(expr, asked, vars, settings)
 }
 
-/// Solves a list of relations in one unknown — a vector whose items include an inequality or
-/// a chain — as the intersection of each item's solution set (see [`solve_relations`]).
-pub(crate) fn solve_system_relations(
-    system: &Expr,
+/// The body of a relation system in one unknown, shared by [`solve_chain`] and the relation
+/// path of [`super::solve`]: `whole` is the system as evaluated — a vector of relations, or a
+/// lone chain, which counts as one item. The solution sets of the relations, intersected and
+/// cut by the declared range of the unknown, give one result entry per piece. A relation
+/// symplex leaves unevaluated echoes `asked` as the single result, with no note or warning.
+pub(crate) fn solve_relations(
+    whole: &Expr,
     asked: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
 ) -> EngineResponse {
-    let Expr::Node(Head::Vector, items) = system else {
-        return Err(EngineError::Internal(
-            "solve: a system of relations is a vector".into(),
-        ));
-    };
-    solve_relations(items, asked, vars, settings)
-}
-
-/// The lower relation of a chain `a ? x ? b` as an inequality head on `[x, a]`: `>` or `>=`
-/// by whether the chain's lower end is closed.
-fn chain_lower_head(kind: ChainKind) -> Head {
-    if kind.lower_closed() {
-        Head::Ge
-    } else {
-        Head::Gt
-    }
-}
-
-/// The upper relation of a chain `a ? x ? b` as an inequality head on `[x, b]`: `<` or `<=`
-/// by whether the chain's upper end is closed.
-fn chain_upper_head(kind: ChainKind) -> Head {
-    if kind.upper_closed() {
-        Head::Le
-    } else {
-        Head::Lt
-    }
-}
-
-/// The shared body of [`solve_chain`] and [`solve_system_relations`]: the solution sets of
-/// the relations in `items` intersected, cut by the declared range of the unknown, one result
-/// entry per piece. A relation symplex leaves unevaluated echoes `asked` as the single
-/// result, with no note or warning.
-fn solve_relations(
-    items: &[Expr],
-    asked: &Expr,
-    vars: &[Name],
-    settings: &EvalSettings,
-) -> EngineResponse {
-    // ≠ is refused wherever it appears among the items.
-    for item in items {
-        if matches!(item, Expr::Node(Head::Ne, _)) {
-            return Err(EngineError::Unsupported(
-                "solving ≠ is not available yet".into(),
+    let items: &[Expr] = match whole {
+        Expr::Node(Head::Vector, items) => items.as_slice(),
+        Expr::Node(Head::Chain(_), _) => std::slice::from_ref(whole),
+        _ => {
+            return Err(EngineError::Internal(
+                "solve: a relation system is a vector or a chain".into(),
             ));
         }
+    };
+    // ≠ is refused wherever it appears among the items.
+    if items
+        .iter()
+        .any(|item| matches!(item, Expr::Node(Head::Ne, _)))
+    {
+        return Err(EngineError::Unsupported(NE_REFUSAL.into()));
     }
-    let unknown = system_unknown(items, asked, vars)?;
-    let all = Expr::Node(Head::Vector, items.to_vec());
-    let ctx = relation_context(&all, unknown, settings)?;
+    let unknown = system_unknown(whole, asked, vars)?;
+    let ctx = relation_context(whole, unknown, settings)?;
     let var = ctx.symbol(unknown);
     let declaration = Declared::of(settings, unknown);
     // Each relation's solution set; a chain contributes both of its relations' sets.
@@ -126,47 +94,29 @@ fn solve_relations(
     }
     let combined = combined.simplify();
     match cut_pieces(&combined, declaration.as_ref(), &ctx) {
-        SetPieces::Pieces(pieces, warning) => {
-            if pieces.is_empty() {
-                return no_solutions();
-            }
-            let results = pieces
-                .iter()
-                .map(|piece| piece_entry(unknown, piece, &ctx))
-                .collect::<Result<Vec<_>, EngineError>>()?;
-            Ok(EngineOutput {
-                results,
-                note: None,
-                warning,
-            })
-        }
+        SetPieces::Pieces(pieces, warning) => pieces_answer(unknown, &pieces, warning, &ctx),
         SetPieces::Unevaluated(_) => echo(asked),
     }
 }
 
 /// The unknown of a relation system: the one variable of `vars`, else the single free
-/// variable of all items together with `asked`'s. Anything else — several names, or none —
+/// variable of the system together with `asked`'s. Anything else — several names, or none —
 /// is the existing refusal of a system with an inequality in several unknowns.
 fn system_unknown<'a>(
-    items: &'a [Expr],
+    whole: &'a Expr,
     asked: &'a Expr,
     vars: &'a [Name],
 ) -> Result<&'a str, EngineError> {
     let choice = match vars {
         [name] => Some(name.as_str()),
         [] => {
-            let mut free = BTreeSet::new();
-            for item in items {
-                free.extend(free_names(item));
-            }
+            let mut free = free_names(whole);
             free.extend(free_names(asked));
             single_var(&free)
         }
         _ => None,
     };
-    choice.ok_or_else(|| {
-        EngineError::Unsupported("solving a system with an inequality is not available yet".into())
-    })
+    choice.ok_or_else(|| EngineError::Unsupported(SYSTEM_INEQUALITY_REFUSAL.into()))
 }
 
 /// The solution sets of one item of a relation system: an inequality gives one set, a chain
@@ -190,11 +140,24 @@ fn relation_sets(item: &Expr, ctx: &Context, var: &Ex) -> Result<Vec<SetEx>, Eng
                     "solve: a chain has three parts".into(),
                 ));
             };
-            let lower = to_ex(ctx, mid)? - to_ex(ctx, a)?;
-            let upper = to_ex(ctx, mid)? - to_ex(ctx, b)?;
+            // The chain `a ? mid ? b` holds as both of its relations: `mid > a` (`>=` when
+            // the lower end is closed) and `mid < b` (`<=` when the upper end is closed).
+            let mid_ex = to_ex(ctx, mid)?;
+            let lower = mid_ex.clone() - to_ex(ctx, a)?;
+            let upper = mid_ex - to_ex(ctx, b)?;
+            let lower_head = if kind.lower_closed() {
+                Head::Ge
+            } else {
+                Head::Gt
+            };
+            let upper_head = if kind.upper_closed() {
+                Head::Le
+            } else {
+                Head::Lt
+            };
             Ok(vec![
-                relation_set(&lower, var, &chain_lower_head(*kind))?,
-                relation_set(&upper, var, &chain_upper_head(*kind))?,
+                relation_set(&lower, var, &lower_head)?,
+                relation_set(&upper, var, &upper_head)?,
             ])
         }
         Expr::Node(Head::Eq, children) => {
