@@ -1,12 +1,15 @@
 //! Evaluation of the command-valued expression forms: the list generator `vector` (the
-//! `iterate`/`iterates` generators are in [`super::iterates`]), the solver `solve`, and the
-//! command functions `factor` and `expand` (the last three in [`super::commands`]).
+//! `iterate`/`iterates` generators are in [`super::iterates`]), the solver `solve`, the
+//! command functions `factor` and `expand` (the last three in [`super::commands`]), and the
+//! optimization calls `maximize` and `minimize` (in [`super::optimize`]).
 //!
 //! The operations that work on an expression (Simplify, Expand, Factor, Approximate) run
 //! [`evaluate`] on the request's expression first (see [`crate::engine`]), so a command is its
 //! value by the time the operation maps over the expression: `vector` and `iterates` build
-//! their literal list, `iterate` its one term, `solve` its list of solutions, and `factor` /
-//! `expand` their one result expression. Simplify runs the walk in two phases (see
+//! their literal list, `iterate` its one term, `solve` its list of solutions, `factor` /
+//! `expand` their one result expression, and `maximize`/`minimize` their answer, whose note
+//! the walk collects in `notes` — the channel the expression form otherwise lacks — for the
+//! engine to hand to the output. Simplify runs the walk in two phases (see
 //! [`EvalMode::DeferFactor`]): its first phase keeps a `factor` call that sits outside every
 //! command argument as a call, so the Simplify that follows treats it as an unknown function
 //! of its simplified argument and keeps its value, and its second phase — after the Simplify,
@@ -23,11 +26,12 @@
 //! operation maps over it afterwards.
 
 use acas_engine::{EngineError, EvalSettings, SimplifyOptions};
-use acas_expr::names::{is_command_function, is_list_generator};
+use acas_expr::names::{is_command_function, is_list_generator, is_optimize_function};
 use acas_expr::{Expr, Head, Name, build, substitute};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
+use super::optimize::Direction;
 use super::simplify::{numeric_value, rational_literal};
 use crate::context::{radian_settings, to_radians};
 
@@ -73,14 +77,16 @@ impl EvalMode {
 
 /// Replaces every evaluable command node of `expr` by its value, walking bottom-up (children
 /// first); every other node keeps its shape with its children evaluated. An expression with
-/// no command is returned as it is, without rebuilding it.
+/// no command is returned as it is, without rebuilding it. The notes of the optimization
+/// calls the walk evaluates are collected in `notes`.
 pub(crate) fn evaluate(
     expr: &Expr,
     settings: &EvalSettings,
     mode: EvalMode,
+    notes: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
     if contains_command(expr) {
-        walk(expr, settings, mode, false)
+        walk(expr, settings, mode, false, notes)
     } else {
         Ok(expr.clone())
     }
@@ -110,7 +116,7 @@ pub(crate) fn contains_command(expr: &Expr) -> bool {
 
 /// Whether `name` is one of the command-valued built-ins this module evaluates.
 fn is_command(name: &str) -> bool {
-    is_list_generator(name) || is_command_function(name)
+    is_list_generator(name) || is_command_function(name) || is_optimize_function(name)
 }
 
 /// The recursive worker of [`evaluate`]: `inside_command` says whether `expr` sits inside an
@@ -123,6 +129,7 @@ fn walk(
     settings: &EvalSettings,
     mode: EvalMode,
     inside_command: bool,
+    notes: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
     let Expr::Node(head, children) = expr else {
         return Ok(expr.clone());
@@ -131,7 +138,7 @@ fn walk(
         inside_command || matches!(head, Head::Fn(name) if is_command(name.as_str()));
     let children = children
         .iter()
-        .map(|child| walk(child, settings, mode, child_inside_command))
+        .map(|child| walk(child, settings, mode, child_inside_command, notes))
         .collect::<Result<Vec<_>, EngineError>>()?;
     let node = Expr::Node(head.clone(), children);
     let value = if let Expr::Node(Head::Fn(name), children) = &node {
@@ -147,6 +154,12 @@ fn walk(
                 "solve" => super::commands::eval_solve(children, settings)?,
                 "factor" => super::commands::eval_factor(children, settings)?,
                 "expand" => super::commands::eval_expand(children, settings)?,
+                "maximize" => {
+                    super::optimize::eval(children, settings, Direction::Maximize, notes)?
+                }
+                "minimize" => {
+                    super::optimize::eval(children, settings, Direction::Minimize, notes)?
+                }
                 _ => None,
             }
         }

@@ -18,9 +18,9 @@ use crate::names::{
     CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, PAREN_FUNCTION_SPELLINGS, PIECEWISE_FUNCTION,
     TRANSPOSE_FUNCTION, UserName, UserNames, builtin_accepts, canonical_constant,
     canonical_function, constant_meaning, greek_letter_name, is_binder_function,
-    is_builtin_function, is_if_function, is_non_character_mode_greek, is_piecewise_function,
-    is_solve_function, is_unimplemented_function, needs_parentheses, paren_function_spelling,
-    split_character_mode,
+    is_builtin_function, is_if_function, is_non_character_mode_greek, is_optimize_function,
+    is_piecewise_function, is_solve_function, is_unimplemented_function, needs_parentheses,
+    paren_function_spelling, split_character_mode,
 };
 use crate::normal::are_matrix_rows;
 use crate::relation::{self, is_relation, is_relation_or_chain};
@@ -1370,15 +1370,32 @@ impl<'a> Parser<'a> {
     /// comma-separated arguments, the argument count checked, then the node built. The
     /// arguments parse at the `sum` level, except `solve`'s, `piecewise`'s and `if`'s, which
     /// parse at the `relation` level because their arguments include relations
-    /// (`solve(sin(x) = 1/2, x)`, `piecewise(m, r = 1, f)` and `if(r, t, f)`).
+    /// (`solve(sin(x) = 1/2, x)`, `piecewise(m, r = 1, f)` and `if(r, t, f)`), and an
+    /// optimization function's, whose objective (the first argument) parses at the `sum`
+    /// level and whose constraints parse at the `relation` level
+    /// (`maximize(3x + 2y, x + y <= 4)`).
     fn call_args(&mut self, span: Range<usize>, mut name: String) -> Result<Expr, ParseError> {
-        let parse_arg =
-            if is_solve_function(&name) || is_piecewise_function(&name) || is_if_function(&name) {
+        let mut args = if is_optimize_function(&name) {
+            // The objective is a sum-level expression; the constraints are relations.
+            let start = self.pos;
+            let objective = Self::sum(self)?;
+            let mut args = vec![(objective, self.operand_span(start))];
+            if self.peek_kind() == Some(&TokenKind::Comma) {
+                self.bump();
+                args.extend(self.comma_list(Self::relation)?);
+            }
+            args
+        } else {
+            let parse_arg = if is_solve_function(&name)
+                || is_piecewise_function(&name)
+                || is_if_function(&name)
+            {
                 Self::relation
             } else {
                 Self::sum
             };
-        let mut args = self.comma_list(parse_arg)?;
+            self.comma_list(parse_arg)?
+        };
         let close = self.expect(TokenKind::RParen)?;
         let accepts = if is_builtin_function(&name) {
             builtin_accepts(&name, args.len())

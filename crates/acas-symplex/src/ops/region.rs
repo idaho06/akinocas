@@ -21,7 +21,7 @@ use super::solve::no_solutions;
 
 /// More candidate corners than this — binomial(half-spaces, unknowns) — are too many to
 /// enumerate.
-const MAX_CANDIDATE_CORNERS: u64 = 20_000;
+pub(crate) const MAX_CANDIDATE_CORNERS: u64 = 20_000;
 
 /// The note's first part for a bounded region.
 const BOUNDED_NOTE: &str = "corner points of the region, bounded";
@@ -116,7 +116,11 @@ fn no_corner_answer(asked: &Expr) -> EngineOutput {
 }
 
 /// One corner point as a result entry: the vector `[x = a, y = b, …]` in the unknowns' order.
-fn corner_entry(ctx: &Context, unknowns: &[&str], corner: &[Q]) -> Result<Expr, EngineError> {
+pub(crate) fn corner_entry(
+    ctx: &Context,
+    unknowns: &[&str],
+    corner: &[Q],
+) -> Result<Expr, EngineError> {
     let entries = unknowns
         .iter()
         .zip(corner)
@@ -134,7 +138,7 @@ fn corner_entry(ctx: &Context, unknowns: &[&str], corner: &[Q]) -> Result<Expr, 
 /// linear program that maximizes `t` under `t <= 1` and each strict constraint
 /// `coeffs·x + constant >= t`, over the closed half-spaces — optimal `t > 0` exactly when the
 /// region is non-empty. The unknowns are free variables (the solver defaults them to `>= 0`).
-fn strict_feasible(constraints: &[Constraint], n: usize) -> Result<bool, EngineError> {
+pub(crate) fn strict_feasible(constraints: &[Constraint], n: usize) -> Result<bool, EngineError> {
     // Variables: the n unknowns, then t in [0, 1]; maximize t.
     let mut objective = vec![qi(0); n + 1];
     objective[n] = qi(1);
@@ -205,7 +209,7 @@ fn superfluous_items(
 
 /// Whether the binomial coefficient `C(m, n)` — the candidate corners of `m` half-spaces in
 /// `n` unknowns — exceeds `cap`, computed with an early exit so no large number is built.
-fn binomial_exceeds(m: usize, n: usize, cap: u64) -> bool {
+pub(crate) fn binomial_exceeds(m: usize, n: usize, cap: u64) -> bool {
     // C(m, n) = C(m, m - n): walk the smaller side, C(m, i + 1) = C(m, i) * (m - i) / (i + 1).
     let k = n.min(m.saturating_sub(n));
     let mut chosen: u128 = 1;

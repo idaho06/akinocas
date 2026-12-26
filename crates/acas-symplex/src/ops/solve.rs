@@ -902,11 +902,14 @@ fn or_no_solution<T>(
     }
 }
 
+/// The note of an empty answer: no point satisfies the relations.
+pub(crate) const NO_SOLUTIONS_NOTE: &str = "No solutions found";
+
 /// The empty result with the "No solutions found" note.
 pub(crate) fn no_solutions() -> EngineResponse {
     Ok(EngineOutput {
         results: Vec::new(),
-        note: Some("No solutions found".into()),
+        note: Some(NO_SOLUTIONS_NOTE.into()),
         warning: None,
     })
 }

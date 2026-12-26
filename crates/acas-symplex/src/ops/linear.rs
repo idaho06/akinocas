@@ -3,7 +3,8 @@
 //! expression read as `e = 0` — turned into rational half-spaces `coeffs·x + constant >= 0`,
 //! each with a strict flag (the region wants `> 0`) and the source it comes from, plus the
 //! declared ranges of the unknowns as extra constraints. The region answer (see
-//! [`super::region`]) reads them, and a later optimiser over the same constraints will too.
+//! [`super::region`]) and the optimiser (see [`super::optimize`]) read them over the same
+//! half-spaces.
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::vector;

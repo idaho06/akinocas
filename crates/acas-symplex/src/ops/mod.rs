@@ -3,8 +3,9 @@
 //! [`check::decide`]'s verdict); `calculus`, `matrix` and `integers` are passes of Simplify's walk,
 //! and [`declared`] checks solve's solutions against the request's declarations — none of them an
 //! operation of its own. `lists` and [`iterates`] evaluate the command-valued forms
-//! (the list generators, `solve`, `factor`, `expand`) before an operation maps over an
-//! expression; `commands` holds `solve` with `factor` and `expand`. [`piecewise`] holds the
+//! (the list generators, `solve`, `factor`, `expand`, `maximize` and `minimize`) before an
+//! operation maps over an expression; `commands` holds `solve` with `factor` and `expand`, and
+//! [`optimize`] holds `maximize` and `minimize`. [`piecewise`] holds the
 //! guards against handing symplex what it cannot hold — a `piecewise` condition with an
 //! undefined side, a list where a scalar is expected. [`special_values`] reads the matrix calls
 //! whose answer is the one for general parameter values and works out the warning that names
@@ -13,7 +14,8 @@
 //! and a principal root where a real one exists. [`inequality`] solves a lone inequality and
 //! shares its set computation with [`inequality_system`], which solves a system of relations —
 //! in one unknown piece by piece, in several unknowns with the corner points of the region
-//! (see [`region`]), over the exact linear constraints of [`linear`].
+//! (see [`region`]), over the exact linear constraints of [`linear`], which [`optimize`]
+//! optimizes over too.
 
 pub(crate) mod angle_scale;
 pub(crate) mod approximate;
@@ -33,6 +35,7 @@ pub(crate) mod iterates;
 pub(crate) mod linear;
 pub(crate) mod lists;
 pub(crate) mod matrix;
+pub(crate) mod optimize;
 pub(crate) mod piecewise;
 pub(crate) mod poly_roots;
 pub(crate) mod rational;
