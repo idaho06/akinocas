@@ -1170,7 +1170,7 @@ fn transient_plot_adds_curves_but_no_entries() {
 fn plot_of_an_unplottable_expr_is_a_tool_error() {
     let mut s = Server::spawn(json!([]));
     s.handshake();
-    let res = s.call(2, "plot", json!({"exprs": ["x > 1"]}));
+    let res = s.call(2, "plot", json!({"exprs": ["x /= 1"]}));
     assert_eq!(res["result"]["isError"], json!(true), "{res}");
     assert!(!Server::text(&res).is_empty(), "{res}");
     s.finish();
