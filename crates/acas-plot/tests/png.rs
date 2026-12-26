@@ -17,6 +17,8 @@ fn curve(polylines: Vec<Vec<[f64; 2]>>) -> SvgCurve {
         rgb: [0x42, 0x79, 0xe0],
         label: String::new(),
         dots: false,
+        fills: Vec::new(),
+        dashed: Vec::new(),
     }
 }
 
@@ -136,5 +138,48 @@ fn a_dots_curve_paints_each_point_and_nothing_between() {
     assert!(
         p.red() == 255 && p.green() == 255 && p.blue() == 255,
         "no line between dots, got {p:?}"
+    );
+}
+
+#[test]
+fn a_region_tints_its_inside() {
+    let view = View {
+        x: (1.0, 2.0),
+        y: (1.0, 2.0),
+    };
+    let region = SvgCurve {
+        fills: vec![vec![[1.0, 1.0], [1.5, 1.0], [1.5, 2.0], [1.0, 2.0]]],
+        ..curve(Vec::new())
+    };
+    let png = render_png(&[region], &view, (100, 100), false).expect("renders");
+    let pixmap = pixels(&png);
+    let inside = pixmap.pixel(25, 50).expect("inside");
+    let outside = pixmap.pixel(75, 50).expect("outside");
+    assert!(inside.blue() > inside.red(), "{inside:?}");
+    assert!(inside.red() > 150, "translucent, not solid: {inside:?}");
+    assert_eq!(
+        (outside.red(), outside.green(), outside.blue()),
+        (255, 255, 255)
+    );
+}
+
+#[test]
+fn a_dashed_line_leaves_gaps() {
+    let view = View {
+        x: (1.0, 2.0),
+        y: (1.0, 2.0),
+    };
+    let line = vec![vec![[1.0, 1.5], [2.0, 1.5]]];
+    let solid = render_png(&[curve(line.clone())], &view, (200, 200), false).expect("renders");
+    let strict = SvgCurve {
+        dashed: line,
+        ..curve(Vec::new())
+    };
+    let dashed = render_png(&[strict], &view, (200, 200), false).expect("renders");
+    let solid = non_white(&pixels(&solid));
+    let dashed = non_white(&pixels(&dashed));
+    assert!(
+        dashed > solid / 3 && dashed < solid * 4 / 5,
+        "{dashed} of {solid}"
     );
 }

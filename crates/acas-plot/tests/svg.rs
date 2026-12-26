@@ -30,6 +30,8 @@ fn curve(polylines: Vec<Vec<[f64; 2]>>, label: &str) -> SvgCurve {
         rgb: [0x12, 0xab, 0xef],
         label: label.into(),
         dots: false,
+        fills: Vec::new(),
+        dashed: Vec::new(),
     }
 }
 
@@ -418,4 +420,35 @@ fn a_labelled_dots_curve_is_in_the_legend() {
         false,
     );
     assert!(svg.contains("points"), "{svg}");
+}
+
+// ---- regions ----
+
+#[test]
+fn a_region_is_translucent_polygons_under_its_boundaries() {
+    let region = SvgCurve {
+        fills: vec![vec![[0.0, 0.0], [5.0, 0.0], [0.0, 5.0]]],
+        ..curve(vec![vec![[0.0, 0.0], [5.0, 0.0]]], "r")
+    };
+    let svg = render(&[region], &VIEW, SIZE, false);
+    assert_eq!(count(&svg, "<polygon class=\"region\""), 1, "{svg}");
+    assert!(
+        svg.contains("fill=\"#12abef\" fill-opacity=\"0.25\""),
+        "{svg}"
+    );
+    let fill = svg.find("<polygon class=\"region\"").expect("a polygon");
+    let line = svg.find("<path class=\"curve\"").expect("a boundary");
+    assert!(fill < line, "{svg}");
+    assert!(!svg.contains("stroke-dasharray"), "{svg}");
+}
+
+#[test]
+fn a_strict_boundary_is_dashed() {
+    let region = SvgCurve {
+        dashed: vec![vec![[0.0, 0.0], [5.0, 5.0]]],
+        ..curve(Vec::new(), "r")
+    };
+    let svg = render(&[region], &VIEW, SIZE, false);
+    assert_eq!(count(&svg, "<path class=\"curve\""), 1, "{svg}");
+    assert_eq!(count(&svg, "stroke-dasharray=\"6 4\""), 1, "{svg}");
 }
