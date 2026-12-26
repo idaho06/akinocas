@@ -93,16 +93,24 @@ pub(crate) fn evaluate(
     }
 }
 
-/// `expr` with every `vector(..)` generator replaced by its list, inner ones first, and every
-/// other command left as a call.
-pub(crate) fn evaluate_vectors(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+/// `expr` with every `vector(..)` and `iterate(..)` generator replaced by its value, inner ones
+/// first, and every other command left as a call. These are the values the operand passes cannot
+/// reach, since the engine's tree holds neither.
+pub(crate) fn evaluate_generators(
+    expr: &Expr,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
     expr.try_map_bottom_up(|node| match node {
         Expr::Node(head, children) => {
-            if let Head::Fn(name) = &head
-                && name.as_str() == "vector"
-                && let Some(list) = eval_vector(&children, settings)?
-            {
-                return Ok(list);
+            if let Head::Fn(name) = &head {
+                let value = match name.as_str() {
+                    "vector" => eval_vector(&children, settings)?,
+                    "iterate" => super::iterates::eval_iterate(&children, settings)?,
+                    _ => None,
+                };
+                if let Some(value) = value {
+                    return Ok(value);
+                }
             }
             Ok(Expr::Node(head, children))
         }

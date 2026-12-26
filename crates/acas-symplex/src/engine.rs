@@ -324,7 +324,7 @@ enum OperandPass {
     None,
     /// Matrix arithmetic alone.
     Matrix,
-    /// The `vector` lists first, then the calculus, whose warnings go to the caller's.
+    /// The `vector` and `iterate` generators first, then the calculus, whose warnings go to the caller's.
     Full,
 }
 
@@ -529,7 +529,7 @@ fn evaluate_operands(
         }
         OperandPass::Full => {
             for expr in op.exprs_mut() {
-                let listed = ops::lists::evaluate_vectors(expr, settings)?;
+                let listed = ops::lists::evaluate_generators(expr, settings)?;
                 *expr = ops::evaluate_operands(&listed, settings, Some(warnings))?;
             }
         }
