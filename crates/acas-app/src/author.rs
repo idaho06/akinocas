@@ -4,11 +4,14 @@
 //! position labels —, an empty comment as nothing, and a link to a missing entry as the
 //! error with its hint; any other line previews typeset when it parses, the parse error
 //! with its hint when it does not, and a parsed line's [`diagnose`] warnings under the
-//! preview in the warning colour. Error display: a failed accept underlines the error span
-//! in the error colour (see [`ErrorMark`]). Per-frame cost: the text is classified,
-//! parsed and diagnosed once per edit, keyed by the author text, the session's entries
-//! revision and settings and the math size; a comment's layout job is built from the cached
-//! markup each frame, since its wrap width and colours come from the ui.
+//! preview in the warning colour. A call of a function a library topic defines and the
+//! session does not have shows the library hint in the warning colour too — under the
+//! preview when the line parses, under the parse error when it does not. Error display: a
+//! failed accept underlines the error span in the error colour (see [`ErrorMark`]).
+//! Per-frame cost: the text is classified, parsed and diagnosed once per edit, keyed by the
+//! author text, the session's entries revision and settings and the math size; a comment's
+//! layout job is built from the cached markup each frame, since its wrap width and colours
+//! come from the ui.
 //!
 //! The field's hint ([`hint`]: `Enter: append · Esc: cancel`, or `Enter: replace · Esc: cancel`
 //! while the line edits a comment) is set only while the mode is
@@ -60,7 +63,9 @@ pub(crate) struct Output {
 /// set, and below it the preview of the current text when it is not blank — a comment line
 /// as its formatted markup (nothing for an empty comment, the error for a missing link), any
 /// other line typeset when it parses, the parse error with its hint when it does not, and a
-/// parsed line's [`diagnose`] warnings under the preview in the warning colour. The
+/// parsed line's [`diagnose`] warnings under the preview in the warning colour. The library
+/// hint of a call of a function a library topic defines shows in the warning colour too —
+/// under the preview when the line parses, under the parse error when it does not. The
 /// preview comes from `preview`'s cache while the text, the session's entries revision and
 /// settings and the math size are unchanged, re-classified, re-parsed and re-diagnosed when
 /// any changes: an expression is laid out through `painter` (so counted), a comment's job is
@@ -124,6 +129,7 @@ pub(crate) fn show(
                     parsed,
                     list,
                     diagnostics,
+                    hint,
                 } => {
                     match (parsed, list) {
                         (Ok(_), Some(list)) => {
@@ -138,14 +144,29 @@ pub(crate) fn show(
                         (Ok(expr), None) => {
                             ui.label(print_canonical(expr));
                         }
-                        (Err(err), _) => show_error(ui, err),
+                        (Err(err), _) => {
+                            show_error(ui, err);
+                            // The library hint shows under the parse error too.
+                            if let Some(hint) = hint {
+                                ui.label(
+                                    egui::RichText::new(hint.as_str())
+                                        .color(ui.visuals().warn_fg_color),
+                                );
+                            }
+                        }
                     }
                     // The warnings show under the preview only when the line parsed — a parse
-                    // error shows its own message instead.
+                    // error shows its own message (and the library hint) instead.
                     if parsed.is_ok() {
                         for diagnostic in diagnostics {
                             ui.label(
                                 egui::RichText::new(diagnostic.to_string())
+                                    .color(ui.visuals().warn_fg_color),
+                            );
+                        }
+                        if let Some(hint) = hint {
+                            ui.label(
+                                egui::RichText::new(hint.as_str())
                                     .color(ui.visuals().warn_fg_color),
                             );
                         }
@@ -270,8 +291,8 @@ pub(crate) struct Preview {
 /// neither re-classified nor re-parsed: an expression line's parse and laid-out formula, or a
 /// comment line's parsed markup.
 enum PreviewContent {
-    /// An expression line: the parse of the text, its laid-out formula, and the warnings
-    /// [`diagnose`] has for it.
+    /// An expression line: the parse of the text, its laid-out formula, the warnings
+    /// [`diagnose`] has for it, and the library hint of its unknown calls.
     Expr {
         /// The expression, or the error to show — kept, so an unchanged invalid text is not
         /// re-parsed.
@@ -282,6 +303,10 @@ enum PreviewContent {
         /// The warnings about the text, shown under the preview in the warning colour when the
         /// parse succeeded; empty for a parse error.
         diagnostics: Vec<Diagnostic>,
+        /// The library hint of the text's unknown calls, shown in the warning colour under the
+        /// preview when the line parses and under the parse error when it does not; `None`
+        /// when no call names a library function.
+        hint: Option<String>,
     },
     /// A comment line: the parsed markup, laid out through [`comment_layout`] each frame — its
     /// wrap width and colours come from the ui, which the cache key does not cover.
@@ -299,7 +324,8 @@ impl Preview {
     /// size): a comment line previews as its parsed markup — nothing when it is empty, the
     /// link error when a link points at a missing entry —, any other line as its expression
     /// parse, laid out through `painter` at its em size (counted in
-    /// [`crate::app::AkinoApp::layouts`]), with its [`diagnose`] warnings when it parses.
+    /// [`crate::app::AkinoApp::layouts`]), with its [`diagnose`] warnings when it parses and
+    /// its library hint either way.
     fn build(
         author: &str,
         entries_revision: u64,
@@ -317,16 +343,19 @@ impl Preview {
                     Ok(expr) => painter.layout_preview(expr),
                     Err(_) => None,
                 };
+                let ctx = session.parse_context();
                 // The warnings are diagnosed only for a line that parses: a parse error shows
-                // its own message instead.
+                // its own message instead. The library hint shows either way.
                 let diagnostics = match &parsed {
-                    Ok(_) => diagnose(author, &session.parse_context()),
+                    Ok(_) => diagnose(author, &ctx),
                     Err(_) => Vec::new(),
                 };
+                let hint = acas_commands::library::hint(&ctx, author);
                 PreviewContent::Expr {
                     parsed,
                     list,
                     diagnostics,
+                    hint,
                 }
             }
         };

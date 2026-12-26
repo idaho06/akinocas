@@ -18,7 +18,7 @@ mod substitute;
 mod walk;
 
 pub use ast::{Bound, ChainKind, Decimal, Expr, Head, Interval, Name, Path, build, exact_number};
-pub use diagnose::{Diagnostic, DiagnosticKind, diagnose};
+pub use diagnose::{Diagnostic, DiagnosticKind, UnknownCall, diagnose, unknown_calls};
 pub use error::{Hint, ParseError, ParseErrorKind};
 pub use free::{free_variable_names, free_variables, has_free_variable};
 pub use lexer::is_valid_name;

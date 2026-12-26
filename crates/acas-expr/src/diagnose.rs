@@ -11,7 +11,7 @@ use std::ops::Range;
 use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
     CHARACTER_MODE_GREEK, CONSTANTS, UserName, UserNames, canonical_constant, canonical_function,
-    greek_letter_name, is_builtin_function, is_unimplemented_function,
+    greek_letter_name, is_builtin_function, is_unimplemented_function, paren_function_spelling,
 };
 use crate::parser::{
     InputMode, ParseContext, at_top_level, check_target_names, define_target_names,
@@ -183,4 +183,72 @@ fn is_variable_part(part: &str, known: &UserNames) -> bool {
     }
     // A Greek name or a single letter (a Greek letter included) is a variable.
     CHARACTER_MODE_GREEK.contains(&part) || part.chars().count() == 1
+}
+
+/// A call `name(` whose name the input's context does not know: the name as the raw lexer
+/// token reads it, and its byte span in the input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnknownCall {
+    /// The called name, as typed.
+    pub name: String,
+    /// Byte range of the name token in the input.
+    pub span: Range<usize>,
+}
+
+/// The calls `name(` of `input` whose name is not a built-in or unimplemented function, a
+/// constant or function alias, a before-`(` spelling or a user-defined name. The names come
+/// from the raw lexer tokens, so both input modes count, a name with `_` included, and a name
+/// character mode would split still counts. The left side of a top-level `:=` is excluded,
+/// and so is the name the input itself defines; an input that does not lex gives nothing, and
+/// the input does not have to parse.
+pub fn unknown_calls(input: &str, ctx: &ParseContext) -> Vec<UnknownCall> {
+    let Ok(tokens) = lex(input, ctx.radix_in) else {
+        return Vec::new();
+    };
+    // A top-level `:=` makes the input a definition: its left side is excluded, and the
+    // defined name and parameters stay known on the right side, as the parser reads them.
+    let mut known = ctx.user_names.clone();
+    let mut scan = tokens.as_slice();
+    if let Some(d) = tokens.iter().position(|tok| tok.kind == TokenKind::Define)
+        && at_top_level(&tokens, d)
+    {
+        let lhs: Vec<&Token> = tokens.iter().take(d).collect();
+        if let Some(target) = target_shape(&lhs)
+            && let Ok((name, params)) = check_target_names(&target)
+        {
+            define_target_names(&mut known, &name, &params);
+        }
+        scan = &tokens[d + 1..];
+    }
+    let mut calls: Vec<UnknownCall> = Vec::new();
+    for pair in scan.windows(2) {
+        let (name_tok, next) = (&pair[0], &pair[1]);
+        let TokenKind::Name(name) = &name_tok.kind else {
+            continue;
+        };
+        if next.kind != TokenKind::LParen || is_known_call_name(name, &known) {
+            continue;
+        }
+        // Without repeats: the first occurrence stands.
+        if calls.iter().any(|call| call.name == *name) {
+            continue;
+        }
+        calls.push(UnknownCall {
+            name: name.clone(),
+            span: name_tok.span.clone(),
+        });
+    }
+    calls
+}
+
+/// Whether `name` is a known call name, so no hint is offered for it: a built-in or
+/// unimplemented function, a constant or function alias, a before-`(` spelling, or a
+/// user-defined name.
+fn is_known_call_name(name: &str, known: &UserNames) -> bool {
+    is_builtin_function(name)
+        || is_unimplemented_function(name)
+        || canonical_constant(name).is_some()
+        || canonical_function(name).is_some()
+        || paren_function_spelling(name).is_some()
+        || known.get(name).is_some()
 }

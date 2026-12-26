@@ -920,32 +920,32 @@ fn expression_line(state: &mut AppState) -> Option<String> {
     Some(text)
 }
 
-/// The warnings [`diagnose`] has for the input `text` in the session's current parse context,
-/// joined by `; `; `None` when there are none. Computed before anything is appended, which
-/// changes the parse context — the author line's accept and the MCP requests' handlers both
-/// diagnose their texts this way.
+/// The warnings for the input `text` in the session's current parse context: what
+/// [`diagnose`] has, then the library hint of [`crate::library::hint`], joined by `; `;
+/// `None` when there are none. Computed before anything is appended, which changes the parse
+/// context — the author line's accept and the MCP requests' handlers both diagnose their
+/// texts this way.
 pub(crate) fn parse_warning(state: &AppState, text: &str) -> Option<String> {
-    let diagnostics = diagnose(text, &state.session.parse_context());
-    if diagnostics.is_empty() {
+    let ctx = state.session.parse_context();
+    let mut messages: Vec<String> = diagnose(text, &ctx).iter().map(|d| d.to_string()).collect();
+    if let Some(hint) = crate::library::hint(&ctx, text) {
+        messages.push(hint);
+    }
+    if messages.is_empty() {
         None
     } else {
-        Some(
-            diagnostics
-                .iter()
-                .map(|d| d.to_string())
-                .collect::<Vec<_>>()
-                .join("; "),
-        )
+        Some(messages.join("; "))
     }
 }
 
 /// `author.accept`: accepts the line (see [`author_line`]) — while the line edits a comment,
 /// by [`accept_edit`]; otherwise a comment is taken by [`accept_comment`], and any other line
 /// goes through [`append_typed`]: a parsed line is appended or guessed, then cleared and Home;
-/// a line that does not parse stays, in Author mode (the author line shows the error); a
-/// trailing `=` refused while a job runs keeps the line and the Author mode. The line's parse
-/// warning is diagnosed before the append: shown on the status line when no job starts,
-/// carried on the guess job's target when one does.
+/// a line that does not parse stays, in Author mode (the author line shows the error), with
+/// the library hint on the status line as a warning; a trailing `=` refused while a job runs
+/// keeps the line and the Author mode. The line's parse warning is diagnosed before the
+/// append: shown on the status line when no job starts, carried on the guess job's target
+/// when one does.
 fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(text) = expression_line(state) else {
         return Vec::new();
@@ -964,7 +964,13 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
             leave_author(state);
             effects
         }
-        Err(_) => Vec::new(),
+        Err(_) => {
+            // The line does not parse: the library hint still shows, as a warning.
+            if let Some(hint) = crate::library::hint(&state.session.parse_context(), &text) {
+                state.warn(hint);
+            }
+            Vec::new()
+        }
     }
 }
 
@@ -974,7 +980,8 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
 /// runs the whole accept is refused first — before the typed entry is appended — keeping the
 /// line and the Author mode; with nothing running, a trailing `=` cannot be refused, so its
 /// guess job starts at once (see [`parse_typed`]). The line's parse warning is diagnosed
-/// before the append and carried on the started job's target.
+/// before the append and carried on the started job's target; a line that does not parse
+/// shows the library hint on the status line as a warning, as [`accept_author`] does.
 fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(text) = expression_line(state) else {
         return Vec::new();
@@ -984,7 +991,13 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     }
     let warning = parse_warning(state, &text);
     match parse_typed(state, &text) {
-        Err(_) => Vec::new(),
+        Err(_) => {
+            // The line does not parse: the library hint still shows, as a warning.
+            if let Some(hint) = crate::library::hint(&state.session.parse_context(), &text) {
+                state.warn(hint);
+            }
+            Vec::new()
+        }
         Ok(Parsed::Appended(id)) => {
             leave_author(state);
             simplify_entry(state, registry, id, warning)

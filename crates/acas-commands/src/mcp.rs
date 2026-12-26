@@ -1188,7 +1188,9 @@ fn append_mcp(
 /// The plain MCP `append` — a text without a trailing `=` — and the `define`: parses `text`
 /// and appends it as an authored entry with `text` as its input, replying the new entry's
 /// `#n` line — or the parse error. `warning` is the text's parse warning, diagnosed by the
-/// caller before anything is appended; the replied line carries it as its last `warning:` line.
+/// caller before anything is appended; the replied line carries it as its last `warning:`
+/// line. A parse error carries the library hint as its last `warning:` line too: a line that
+/// does not parse still shows what the writer may have meant.
 fn append_typed(
     state: &mut AppState,
     text: &str,
@@ -1204,7 +1206,13 @@ fn append_typed(
             warning,
             reply,
         ),
-        Err(error) => send(reply, McpReply::Text(Err(error))),
+        Err(error) => {
+            let error = match crate::library::hint(&state.session.parse_context(), text) {
+                Some(hint) => format!("{error}\nwarning: {hint}"),
+                None => error,
+            };
+            send(reply, McpReply::Text(Err(error)));
+        }
     }
 }
 
