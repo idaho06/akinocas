@@ -6,7 +6,8 @@ mod common;
 use common::*;
 
 use acas_engine::{EngineError, EngineOp, EngineOutput, EngineResponse, SimplifyOptions};
-use acas_expr::{ParseContext, parse, print_canonical};
+use acas_expr::parser::{ParseContext, parse};
+use acas_expr::print_canonical;
 
 fn simplify(text: &str) -> EngineResponse {
     run_default(EngineOp::Simplify {
