@@ -256,7 +256,7 @@ fn a_list_with_an_inequality_is_one_region() {
         let expr = acas_expr::parser::parse(text, &Default::default()).expect("parses");
         assert_eq!(
             acas_plot::plot_targets(&expr).expect("targets"),
-            [expr.clone()],
+            std::slice::from_ref(&expr),
             "{text}"
         );
     }
