@@ -320,11 +320,14 @@ fn derivative_of_cube(var: &str) -> Expr {
 
 #[test]
 fn an_argument_replaces_the_parameter_that_is_also_a_binders_variable() {
-    // g(x) := diff(x^3, x): g(2) → diff(2^3, 2); g(y) → diff(y^3, y).
+    // g(x) := diff(x^3, x): g(2) is the derivative evaluated at 2; g(y) → diff(y^3, y).
     let defs = [(call("g", vec![sym("x")]), derivative_of_cube("x"))];
     assert_eq!(
         expand(&defs, &call("g", vec![int(2)])),
-        Ok(node(Head::Diff, vec![pow(int(2), int(3)), int(2), int(1)]))
+        Ok(func(
+            "iterate",
+            vec![derivative_of_cube("x"), sym("x"), int(2), int(1)]
+        ))
     );
     assert_eq!(
         expand(&defs, &call("g", vec![sym("y")])),
@@ -495,7 +498,7 @@ fn two_bound_variables_are_both_kept() {
 #[test]
 fn a_number_passed_for_the_bound_variable_is_substituted() {
     let defs = [("x", "3"), ("g(v)", "diff(v^3, v)")];
-    assert_expands(&defs, "g(2)", "diff(2^3, 2)");
+    assert_expands(&defs, "g(2)", "iterate(diff(v^3, v), v, 2, 1)");
     assert_expands(&defs, "g(x)", "diff(x^3, x)");
 }
 
@@ -627,31 +630,46 @@ const VALUES: [&str; 5] = ["3", "-1/2", "2*t", "x + 1", "pi"];
 
 #[test]
 fn every_binder_keeps_its_variable_for_a_value() {
-    // (body with the argument at `@` where it is outside the binding, …)
-    let body_of = |name: &str| match name {
-        "sum" => Some("@ + sum(x^2, x, 1, @)"),
-        "prod" => Some("@ + prod(x^2, x, 1, @)"),
-        "int" => Some("@ + int(x^2, x, 0, @)"),
-        "lim" => Some("@ + lim(x^2, x, @)"),
-        "vector" => Some("@ + vector(x^2, x, 1, @)"),
-        "iterate" => Some("@ + iterate(x^2, x, @, 2)"),
-        "iterates" => Some("@ + iterates(x^2, x, @, 2)"),
-        "solve" => Some("@ + solve(x^2 = 4, x)"),
-        // The open binders evaluate their variable at the value.
-        "diff" | "taylor" => None,
-        other => panic!("{other} is a binder with no case here"),
+    // For each binder: a definition body with `@` for the parameter outside the binding, and
+    // what a value at `@` expands to.
+    let case_of = |name: &str| {
+        let closed = |body: &'static str| (body, body.to_owned());
+        match name {
+            "sum" => closed("@ + sum(x^2, x, 1, @)"),
+            "prod" => closed("@ + prod(x^2, x, 1, @)"),
+            "lim" => closed("@ + lim(x^2, x, @)"),
+            "vector" => closed("@ + vector(x^2, x, 1, @)"),
+            "iterate" => closed("@ + iterate(x^2, x, @, 2)"),
+            "iterates" => closed("@ + iterates(x^2, x, @, 2)"),
+            "solve" => closed("@ + solve(x^2 = 4, x)"),
+            // A definite integral keeps its variable, an indefinite one is evaluated at the
+            // value.
+            "int" => (
+                "@ + int(x^2, x, 0, @) + int(x^3, x)",
+                "@ + int(x^2, x, 0, @) + iterate(int(x^3, x), x, @, 1)".to_owned(),
+            ),
+            "diff" => (
+                "@ + diff(x^2, x)",
+                "@ + iterate(diff(x^2, x), x, @, 1)".to_owned(),
+            ),
+            "taylor" => (
+                "@ + taylor(x^3, x, @, 2)",
+                "@ + iterate(taylor(x^3, x, @, 2), x, @, 1)".to_owned(),
+            ),
+            other => panic!("{other} is a binder with no case here"),
+        }
     };
     let names = acas_expr::names::CALCULUS_FUNCTIONS
         .iter()
         .chain(acas_expr::names::LIST_GENERATORS);
     for name in names {
-        let Some(body) = body_of(name) else { continue };
-        let definition = body.replace('@', "x");
+        let (definition, expected) = case_of(name);
+        let definition = definition.replace('@', "x");
         for value in VALUES {
             assert_expands(
                 &[("f(x)", &definition)],
                 &format!("f({value})"),
-                &body.replace('@', &format!("({value})")),
+                &expected.replace('@', &format!("({value})")),
             );
         }
     }
@@ -728,5 +746,71 @@ fn a_variable_slot_takes_the_value_as_text() {
         &[("total(u, k)", "sum(u, k, 1, 3)")],
         "total(x, 5)",
         "sum(x, 5, 1, 3)",
+    );
+}
+
+#[test]
+fn only_the_outermost_open_binder_is_evaluated_at_the_value() {
+    assert_expands(
+        &[("f(x)", "diff(x*diff(x^2, x), x)")],
+        "f(3)",
+        "iterate(diff(x*diff(x^2, x), x), x, 3, 1)",
+    );
+    // Inside a sum over the same name the derivative belongs to the sum.
+    assert_expands(
+        &[("f(x)", "sum(diff(x^2, x), x, 1, x)")],
+        "f(3)",
+        "sum(diff(x^2, x), x, 1, 3)",
+    );
+}
+
+#[test]
+fn an_open_binder_reached_through_another_function_is_evaluated_at_the_value() {
+    let slope = ("slope(u, t)", "diff(u, t)");
+    assert_expands(
+        &[slope, ("d(x)", "slope(x^2, x)")],
+        "d(3)",
+        "iterate(diff(x^2, x), x, 3, 1)",
+    );
+    assert_expands(
+        &[("g(t)", "diff(t^2, t)"), ("d(x)", "g(x) + x")],
+        "d(3)",
+        "iterate(diff(x^2, x), x, 3, 1) + 3",
+    );
+    // A function of the body that binds nothing expands inside the binder.
+    assert_expands(
+        &[("c(t)", "t^3"), ("dc(x)", "diff(c(x), x)")],
+        "dc(2)",
+        "iterate(diff(x^3, x), x, 2, 1)",
+    );
+}
+
+#[test]
+fn the_other_parameters_of_an_open_binder_are_pasted() {
+    let h = ("h(x, y)", "diff(x*y, x)");
+    assert_expands(&[h], "h(3, 2)", "iterate(diff(x*2, x), x, 3, 1)");
+    assert_expands(&[h], "h(3, y)", "iterate(diff(x*y, x), x, 3, 1)");
+    // A derivative keeps the name another argument uses.
+    assert_expands(&[h], "h(3, x + 1)", "iterate(diff(x*(x + 1), x), x, 3, 1)");
+    assert_expands(&[h], "h(x + 1, 2)", "iterate(diff(x*2, x), x, x + 1, 1)");
+    assert_expands(
+        &[("k(x, y)", "diff(x^2*y, x) + diff(y^2, y)")],
+        "k(3, 4)",
+        "iterate(diff(x^2*4, x), x, 3, 1) + iterate(diff(y^2, y), y, 4, 1)",
+    );
+    assert_expands(
+        &[("n(x, y)", "diff(diff(x^2*y^2, x), y)")],
+        "n(3, 4)",
+        "iterate(diff(iterate(diff(x^2*y^2, x), x, 3, 1), y), y, 4, 1)",
+    );
+}
+
+#[test]
+fn a_variable_slot_of_a_derivative_stays_textual() {
+    // `slope` only names its variable: a value there is no point to evaluate at.
+    assert_expands(
+        &[("slope(u, t)", "diff(u, t)")],
+        "slope(x^2, 3)",
+        "diff(x^2, 3)",
     );
 }

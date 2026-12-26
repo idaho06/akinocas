@@ -321,19 +321,56 @@ fn a_function_argument_replaces_the_parameter_inside_a_binder() {
         "declare_function",
         json!({"name": "h", "params": ["k"], "body": "sum(k^2, k, 1, 3)"}),
     );
-    // A name as the argument gives the derivative or the sum. A number cannot be the index,
-    // which stays, and there is no variable to differentiate, so that call stays
-    // unevaluated.
+    // A name as the argument gives the derivative or the sum. A number cannot be a binder's
+    // variable: the derivative is evaluated at it, and the index stays.
     let text = chat.ok("simplify", json!({"expr": "g(y)"}));
     assert!(text.contains("3*y^2"), "{text}");
     let text = chat.ok("simplify", json!({"expr": "g(2)"}));
-    assert!(text.contains("diff(8, 2)"), "{text}");
+    assert!(text.contains("12"), "{text}");
     let text = chat.ok("simplify", json!({"expr": "h(y)"}));
     assert!(text.contains("14"), "{text}");
     let text = chat.ok("simplify", json!({"expr": "h(5)"}));
     assert!(text.contains("14"), "{text}");
     // The imaginary unit cannot be a binder's variable.
     assert!(chat.tool("simplify", json!({"expr": "g(i)"})).error);
+}
+
+#[test]
+fn a_derivative_in_a_function_body_is_evaluated_at_the_argument() {
+    let mut chat = Chat::new();
+    for (name, params, body) in [
+        ("c", vec!["x"], "x^3"),
+        ("g", vec!["x"], "diff(c(x), x)"),
+        ("slope", vec!["u", "t"], "diff(u, t)"),
+        ("d", vec!["x"], "slope(x^2, x)"),
+        ("n", vec!["x", "y"], "diff(diff(x^2 y^2, x), y)"),
+        ("a", vec!["x"], "int(x^2, x)"),
+        ("t", vec!["x"], "taylor(e^x, x, 0, 2)"),
+        ("u", vec!["x"], "int(x^x, x)"),
+    ] {
+        chat.ok(
+            "declare_function",
+            json!({"name": name, "params": params, "body": body}),
+        );
+    }
+    for (expr, expected) in [
+        ("g(2)", "12"),
+        ("g(2s)", "12*s^2"),
+        ("d(3)", "6"),
+        ("n(3, 4)", "48"),
+        ("a(3)", "9"),
+        ("t(2)", "5"),
+        ("vector(g(k), k, 3)", "[3, 12, 27]"),
+        ("sum(g(k), k, 1, 3)", "42"),
+        ("u(3)", "iterate(int(x^x, x), x, 3, 1)"),
+    ] {
+        let text = chat.ok("simplify", json!({"expr": expr}));
+        assert!(text.starts_with(expected), "{expr}: {text}");
+    }
+    let text = chat.ok("solve", json!({"expr": "g(s) = 12", "vars": ["s"]}));
+    assert!(text.contains("s = 2") && text.contains("s = -2"), "{text}");
+    let text = chat.ok("check", json!({"expr": "g(2) = 12"}));
+    assert!(text.contains("true"), "{text}");
 }
 
 #[test]
