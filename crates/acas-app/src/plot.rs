@@ -485,7 +485,7 @@ mod tests {
 
     #[test]
     fn a_curve_keeps_its_session_colour_when_an_earlier_one_fails_to_compile() {
-        let curves = [curve("x<1"), curve("x^2"), curve("x+1")];
+        let curves = [curve("x /= 1"), curve("x^2"), curve("x+1")];
         assert!(
             classify(&curves[0].expr).is_err(),
             "an inequality does not plot"
