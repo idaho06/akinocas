@@ -26,6 +26,9 @@ use crate::context::{
 /// The note for a relation with an undefined side.
 const UNDEFINED: &str = "undefined";
 
+/// The note for a relation between infinities that no comparison of values decides.
+const INFINITE: &str = "both sides are infinite";
+
 /// A relation's solution set in one variable, as a function pointer (see [`by_range`]).
 type SetSolver = fn(&Ex, &Ex) -> SetEx;
 
@@ -157,6 +160,9 @@ fn check_eq(
     let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx)? else {
         return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
     };
+    if incomparable(&lhs_ex, &rhs_ex) {
+        return Ok(Verdict::Undecided(INFINITE.to_owned()));
+    }
     let difference = lhs_ex.clone() - rhs_ex.clone();
     let equal = lhs_ex.equals(&rhs_ex);
     let identity = Equation::new(lhs_ex, rhs_ex).is_identity();
@@ -249,6 +255,9 @@ fn check_ne(
     let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx)? else {
         return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
     };
+    if incomparable(&lhs_ex, &rhs_ex) {
+        return Ok(Verdict::Undecided(INFINITE.to_owned()));
+    }
     if has_free_variable(expr) {
         return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, settings));
     }
@@ -283,6 +292,9 @@ fn check_order(
     let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx)? else {
         return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
     };
+    if incomparable(&lhs_ex, &rhs_ex) {
+        return Ok(Verdict::Undecided(INFINITE.to_owned()));
+    }
     if has_free_variable(expr) {
         return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, settings));
     }
@@ -387,6 +399,27 @@ fn by_range(expr: &Expr, settings: &EvalSettings) -> Option<Verdict> {
 /// not undefined.
 pub(crate) fn is_undefined(side: &Ex) -> bool {
     side.to_tree() == ExprTree::NaN
+}
+
+/// Whether both sides are infinite in a way that leaves open which is larger, or whether they
+/// are equal: infinities of one sign, or the undirected infinity against any infinity. `inf`
+/// against `-inf` is not such a pair.
+fn incomparable(lhs: &Ex, rhs: &Ex) -> bool {
+    match (infinity(&lhs.to_tree()), infinity(&rhs.to_tree())) {
+        (Some(lhs), Some(rhs)) => lhs == rhs || [lhs, rhs].contains(&ExprTree::ComplexInfinity),
+        _ => false,
+    }
+}
+
+/// The infinity a converted side is, or the one a sum holds as a term (`x + inf`).
+fn infinity(tree: &ExprTree) -> Option<ExprTree> {
+    match tree {
+        ExprTree::Infinity | ExprTree::NegInfinity | ExprTree::ComplexInfinity => {
+            Some(tree.clone())
+        }
+        ExprTree::Add { terms } => terms.iter().find_map(infinity),
+        _ => None,
+    }
 }
 
 /// Converts both sides of a relation; `None` when either side is NaN, so the caller is

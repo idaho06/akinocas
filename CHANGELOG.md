@@ -34,6 +34,9 @@
 
 ### Fixed
 
+- `check` no longer compares infinities as values: `inf = inf + 1`, `1/0 = -1/0` and
+  `sec(pi/2) = csc(0)` answered `true`, and are now undecided, "both sides are infinite".
+  `inf = -inf` and an infinity against a number stay `false`.
 - A `piecewise` condition with an undefined side, such as `0/0 = 0/0`, is decided by no command.
   `check(piecewise(1, 0/0 = 0/0, 2) = 2)` answered `true`, `int` and `sum` took one of the cases,
   and Approximate and Expand dropped or rewrote the condition. `solve` and the matrix functions decided
