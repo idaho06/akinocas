@@ -227,7 +227,7 @@ fn a_generator_keeps_its_values_when_an_open_binder_on_its_variable_stays() {
     // Substituting a value cannot reach inside the binder, so the call is left as typed.
     for text in [
         "iterate(int(x^x, x), x, 3, 1)",
-        "iterate(1 + int(x^x, x), x, 3, 2)",
+        "iterate(int(x^x, x) + 1, x, 3, 2)",
         "iterate(int(x^x, x), x, t, 1)",
         "iterate(taylor(floor(x), x, 0, 2), x, 3, 1)",
         "iterates(int(x^x, x), x, 3, 2)",
