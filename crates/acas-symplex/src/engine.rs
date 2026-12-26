@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use acas_engine::{
-    AngleUnit, CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput,
+    AngleUnit, Branch, CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput,
     EngineRequest, EngineResponse, Env, EvalSettings, Precision, SimplifyOptions,
 };
 use acas_expr::build::sym;
@@ -183,6 +183,25 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
         for warning in ops::special_values::warnings(&asked, settings) {
             warnings.push(format_special_warning(warning, &rescaled, radian.as_ref()));
         }
+    }
+    // The warnings for an answer a reader may not expect: a result unbounded or undefined
+    // though the expression as asked is neither, and a principal root where a real one exists.
+    // Approximate and Check count as Branch Principal.
+    let (special_values, real_roots) = match &op {
+        EngineOp::Simplify { options, .. } => (true, options.branch == Branch::Principal),
+        EngineOp::Expand { .. } | EngineOp::Factor { .. } => (true, false),
+        EngineOp::Approximate { .. } => (true, true),
+        EngineOp::Check(_) => (false, true),
+        _ => (false, false),
+    };
+    if special_values {
+        warnings.extend(ops::student_warnings::special_value_warnings(
+            &asked,
+            &output.results,
+        ));
+    }
+    if real_roots {
+        warnings.extend(ops::student_warnings::real_root_warnings(&asked, settings));
     }
     if !warnings.is_empty() {
         warnings.extend(output.warning.take());

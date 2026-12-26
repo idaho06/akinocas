@@ -64,7 +64,7 @@ fn known_names_in_character_mode() {
         assert!(is_character_mode_name(name, &u), "{name}");
     }
     for name in [
-        "xi", "nu", "eta", "chi", "psi", "zeta", "rho", "x", "abc", "arcsin", "Sx", "si",
+        "xi", "nu", "eta", "chi", "psi", "zeta", "rho", "x", "abc", "sen", "tg", "Sx", "si",
     ] {
         assert!(!is_character_mode_name(name, &u), "{name}");
     }

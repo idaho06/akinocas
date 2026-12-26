@@ -94,8 +94,14 @@ fn the_sign_of_a_parameter_decides_the_infinity() {
 
 #[test]
 fn a_divergence_whose_sign_is_not_provable_stays_an_echo() {
+    // A pole inside the interval is named next to the integral that stays.
+    let pole = output("int(1/x, x, -1, 1)", &[]);
+    assert_eq!(print_canonical(&pole.results[0]), "int(1/x, x, -1, 1)");
+    assert_eq!(
+        pole.warning.as_deref(),
+        Some("the integrand is not defined at x = 0 inside the interval")
+    );
     for text in [
-        "int(1/x, x, -1, 1)",
         "int(x, x, -inf, inf)",
         "int(sin(x), x, 0, inf)",
         "int(x^n, x, 1, inf)",

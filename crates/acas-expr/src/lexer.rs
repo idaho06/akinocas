@@ -4,8 +4,9 @@
 //! variables in character mode is the parser's job. An arbitrary constant — `@` followed by ASCII
 //! digits (`@1`, `@007`) — and an integer parameter — `@n` followed by ASCII digits (`@n1`,
 //! `@n12`) — are also one name token each, and never split. A `.` followed by a digit starts a
-//! decimal literal; a `.` that directly follows a name, `)` or `]` is the product operator,
-//! exactly as `*`; any other `.` is a malformed number.
+//! decimal literal; a `.` that directly follows a name, `)`, `]` or a superscript power (`²`/`³`,
+//! which holds no decimal point) is the product operator, exactly as `*`; any other `.` is a
+//! malformed number.
 //!
 //! Numbers are read in the base `radix` (2..=36): a token that starts with an ASCII digit is a
 //! number and continues over every ASCII alphanumeric digit of the base and one `.` followed by
@@ -50,7 +51,7 @@ pub enum TokenKind {
     Plus,
     /// `-` or `−`
     Minus,
-    /// `*`, `·`, `×`, or a `.` between two operands (`m.m` = `m·m`)
+    /// `*`, `·`, `×`, or a `.` between two operands (`m.m` = `m·m`, `m².v` = `m²·v`)
     Star,
     /// `/`
     Slash,
@@ -186,8 +187,8 @@ pub fn lex(input: &str, radix: u32) -> Result<Vec<Token>, LexError> {
         } else {
             let kind = match c {
                 // A `.` that cannot start a number and directly follows a token that can end
-                // an operand is the product, exactly as `*`: `m.m`, `(a+b).(c+d)`.
-                '.' if dot_is_product(tokens.last(), space_before) => lexer.dot_product(),
+                // an operand is the product, exactly as `*`: `m.m`, `(a+b).(c+d)`, `m².v`.
+                '.' if dot_is_product(&tokens, space_before) => lexer.dot_product(),
                 _ if is_name_start(c) => lexer.name()?,
                 // `@` followed by a digit starts an arbitrary constant name, `@n` followed by
                 // a digit an integer parameter name; any other `@` falls through to `operator`,
@@ -214,7 +215,7 @@ pub fn lex(input: &str, radix: u32) -> Result<Vec<Token>, LexError> {
 
 /// The value of `c` as a digit of `base` (2..=36): `0`-`9`, then `a`-`z` in either case with
 /// `a` = 10. `None` when `c` is not a digit of the base.
-fn digit_value(c: char, base: u32) -> Option<u32> {
+pub(crate) fn digit_value(c: char, base: u32) -> Option<u32> {
     let value = c.to_digit(36)?;
     (value < base).then_some(value)
 }
@@ -255,7 +256,7 @@ fn superscript_power(c: char) -> Option<u32> {
 
 /// Whether `c` can start a name: a letter, except the superscript/subscript and modifier
 /// letters, which are never name characters and fall through to `operator`.
-fn is_name_start(c: char) -> bool {
+pub(crate) fn is_name_start(c: char) -> bool {
     c.is_alphabetic() && !is_superscript_or_modifier(c)
 }
 
@@ -264,17 +265,34 @@ fn is_name_char(c: char) -> bool {
     is_name_start(c) || c.is_ascii_digit() || c == '_'
 }
 
-/// Whether a `.` after `tok` is the product operator rather than a malformed number: `tok`
-/// must be a token that can end an operand — a name, `)` or `]`, with or without whitespace
-/// between them (whitespace never becomes a token) — or a number with whitespace before the
-/// dot (`2 . [1, 2]`). A number touching the dot keeps the error (`2.[1, 2]`): there the dot
-/// reads as the number's own decimal point.
-fn dot_is_product(tok: Option<&Token>, space_before: bool) -> bool {
-    match tok.map(|t| &t.kind) {
+/// Whether a `.` after the last token of `tokens` is the product operator rather than a
+/// malformed number: the last token must be one that can end an operand — a name, `)` or `]`,
+/// with or without whitespace between them (whitespace never becomes a token) — or a number
+/// with whitespace before the dot (`2 . [1, 2]`). A number touching the dot keeps the error
+/// (`2.[1, 2]`): there the dot reads as the number's own decimal point. A superscript power
+/// ends in an `Int` too, but a superscript holds no decimal point, so the dot after it is the
+/// product (`m².v`), while a typed exponent keeps the error (`m^2.v`).
+fn dot_is_product(tokens: &[Token], space_before: bool) -> bool {
+    match tokens.last().map(|t| &t.kind) {
         Some(TokenKind::Name(_) | TokenKind::RParen | TokenKind::RBracket) => true,
+        Some(TokenKind::Int(_)) if ends_in_superscript(tokens) => true,
         Some(TokenKind::Int(_) | TokenKind::Decimal(_)) => space_before,
         _ => false,
     }
+}
+
+/// Whether the last token is the `Int` of a `²`/`³` power: a superscript lexes as a `Caret` and
+/// an `Int` that both span the superscript char itself, while a typed `^2` spans its two chars,
+/// so equal spans mark the superscript.
+fn ends_in_superscript(tokens: &[Token]) -> bool {
+    if tokens.len() < 2 {
+        return false;
+    }
+    let caret = &tokens[tokens.len() - 2];
+    let int = &tokens[tokens.len() - 1];
+    caret.kind == TokenKind::Caret
+        && matches!(int.kind, TokenKind::Int(_))
+        && caret.span == int.span
 }
 
 /// Whether `c` is a superscript, subscript or modifier letter: U+2070..=U+209F (superscripts
@@ -732,7 +750,9 @@ impl<'a> Lexer<'a> {
 
     /// Consumes the `.` at the cursor and returns it as the product operator
     /// ([`TokenKind::Star`]): the dot is not followed by a digit, so it cannot start a
-    /// decimal, and it directly follows a token that can end an operand.
+    /// decimal, and it directly follows a token that can end an operand — a name, `)`, `]`, a
+    /// number with whitespace before the dot, or the `Int` of a `²`/`³` power, which holds no
+    /// decimal point.
     fn dot_product(&mut self) -> TokenKind {
         self.bump();
         TokenKind::Star

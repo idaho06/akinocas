@@ -247,8 +247,11 @@ pub fn canonical_constant(name: &str) -> Option<&'static str> {
 
 /// The input aliases of the built-in functions and the canonical function each stands for:
 /// `conjugate` is `conj`, `arg` is `phase`, `rref` is `row_reduce`, `eigenvects` is
-/// `eigenvectors`, and the spellings `dif`, `product` and `erfc` are `diff`, `prod` and `Erfc`.
-/// The AST never holds an alias: the parser normalizes it to the canonical name.
+/// `eigenvectors`, the spellings `dif`, `product` and `erfc` are `diff`, `prod` and `Erfc`,
+/// and the inverse functions take the spellings `arcsin` to `arctanh` and `arsinh`, `arcosh`,
+/// `artanh` for `asin` to `atanh` and `asinh`, `acosh`, `atanh`. The AST never holds an
+/// alias: the parser normalizes it to the canonical name, so an alias is reserved like the
+/// function it stands for and every output prints the canonical name.
 pub const FUNCTION_ALIASES: &[(&str, &str)] = &[
     ("conjugate", "conj"),
     ("arg", "phase"),
@@ -257,6 +260,18 @@ pub const FUNCTION_ALIASES: &[(&str, &str)] = &[
     ("dif", "diff"),
     ("product", "prod"),
     ("erfc", "Erfc"),
+    ("arcsin", "asin"),
+    ("arccos", "acos"),
+    ("arctan", "atan"),
+    ("arccot", "acot"),
+    ("arcsec", "asec"),
+    ("arccsc", "acsc"),
+    ("arcsinh", "asinh"),
+    ("arccosh", "acosh"),
+    ("arctanh", "atanh"),
+    ("arsinh", "asinh"),
+    ("arcosh", "acosh"),
+    ("artanh", "atanh"),
 ];
 
 /// The canonical function for the alias `name` (`conjugate` → `conj`), or `None` when
@@ -272,6 +287,22 @@ fn canonical_alias<'a>(aliases: &[(&'a str, &'a str)], name: &str) -> Option<&'a
         .iter()
         .find(|(alias, _)| *alias == name)
         .map(|(_, canonical)| *canonical)
+}
+
+/// The input spellings of `sin`, `tan` and `cot` that name the function only directly
+/// before `(`: `sen`, `tg` and `ctg`. Unlike the function aliases ([`FUNCTION_ALIASES`])
+/// they are not reserved — the user can define them, and a definition wins over the
+/// spelling — and they are not known names in character mode, so anywhere but directly
+/// before `(` the letters stay letters (`tg` = `t·g`). Directly before `(` the parser
+/// reads the spelling as the canonical function, at the end of a longer letter run in
+/// character mode too (`xtg(x)` = `x·tan(x)`), so the AST never holds a spelling.
+pub const PAREN_FUNCTION_SPELLINGS: &[(&str, &str)] =
+    &[("sen", "sin"), ("tg", "tan"), ("ctg", "cot")];
+
+/// The canonical function of the before-`(` spelling `name` (`tg` → `tan`), or `None`
+/// when `name` is not one of [`PAREN_FUNCTION_SPELLINGS`].
+pub(crate) fn paren_function_spelling(name: &str) -> Option<&'static str> {
+    canonical_alias(PAREN_FUNCTION_SPELLINGS, name)
 }
 
 /// The declaration domains as stored in child 1 of a `Declare` node, lowercase

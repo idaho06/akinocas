@@ -219,6 +219,22 @@ fn eval_integral(
                 if let Some(answer) = shifted_answer(node, body, var, settings)? {
                     return Ok(answer);
                 }
+                // The integral stays unevaluated: name the points inside the interval where
+                // the integrand is not defined, when the bounds are numeric and symplex can
+                // list them.
+                if free_names(lo).is_empty()
+                    && free_names(hi).is_empty()
+                    && let Some(warning) = super::student_warnings::pole_warning(
+                        &ctx,
+                        &parts[0],
+                        &sym,
+                        name.as_str(),
+                        &parts[1],
+                        &parts[2],
+                    )
+                {
+                    warnings.push(warning);
+                }
             }
             Ok(expr)
         }

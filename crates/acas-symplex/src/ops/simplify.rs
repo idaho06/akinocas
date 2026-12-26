@@ -310,7 +310,7 @@ fn principal_value(node: &Expr) -> Result<Expr, EngineError> {
 /// Real's value of a numeric root with exponent `p/q` and an odd root index `q`:
 /// `(base.real_root(q))^p`, which the engine evaluates exactly on a numeric base
 /// (`(-8)^(1/3)` → `-2`, `(-8)^(2/3)` → `4`).
-fn real_value(node: &Expr, exp: &BigRational) -> Result<Expr, EngineError> {
+pub(crate) fn real_value(node: &Expr, exp: &BigRational) -> Result<Expr, EngineError> {
     let (base, _) = pow_parts(node).ok_or_else(|| {
         EngineError::Internal("a numeric root of a negative number is a Pow node".to_owned())
     })?;
@@ -346,7 +346,7 @@ fn pow_parts(expr: &Expr) -> Option<(&Expr, &Expr)> {
 /// A "numeric root of a negative number": a `Pow` node with no symbol leaf, a negative numeric
 /// base and a non-integer rational exponent `p/q`. Returns the exponent's value. The exponent
 /// is `Div(p, q)` as typed, or `Rational(p/q)` after a conversion round trip.
-fn numeric_root(expr: &Expr) -> Option<BigRational> {
+pub(crate) fn numeric_root(expr: &Expr) -> Option<BigRational> {
     let (base, exp) = pow_parts(expr)?;
     if has_symbol(expr) {
         return None;

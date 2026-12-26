@@ -10,13 +10,17 @@ use crate::ast::{
     BoundValue, ChainKind, Expr, Head, Name, bound_value, build, interval_of_ends, range_end,
 };
 use crate::error::{Hint, ParseError, ParseErrorKind};
-use crate::lexer::{Token, TokenKind, contains_declare_operator, lex};
+use crate::lexer::{
+    LexError, LexErrorKind, Token, TokenKind, contains_declare_operator, digit_value,
+    is_name_start, lex,
+};
 use crate::names::{
-    CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, PIECEWISE_FUNCTION, TRANSPOSE_FUNCTION,
-    UserName, UserNames, builtin_accepts, canonical_constant, canonical_function, constant_meaning,
-    greek_letter_name, is_binder_function, is_builtin_function, is_if_function,
-    is_non_character_mode_greek, is_piecewise_function, is_solve_function,
-    is_unimplemented_function, needs_parentheses, split_character_mode,
+    CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, PAREN_FUNCTION_SPELLINGS, PIECEWISE_FUNCTION,
+    TRANSPOSE_FUNCTION, UserName, UserNames, builtin_accepts, canonical_constant,
+    canonical_function, constant_meaning, greek_letter_name, is_binder_function,
+    is_builtin_function, is_if_function, is_non_character_mode_greek, is_piecewise_function,
+    is_solve_function, is_unimplemented_function, needs_parentheses, paren_function_spelling,
+    split_character_mode,
 };
 use crate::normal::are_matrix_rows;
 use crate::relation::{self, is_relation, is_relation_or_chain};
@@ -211,7 +215,8 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
             if contains_declare_operator(input) {
                 return Err(bad_declaration(0..input.len()));
             }
-            return Err(err.into());
+            let hint = malformed_number_hint(input, &err, ctx.radix_in);
+            return Err(ParseError { hint, ..err.into() });
         }
     };
     // A `:∈` switches to declaration parsing: a declaration is only the whole input.
@@ -246,22 +251,53 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
     Ok(expr)
 }
 
+/// The hint for a lex error on `input`: a malformed number made of digits of the base `radix`
+/// and a `.` — the dot is the last char of the error span — directly followed by a name, `(` or
+/// `[` (`2.v`, `2.(a+b)`, `m^2.v`) reads as a product with `*` in the dot's place, so the hint
+/// is the whole input with that `.` replaced by `*`. A trailing `.` (`1.`) has nothing after it
+/// and gets no hint, and neither does a dot with no digits before it (`.a`).
+fn malformed_number_hint(input: &str, err: &LexError, radix: u32) -> Option<Hint> {
+    if err.kind != LexErrorKind::BadNumber {
+        return None;
+    }
+    let digits = input.get(err.span.clone())?.strip_suffix('.')?;
+    if digits.is_empty() || !digits.chars().all(|c| digit_value(c, radix).is_some()) {
+        return None;
+    }
+    let next = input.get(err.span.end..)?.chars().next()?;
+    if !is_name_start(next) && !matches!(next, '(' | '[') {
+        return None;
+    }
+    let dot = err.span.end - 1;
+    Some(Hint::Write(format!(
+        "{}*{}",
+        &input[..dot],
+        &input[dot + 1..]
+    )))
+}
+
 /// Whether implicit multiplication binds tighter than `*` and `/` (level 4b).
 fn is_tight(ctx: &ParseContext) -> bool {
     ctx.implicit_mul == ImplicitMul::Tight
 }
 
-/// In character mode (and outside the canonical context) every `Name` token is split into
-/// its parts; otherwise the tokens are returned unchanged.
+/// Outside the canonical context, prepares the tokens for the parser: in character mode
+/// every `Name` token is split into its parts ([`split_name_tokens`]), and in word mode a
+/// before-`(` spelling directly before `(` is read as its function
+/// ([`spell_name_tokens`]). The canonical context keeps every name as typed, so stored
+/// text keeps the typed names of user functions.
 fn prepare_tokens(
     tokens: Vec<Token>,
     ctx: &ParseContext,
     names: &UserNames,
     canonical: bool,
 ) -> Vec<Token> {
+    if canonical {
+        return tokens;
+    }
     match ctx.input_mode {
-        InputMode::Character if !canonical => split_name_tokens(tokens, names),
-        _ => tokens,
+        InputMode::Character => split_name_tokens(tokens, names),
+        InputMode::Word => spell_name_tokens(tokens, names),
     }
 }
 
@@ -313,17 +349,7 @@ fn parse_definition(
     let (name, params) = check_target_names(&def_target)?;
     // The right side knows the defined name and the parameters.
     let mut names = ctx.user_names.clone();
-    let kind = if params.is_empty() {
-        UserName::Variable
-    } else {
-        UserName::Function {
-            arity: params.len(),
-        }
-    };
-    names.define(name.clone(), kind);
-    for (param, _) in &params {
-        names.define(param.clone(), UserName::Variable);
-    }
+    define_target_names(&mut names, &name, &params);
     let rhs = prepare_tokens(
         tokens.into_iter().skip(d + 1).collect(),
         ctx,
@@ -347,7 +373,7 @@ fn parse_definition(
 }
 
 /// Whether the token at index `d` sits at the top level: the brackets before it balance.
-fn at_top_level(tokens: &[Token], d: usize) -> bool {
+pub(crate) fn at_top_level(tokens: &[Token], d: usize) -> bool {
     let mut depth: i64 = 0;
     for tok in tokens.iter().take(d) {
         match tok.kind {
@@ -555,9 +581,9 @@ fn parse_bound(
 
 /// A normalized left-side name of a definition with its token span: the defined name or one
 /// parameter of `f(x, …)`.
-type DefName = (String, Range<usize>);
+pub(crate) type DefName = (String, Range<usize>);
 /// The left side of `:=` with its names as lexed, before they are normalized and checked.
-struct DefinitionTarget {
+pub(crate) struct DefinitionTarget {
     /// The defined name (a Greek letter not yet stored by its name).
     name: String,
     /// Span of the defined name's token.
@@ -577,7 +603,7 @@ fn define_not_top_level(span: Range<usize>) -> ParseError {
 
 /// The `Name` or `Name ( Name {, Name} )` shape of the left side of `:=`, or `None` if the
 /// tokens have any other shape (at least one parameter, so `f()` is not a definition target).
-fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
+pub(crate) fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
     let name_tok = lhs.first()?;
     let TokenKind::Name(name) = &name_tok.kind else {
         return None;
@@ -619,7 +645,9 @@ fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
 /// gives `NotImplemented`, a built-in or reserved constant `ReservedName`, a parameter
 /// equal to an earlier parameter `DuplicateParameter`. The parameters come back with their
 /// token spans.
-fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<DefName>), ParseError> {
+pub(crate) fn check_target_names(
+    target: &DefinitionTarget,
+) -> Result<(String, Vec<DefName>), ParseError> {
     check_reserved(&target.name, &target.name_span)?;
     let name = normalize_name(&target.name);
     let mut params: Vec<DefName> = Vec::with_capacity(target.params.len());
@@ -636,6 +664,23 @@ fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<DefName>
         params.push((param, span.clone()));
     }
     Ok((name, params))
+}
+
+/// Records the defined name and its parameters in `known`, as the right side of `:=` knows
+/// them: the name as a variable, or as a function of the parameters' arity when it has
+/// parameters, and each parameter as a variable.
+pub(crate) fn define_target_names(known: &mut UserNames, name: &str, params: &[DefName]) {
+    let kind = if params.is_empty() {
+        UserName::Variable
+    } else {
+        UserName::Function {
+            arity: params.len(),
+        }
+    };
+    known.define(name, kind);
+    for (param, _) in params {
+        known.define(param.clone(), UserName::Variable);
+    }
 }
 
 /// `name` with a single Greek letter replaced by its name (`α` → `alpha`), a constant
@@ -1498,7 +1543,9 @@ impl<'a> Parser<'a> {
         if let Some(next) = self.peek()
             && self.ambiguous_after_simple_arg(next)
         {
-            let hint = self.ambiguous_hint(&span, &arg_span, next);
+            let hint = self
+                .log_base_hint(&span, &arg_span, next)
+                .or_else(|| self.ambiguous_hint(&span, &arg_span, next));
             return Err(ParseError {
                 kind: ParseErrorKind::AmbiguousArgument,
                 span: span.start..next.span.end,
@@ -1534,6 +1581,48 @@ impl<'a> Parser<'a> {
             }
             _ => false,
         }
+    }
+
+    /// The hint for an input that reads as `log10(u)` or `log2(u)`: in character mode the run
+    /// splits into `log` and the number `10`/`2`, which [`Self::simple_call`] takes as the
+    /// simple argument, and the `(` after it makes that argument ambiguous. The intended call
+    /// is `log(u, 10)`/`log(u, 2)` with `u` as typed between the parentheses. `span` is the
+    /// `log` token's and `arg_span` the number's — they must touch, so `log 10(u)` keeps the
+    /// ambiguous-argument hint — and `next` is the `(`. `None` for any other shape.
+    fn log_base_hint(
+        &self,
+        span: &Range<usize>,
+        arg_span: &Range<usize>,
+        next: &Token,
+    ) -> Option<Hint> {
+        if next.kind != TokenKind::LParen
+            || arg_span.start != span.end
+            || self.text(span.clone())? != "log"
+        {
+            return None;
+        }
+        let base = match self.text(arg_span.clone())? {
+            "10" => "10",
+            "2" => "2",
+            _ => return None,
+        };
+        // The typed text between the `(` and its matching `)`.
+        let mut depth = 0usize;
+        for tok in &self.tokens[self.pos..] {
+            match tok.kind {
+                TokenKind::LParen => depth += 1,
+                TokenKind::RParen => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        let inner = self.text(next.span.end..tok.span.start)?;
+                        return (!inner.is_empty())
+                            .then(|| Hint::Write(format!("log({inner}, {base})")));
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
     }
 
     /// The hint for an `AmbiguousArgument` error after the simple argument `arg_span` of the
@@ -1663,44 +1752,119 @@ fn node_count(expr: &Expr) -> usize {
 /// In character mode, replaces every `Name` token by one token per part of
 /// [`split_character_mode`]. A part's span is its range shifted by the original token's
 /// span start, so spans index the original input; only the first part keeps the original token's
-/// `space_before`. One name stays whole: a built-in function that is also a Greek name outside
-/// the character-mode set (`chi`, see [`is_non_character_mode_greek`]) directly before `(`, so
-/// the parser reads `chi(1, 2, 3)` as the call, exactly as in word mode; anywhere else `chi`
-/// splits into the letters c·h·i (`2chi` = 2·c·h·i).
-fn split_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
+/// `space_before`. Two readings happen only directly before `(`:
+///
+/// - a built-in function that is also a Greek name outside the character-mode set (`chi`, see
+///   [`is_non_character_mode_greek`]) stays one name, so the parser reads `chi(1, 2, 3)` as the
+///   call, exactly as in word mode; anywhere else `chi` splits into the letters c·h·i
+///   (`2chi` = 2·c·h·i);
+/// - a run ending in a before-`(` spelling ([`PAREN_FUNCTION_SPELLINGS`]: `sen`, `tg`, `ctg`)
+///   splits into the parts of the run before the spelling and one token carrying the canonical
+///   function name over the spelling's bytes, so `xtg(x)` reads `x·tan(x)`; a user-defined
+///   spelling or run keeps its meaning, and anywhere but before `(` the letters stay letters
+///   (`tg` = `t·g`).
+pub(crate) fn split_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
     let mut out = Vec::with_capacity(tokens.len());
     let mut tokens = tokens.into_iter().peekable();
     while let Some(tok) = tokens.next() {
-        match tok.kind {
-            TokenKind::Name(word)
-                if is_builtin_function(&word)
-                    && is_non_character_mode_greek(&word)
-                    && matches!(
-                        tokens.peek().map(|next| &next.kind),
-                        Some(TokenKind::LParen)
-                    ) =>
-            {
-                out.push(Token {
-                    kind: TokenKind::Name(word),
-                    span: tok.span,
-                    space_before: tok.space_before,
-                });
-            }
+        let before_paren = matches!(
+            tokens.peek().map(|next| &next.kind),
+            Some(TokenKind::LParen)
+        );
+        match &tok.kind {
             TokenKind::Name(word) => {
-                for (i, range) in split_character_mode(&word, user).into_iter().enumerate() {
-                    let part = &word[range.clone()];
+                if before_paren && is_builtin_function(word) && is_non_character_mode_greek(word) {
+                    out.push(tok);
+                } else if before_paren
+                    && let Some((spelling, canonical)) = spelling_at_end(word, user)
+                {
+                    // The run before the spelling splits as usual; the spelling itself becomes
+                    // one token with the canonical function name, spanning the spelling's bytes.
+                    let prefix_len = word.len() - spelling.len();
+                    let prefix = &word[..prefix_len];
+                    let ranges = split_character_mode(prefix, user);
+                    let spaced = ranges.is_empty() && tok.space_before;
+                    push_name_parts(&mut out, &tok, prefix, &ranges);
                     out.push(Token {
-                        kind: part_kind(part),
-                        span: (tok.span.start + range.start)..(tok.span.start + range.end),
-                        space_before: i == 0 && tok.space_before,
+                        kind: TokenKind::Name(canonical.to_string()),
+                        span: (tok.span.start + prefix_len)..tok.span.end,
+                        space_before: spaced,
                     });
+                } else {
+                    let ranges = split_character_mode(word, user);
+                    push_name_parts(&mut out, &tok, word, &ranges);
                 }
             }
-            kind => out.push(Token {
-                kind,
-                span: tok.span,
-                space_before: tok.space_before,
-            }),
+            _ => out.push(tok),
+        }
+    }
+    out
+}
+
+/// Pushes one token per part of `ranges` — byte ranges of `word` — each spanning its range
+/// shifted by `tok`'s span start, so spans index the original input; only the first part
+/// keeps `tok`'s `space_before`.
+fn push_name_parts(out: &mut Vec<Token>, tok: &Token, word: &str, ranges: &[Range<usize>]) {
+    for (i, range) in ranges.iter().enumerate() {
+        let part = &word[range.clone()];
+        out.push(Token {
+            kind: part_kind(part),
+            span: (tok.span.start + range.start)..(tok.span.start + range.end),
+            space_before: i == 0 && tok.space_before,
+        });
+    }
+}
+
+/// The before-`(` spelling ([`PAREN_FUNCTION_SPELLINGS`]) at the end of the name run `word`
+/// and the canonical function it stands for, or `None` when the run ends with none. The
+/// longest spelling wins, so `ctg` is `cot`, not `c` + `tan`. A spelling the user defined,
+/// or a run that is itself a user-defined name, keeps its meaning: a user definition wins
+/// over the spelling.
+fn spelling_at_end(word: &str, user: &UserNames) -> Option<(&'static str, &'static str)> {
+    PAREN_FUNCTION_SPELLINGS
+        .iter()
+        .filter(|(spelling, _)| word.ends_with(*spelling))
+        .max_by_key(|(spelling, _)| spelling.len())
+        .filter(|(spelling, _)| user.get(spelling).is_none() && user.get(word).is_none())
+        .copied()
+}
+
+/// In word mode, replaces a name token that is exactly a before-`(` spelling
+/// ([`PAREN_FUNCTION_SPELLINGS`]) and directly precedes `(` — with or without a space — by
+/// one token carrying the canonical function name, so `tg(x)` and `tg (x)` read `tan(x)`.
+/// A user-defined name keeps its meaning, and anywhere but before `(` the name stays as
+/// typed. In character mode the same reading happens in [`split_name_tokens`].
+fn spell_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
+    // No name is a before-`(` spelling: nothing to rewrite, so the tokens stay as they are.
+    if !tokens.iter().any(
+        |tok| matches!(&tok.kind, TokenKind::Name(word) if paren_function_spelling(word).is_some()),
+    ) {
+        return tokens;
+    }
+    let mut out = Vec::with_capacity(tokens.len());
+    let mut tokens = tokens.into_iter().peekable();
+    while let Some(tok) = tokens.next() {
+        let before_paren = matches!(
+            tokens.peek().map(|next| &next.kind),
+            Some(TokenKind::LParen)
+        );
+        match &tok.kind {
+            TokenKind::Name(word) => {
+                let canonical = if before_paren && user.get(word).is_none() {
+                    paren_function_spelling(word)
+                } else {
+                    None
+                };
+                match canonical {
+                    Some(canonical) => out.push(Token {
+                        kind: TokenKind::Name(canonical.to_string()),
+                        span: tok.span,
+                        space_before: tok.space_before,
+                    }),
+                    None => out.push(tok),
+                }
+            }
+            _ => out.push(tok),
         }
     }
     out

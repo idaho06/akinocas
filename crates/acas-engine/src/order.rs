@@ -20,6 +20,17 @@ use crate::{
     EngineResponse, EvalOrder,
 };
 
+/// The warning for an answer that holds `zoo` though the expression as asked does not.
+pub const UNBOUNDED_WARNING: &str = "`±∞` (`zoo`) is unbounded with no sign, as in 1/0";
+
+/// The warning for an answer that holds `nan` though the expression as asked does not.
+pub const UNDEFINED_WARNING: &str = "`?` (`nan`) is undefined, as in 0/0";
+
+/// The special constants and the warning an answer holding one calls for, when the
+/// expression as asked holds neither.
+pub const SPECIAL_VALUE_WARNINGS: [(&str, &str); 2] =
+    [("zoo", UNBOUNDED_WARNING), ("nan", UNDEFINED_WARNING)];
+
 /// Runs `req` on `engine` in the order the request asks for. [`EvalOrder::Whole`] sends the
 /// request unchanged. [`EvalOrder::InnermostFirst`] applies to Simplify and Expand on a
 /// non-leaf expression whose root is not a definition: the expression is walked in post-order,
@@ -166,11 +177,15 @@ impl<E: Engine> Walker<'_, E> {
                 if !kept && matches!(roles[i], None | Some(BinderRole::Outside)) {
                     // The conditions of a `piecewise` call are its odd-indexed arguments.
                     let condition = (piecewise && i % 2 == 1).then(|| child.clone());
+                    let warnings_before = self.warnings.len();
                     self.reduce(child)?;
                     if let Some(typed) = condition
                         && has_undefined_side(child)
                     {
+                        // The condition stays as typed: the sub-requests' warnings are about
+                        // values that were discarded, so they are dropped too.
                         *child = typed;
+                        self.warnings.truncate(warnings_before);
                     }
                 }
             }
@@ -193,7 +208,10 @@ impl<E: Engine> Walker<'_, E> {
     }
 
     /// Attaches the collected sub-response warnings to an `Ok` output, combined with any
-    /// warning the output already carries. An `Err` passes through unchanged.
+    /// warning the output already carries, each distinct warning once. An `Err` passes
+    /// through unchanged.
+    /// A node's unbounded or undefined value counts only while an answer holds it: an unused
+    /// `piecewise` branch is evaluated on its own too.
     fn merge_warnings(&self, response: EngineResponse) -> EngineResponse {
         if self.warnings.is_empty() {
             return response;
@@ -201,10 +219,23 @@ impl<E: Engine> Walker<'_, E> {
         match response {
             Ok(mut output) => {
                 let mut all = self.warnings.clone();
+                for (name, special) in SPECIAL_VALUE_WARNINGS {
+                    let held = output.results.iter().any(|result| {
+                        result.any(|node| matches!(node, Expr::Sym(n) if n.as_str() == name))
+                    });
+                    if !held {
+                        all.retain(|warning| warning != special);
+                    }
+                }
                 if let Some(warning) = output.warning.take() {
                     all.push(warning);
                 }
-                output.warning = Some(all.join("; "));
+                let mut seen = std::collections::BTreeSet::new();
+                let all: Vec<String> = all
+                    .into_iter()
+                    .filter(|warning| seen.insert(warning.clone()))
+                    .collect();
+                output.warning = (!all.is_empty()).then(|| all.join("; "));
                 Ok(output)
             }
             Err(error) => Err(error),

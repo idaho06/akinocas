@@ -12,6 +12,11 @@ use acas_expr::{Expr, Head};
 use acas_symplex::{from_tree, to_tree};
 use symplex::tree::ExprTree as T;
 
+/// The one result, next to which only the warnings for an unbounded or undefined value stand.
+fn canonical_one(response: EngineResponse) -> String {
+    canonical_warned(response, &SPECIAL_VALUES)
+}
+
 fn simplify(text: &str) -> EngineResponse {
     run_default(EngineOp::Simplify {
         expr: typed(text),

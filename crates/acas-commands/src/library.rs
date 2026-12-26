@@ -35,7 +35,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use acas_expr::lexer::is_arbitrary_constant;
-use acas_expr::{Expr, Head, Name, free_variables, parse_canonical, print_canonical};
+use acas_expr::parser::ParseContext;
+use acas_expr::{
+    Expr, Head, Name, free_variables, parse_canonical, print_canonical, unknown_calls,
+};
 use acas_session::{Body, EntryId, Session};
 use serde::Deserialize;
 
@@ -691,4 +694,64 @@ fn check_shared(id: &str, items: &[Item], existing: &[Topic]) -> Result<(), Stri
         }
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------- the call hint
+
+/// The map from each function name the catalog defines to the topics that define it, in
+/// catalog order; computed once from the embedded catalog.
+fn function_topics() -> &'static BTreeMap<String, Vec<&'static Topic>> {
+    static CACHED: OnceLock<BTreeMap<String, Vec<&'static Topic>>> = OnceLock::new();
+    CACHED.get_or_init(|| {
+        let mut map: BTreeMap<String, Vec<&'static Topic>> = BTreeMap::new();
+        if let Ok(library) = Library::embedded() {
+            for topic in library.topics() {
+                for item in &topic.items {
+                    let Item::Entry { expr, .. } = item else {
+                        continue;
+                    };
+                    let Some(entry) = classification(expr) else {
+                        continue;
+                    };
+                    if entry.function {
+                        map.entry(entry.name.as_str().to_string())
+                            .or_default()
+                            .push(topic);
+                    }
+                }
+            }
+        }
+        map
+    })
+}
+
+/// The hint for the calls of `text` whose names a library topic defines as a function and
+/// the context does not know: one sentence per name, in the order the calls appear, joined
+/// by `; `. A sentence names every topic that defines the function, in catalog order, as its
+/// path in the Library menu. `None` when no call names a library function.
+pub fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
+    let calls = unknown_calls(text, ctx);
+    if calls.is_empty() {
+        return None;
+    }
+    let topics = function_topics();
+    let mut sentences: Vec<String> = Vec::new();
+    for call in &calls {
+        let Some(topics) = topics.get(&call.name) else {
+            continue;
+        };
+        let mut sentence = format!("did you mean the function `{}`? Load it from ", call.name);
+        for (position, topic) in topics.iter().enumerate() {
+            if position == 0 {
+                sentence.push_str("Library ▸ ");
+            } else {
+                sentence.push_str(" or Library ▸ ");
+            }
+            sentence.push_str(&topic.area);
+            sentence.push_str(" ▸ ");
+            sentence.push_str(&topic.title);
+        }
+        sentences.push(sentence);
+    }
+    (!sentences.is_empty()).then(|| sentences.join("; "))
 }

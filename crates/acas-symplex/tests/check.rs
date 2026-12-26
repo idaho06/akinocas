@@ -33,12 +33,18 @@ fn check(assumptions: &str, text: &str) -> String {
         Ok(EngineOutput {
             results,
             note,
-            warning: None,
-        }) if results.len() == 1 => format!(
-            "{} | {}",
-            print_canonical(&results[0]),
-            note.as_deref().unwrap_or("-")
-        ),
+            warning,
+        }) if results.len() == 1
+            && warning
+                .as_deref()
+                .is_none_or(|warning| warning.starts_with("the real root is ")) =>
+        {
+            format!(
+                "{} | {}",
+                print_canonical(&results[0]),
+                note.as_deref().unwrap_or("-")
+            )
+        }
         other => format!("{other:?}"),
     }
 }

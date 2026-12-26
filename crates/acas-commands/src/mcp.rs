@@ -41,7 +41,7 @@ use crate::plot::{compile_session_curve, domain_of, drawable_range, parse_bound,
 use crate::prefs::{ANGLE_UNITS, DOMAINS, IMPLICIT_MULS, INPUT_MODES, PRECISIONS, name_of};
 use crate::run::Scope;
 use crate::settings::MCP_DEFAULT_DIGITS;
-use crate::update::BUSY_MESSAGE;
+use crate::update::{BUSY_MESSAGE, parse_warning};
 use crate::{AppState, Effect, Registry, plot_angle, run};
 
 /// The reply channel of an [`McpRequest`]. The `Arc` keeps the request `Clone`; two requests are
@@ -416,7 +416,10 @@ pub enum McpReply {
 }
 
 /// Applies an [`McpRequest`] in `update()`: mutates `state`, starts jobs as effects, and sends
-/// the reply (immediately, or when the started job answers).
+/// the reply (immediately, or when the started job answers). Every expression argument is
+/// diagnosed before anything is appended — an append changes the parse context — and the
+/// request's warning rides to its reply: a `warning:` line on a text reply, the engine reply's
+/// warning field (see [`run_warning`], [`arguments_warning`]).
 pub(crate) fn apply(state: &mut AppState, registry: &Registry, request: McpRequest) -> Vec<Effect> {
     let McpRequest { kind, reply } = request;
     let reply = (*reply.0).clone();
@@ -428,28 +431,34 @@ pub(crate) fn apply(state: &mut AppState, registry: &Registry, request: McpReque
             time_limit_ms,
             order,
             transient,
-        } => match engine_op(state, &expr, &op) {
-            // No reply yet: the started job's answer goes out on the channel (run::engine_done).
-            Ok(op) => {
-                let refs = entry_refs(state, &expr);
-                run::start_mcp(
-                    state,
-                    op,
-                    &command,
-                    refs,
-                    run::McpRunOptions {
-                        time_limit_ms,
-                        order,
-                        transient,
-                    },
-                    reply,
-                )
+        } => {
+            // Diagnosed when the request arrives: the job answers later, when appends may have
+            // changed the parse context.
+            let warning = run_warning(state, &expr, &op);
+            match engine_op(state, &expr, &op) {
+                // No reply yet: the started job's answer goes out on the channel (run::engine_done).
+                Ok(op) => {
+                    let refs = entry_refs(state, &expr);
+                    run::start_mcp(
+                        state,
+                        op,
+                        &command,
+                        refs,
+                        run::McpRunOptions {
+                            time_limit_ms,
+                            order,
+                            transient,
+                        },
+                        warning,
+                        reply,
+                    )
+                }
+                Err(error) => {
+                    send(&reply, McpReply::Text(Err(error)));
+                    Vec::new()
+                }
             }
-            Err(error) => {
-                send(&reply, McpReply::Text(Err(error)));
-                Vec::new()
-            }
-        },
+        }
         McpRequestKind::CancelRun => {
             let effects = run::cancel_mcp(state);
             send(&reply, McpReply::Text(Ok("cancelled".to_owned())));
@@ -462,6 +471,45 @@ pub(crate) fn apply(state: &mut AppState, registry: &Registry, request: McpReque
             Vec::new()
         }
     }
+}
+
+/// The warning of a run request's expression arguments: the [`parse_warning`] of the expression
+/// and of the operation's arguments given in input syntax, the distinct messages joined by
+/// `; `; `None` when there are none. The variable arguments are names, not expressions, so they
+/// are not diagnosed.
+fn run_warning(state: &AppState, expr: &str, op: &McpOp) -> Option<String> {
+    let mut arguments: Vec<&str> = Vec::new();
+    match op {
+        McpOp::SolveGeneral { lower, upper, .. }
+        | McpOp::Integrate { lower, upper, .. }
+        | McpOp::Sum { lower, upper, .. }
+        | McpOp::Product { lower, upper, .. } => {
+            arguments.extend(lower.as_deref());
+            arguments.extend(upper.as_deref());
+        }
+        McpOp::Limit { at, .. } | McpOp::Taylor { at, .. } => arguments.push(at.as_str()),
+        _ => {}
+    }
+    arguments_warning(state, std::iter::once(expr).chain(arguments))
+}
+
+/// The warning of several expression arguments: each text's [`parse_warning`], diagnosed in the
+/// session's current parse context before anything is appended — an append changes the context —
+/// the distinct messages joined by `; `, so one `warning:` line carries them all; `None` when
+/// there are none.
+fn arguments_warning<'a>(
+    state: &AppState,
+    texts: impl IntoIterator<Item = &'a str>,
+) -> Option<String> {
+    let mut messages: Vec<String> = Vec::new();
+    for text in texts {
+        if let Some(message) = parse_warning(state, text)
+            && !messages.contains(&message)
+        {
+            messages.push(message);
+        }
+    }
+    (!messages.is_empty()).then(|| messages.join("; "))
 }
 
 /// Builds the [`EngineOp`] of an MCP run request from the input-syntax `expr` and `op`, both
@@ -653,7 +701,12 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
         } => substitute_entry(state, expr, pairs, *transient, reply),
         McpRequestKind::Parse { expr } => parse_forms(state, expr, reply),
         McpRequestKind::Define { lhs, rhs } => {
-            append_typed(state, &format!("{lhs} := {rhs}"), reply)
+            // The definition is parsed as one typed line, so its warning is diagnosed on that
+            // line: the parser reads the left side of `:=` in word mode, and the diagnosis reads
+            // it the same way.
+            let text = format!("{lhs} := {rhs}");
+            let warning = parse_warning(state, &text);
+            append_typed(state, &text, warning, reply)
         }
         McpRequestKind::Declare { name, domain } => declare(state, name, domain, None, reply),
         McpRequestKind::DeclareInterval {
@@ -994,7 +1047,8 @@ fn setting_value<T: Copy>(
 /// session, so nothing is appended before all texts parse — then substitutes and appends the
 /// result as a `substitute` command entry, replying its `#n` line; the first parse error is
 /// the reply. With `transient`, nothing is appended and the reply is the result's canonical
-/// text, without a `#n:` prefix.
+/// text, without a `#n:` prefix. The warning of all the texts is diagnosed before anything is
+/// appended and rides to the reply as its last `warning:` line.
 fn substitute_entry(
     state: &mut AppState,
     expr: &str,
@@ -1002,6 +1056,14 @@ fn substitute_entry(
     transient: bool,
     reply: &Sender<McpReply>,
 ) {
+    let warning = arguments_warning(
+        state,
+        std::iter::once(expr).chain(
+            pairs
+                .iter()
+                .flat_map(|(from, to)| [from.as_str(), to.as_str()]),
+        ),
+    );
     let parsed = parse_expr(state, expr).and_then(|expr| {
         pairs
             .iter()
@@ -1017,7 +1079,10 @@ fn substitute_entry(
                 let text = as_reloaded(&substituted)
                     .map(|result| result_text(state, &result))
                     .map_err(|error| error.to_string());
-                send(reply, McpReply::Text(text));
+                send(
+                    reply,
+                    McpReply::Text(text.map(|text| with_warning(text, warning.as_deref()))),
+                );
                 return;
             }
             let provenance = Provenance::Command {
@@ -1027,7 +1092,7 @@ fn substitute_entry(
                 args: BTreeMap::new(),
                 settings: state.session.settings().clone(),
             };
-            append_and_reply(state, substituted, None, provenance, reply);
+            append_and_reply(state, substituted, None, provenance, warning, reply);
         }
         Err(error) => send(reply, McpReply::Text(Err(error))),
     }
@@ -1071,7 +1136,10 @@ fn parse_forms(state: &AppState, text: &str, reply: &Sender<McpReply>) {
 /// `=` does, with the request's reply channel on the pending job — nothing is appended and
 /// nothing is replied before the job answers (see `run::engine_done`); while a job already runs
 /// the busy message is the reply and no job starts. The rest keeps the plain append: parsed,
-/// appended as an authored entry and replied its `#n` line — or the parse error.
+/// appended as an authored entry and replied its `#n` line — or the parse error. A comment has
+/// no expression to diagnose; any other text's warning is diagnosed before anything is appended
+/// and rides to the reply — the last `warning:` line of the replied entry line, or the guess
+/// job's target and reply plan.
 fn append_mcp(
     state: &mut AppState,
     registry: &Registry,
@@ -1095,34 +1163,46 @@ fn append_mcp(
             );
             Vec::new()
         }
-        None => match parse_input(&text, &state.session.parse_context()) {
-            Ok(Input::Guess(expr)) if !state.busy() => match registry.get(run::SIMPLIFY_ID) {
-                Some(spec) => run::start_guess_mcp(state, spec, expr, text, reply),
-                None => Vec::new(),
-            },
-            // While a job already runs the busy message is the reply and no job starts.
-            Ok(Input::Guess(_)) => {
-                send(&reply, McpReply::Text(Err(BUSY_MESSAGE.to_owned())));
-                Vec::new()
+        None => {
+            // Diagnosed before the parse and any append, which change the parse context.
+            let warning = parse_warning(state, &text);
+            match parse_input(&text, &state.session.parse_context()) {
+                Ok(Input::Guess(expr)) if !state.busy() => match registry.get(run::SIMPLIFY_ID) {
+                    Some(spec) => run::start_guess_mcp(state, spec, expr, text, warning, reply),
+                    None => Vec::new(),
+                },
+                // While a job already runs the busy message is the reply and no job starts.
+                Ok(Input::Guess(_)) => {
+                    send(&reply, McpReply::Text(Err(BUSY_MESSAGE.to_owned())));
+                    Vec::new()
+                }
+                Ok(Input::Expr(_)) | Err(_) => {
+                    append_typed(state, &text, warning, &reply);
+                    Vec::new()
+                }
             }
-            Ok(Input::Expr(_)) | Err(_) => {
-                append_typed(state, &text, &reply);
-                Vec::new()
-            }
-        },
+        }
     }
 }
 
 /// The plain MCP `append` — a text without a trailing `=` — and the `define`: parses `text`
 /// and appends it as an authored entry with `text` as its input, replying the new entry's
-/// `#n` line — or the parse error.
-fn append_typed(state: &mut AppState, text: &str, reply: &Sender<McpReply>) {
+/// `#n` line — or the parse error. `warning` is the text's parse warning, diagnosed by the
+/// caller before anything is appended; the replied line carries it as its last `warning:`
+/// line.
+fn append_typed(
+    state: &mut AppState,
+    text: &str,
+    warning: Option<String>,
+    reply: &Sender<McpReply>,
+) {
     match parse_expr(state, text) {
         Ok(expr) => append_and_reply(
             state,
             expr,
             Some(text.to_owned()),
             Provenance::Authored,
+            warning,
             reply,
         ),
         Err(error) => send(reply, McpReply::Text(Err(error))),
@@ -1136,7 +1216,9 @@ fn append_typed(state: &mut AppState, text: &str, reply: &Sender<McpReply>) {
 /// interval of exact bounds such as `(1, inf)`), the domain must be `real` or `integer` — else
 /// the reply is `an interval goes with the domain real or integer` — and the declaration
 /// `name :∈ Real (1, inf)` is parsed as typed; a bad interval replies an error and appends
-/// nothing.
+/// nothing. Only the interval branch parses a typed expression, so only it has a warning to
+/// diagnose — before the append, which changes the parse context — and the replied line carries
+/// it as its last `warning:` line.
 fn declare(
     state: &mut AppState,
     name: &str,
@@ -1149,8 +1231,13 @@ fn declare(
     };
     let domain = domain.to_lowercase();
     let word = domain.as_str();
+    let interval_domain = matches!(word, "real" | "integer");
+    let warning = match interval {
+        Some(interval) if interval_domain => parse_warning(state, interval),
+        _ => None,
+    };
     let expr = match interval {
-        Some(interval) if matches!(word, "real" | "integer") => {
+        Some(interval) if interval_domain => {
             let ctx = state.session.parse_context();
             match parse_declaration(&name, &capitalize_first(word), interval, &ctx) {
                 Some(expr) => expr,
@@ -1193,7 +1280,7 @@ fn declare(
             );
         }
     };
-    append_and_reply(state, expr, None, Provenance::Authored, reply);
+    append_and_reply(state, expr, None, Provenance::Authored, warning, reply);
 }
 
 /// Replies an error text, appending nothing.
@@ -1258,7 +1345,9 @@ fn parse_all(state: &AppState, texts: &[String], reply: &Sender<McpReply>) -> Op
 /// The MCP `declare_function`: appends `name(params…) := body`, which registers the name as a
 /// function of that arity. The name must be a function name (not a reserved constant or a
 /// built-in function) and the parameters distinct variable names, and `body` must parse —
-/// else an error reply and no entry.
+/// else an error reply and no entry. The parameters are names, not expressions, so only the
+/// body is diagnosed — before the append — and the replied line carries the warning as its
+/// last `warning:` line.
 fn declare_function(
     state: &mut AppState,
     name: &str,
@@ -1296,6 +1385,8 @@ fn declare_function(
             McpReply::Text(Err("at least one parameter".to_owned())),
         );
     }
+    // Diagnosed before the append, which changes the parse context.
+    let warning = parse_warning(state, body);
     let body = match parse_expr(state, body) {
         Ok(body) => body,
         Err(error) => return send(reply, McpReply::Text(Err(error))),
@@ -1304,11 +1395,13 @@ fn declare_function(
         acas_expr::build::call(&name, checked.iter().map(|param| sym(param)).collect()),
         body,
     );
-    append_and_reply(state, expr, None, Provenance::Authored, reply);
+    append_and_reply(state, expr, None, Provenance::Authored, warning, reply);
 }
 
 /// The MCP `declare_vector`: appends `name := [values…]`. The name must be a variable name, every
-/// value must parse — and there must be at least one — else an error reply and no entry.
+/// value must parse — and there must be at least one — else an error reply and no entry. Every
+/// value is diagnosed before the append, and the replied line carries their distinct messages
+/// joined as one last `warning:` line.
 fn declare_vector(state: &mut AppState, name: &str, values: &[String], reply: &Sender<McpReply>) {
     let Some(name) = declared_name(state, name, false, reply) else {
         return;
@@ -1316,16 +1409,18 @@ fn declare_vector(state: &mut AppState, name: &str, values: &[String], reply: &S
     if values.is_empty() {
         return send(reply, McpReply::Text(Err("at least one value".to_owned())));
     }
+    let warning = arguments_warning(state, values.iter().map(String::as_str));
     let Some(items) = parse_all(state, values, reply) else {
         return;
     };
     let expr = acas_expr::build::define(sym(&name), acas_expr::build::list(items));
-    append_and_reply(state, expr, None, Provenance::Authored, reply);
+    append_and_reply(state, expr, None, Provenance::Authored, warning, reply);
 }
 
 /// The MCP `declare_matrix`: appends `name := [[…], …]`. The name must be a variable name, the
 /// rows non-empty and of equal length, and every cell must parse — else an error reply and no
-/// entry.
+/// entry. Every cell is diagnosed before the append, and the replied line carries their distinct
+/// messages joined as one last `warning:` line.
 fn declare_matrix(
     state: &mut AppState,
     name: &str,
@@ -1344,6 +1439,7 @@ fn declare_matrix(
             McpReply::Text(Err("rows of equal, non-empty length".to_owned())),
         );
     }
+    let warning = arguments_warning(state, rows.iter().flatten().map(String::as_str));
     let mut parsed: Vec<Vec<Expr>> = Vec::with_capacity(rows.len());
     for row in rows {
         let Some(cells) = parse_all(state, row, reply) else {
@@ -1358,23 +1454,29 @@ fn declare_matrix(
         parsed.push(cells);
     }
     let expr = acas_expr::build::define(sym(&name), acas_expr::build::matrix(parsed));
-    append_and_reply(state, expr, None, Provenance::Authored, reply);
+    append_and_reply(state, expr, None, Provenance::Authored, warning, reply);
 }
 
 /// Appends `expr` with `input` and `provenance` (see [`AppState::append_reloaded`]) and replies
-/// the new entry's `#n` line, or the parser's error.
+/// the new entry's `#n` line, or the parser's error. `warning` is the request's parse warning,
+/// diagnosed before the append; the replied line carries it as its last `warning:` line, and an
+/// error stays as it is.
 fn append_and_reply(
     state: &mut AppState,
     expr: Expr,
     input: Option<String>,
     provenance: Provenance,
+    warning: Option<String>,
     reply: &Sender<McpReply>,
 ) {
     let line = state
         .append_reloaded(expr, input, provenance)
         .map(|id| entry_line(state, id))
         .map_err(|error| error.to_string());
-    send(reply, McpReply::Text(line));
+    send(
+        reply,
+        McpReply::Text(line.map(|text| with_warning(text, warning.as_deref()))),
+    );
 }
 
 /// The MCP `save`: saves the session to `path`, replying `saved N entries to {path}` — or the
@@ -1689,6 +1791,16 @@ fn screenshot_reply(state: &AppState, target: &str, reply: &Sender<McpReply>) {
     }
 }
 
+/// The reply `text` with the request's warning as its last line — `warning: <message>` — when
+/// the request has one; the text unchanged otherwise. An error reply never carries the line, so
+/// the caller applies this to the success text only.
+pub(crate) fn with_warning(text: String, warning: Option<&str>) -> String {
+    match warning {
+        Some(warning) => format!("{text}\nwarning: {warning}"),
+        None => text,
+    }
+}
+
 /// Sends `message` on the request's reply channel; a closed channel (the requester is gone) is
 /// ignored.
 pub(crate) fn send(reply: &Sender<McpReply>, message: McpReply) {
@@ -1697,7 +1809,12 @@ pub(crate) fn send(reply: &Sender<McpReply>, message: McpReply) {
 
 /// Parses `text` in the session's parse context; a descriptive parse-error message on failure.
 fn parse_expr(state: &AppState, text: &str) -> Result<Expr, String> {
-    parse(text, &state.session.parse_context()).map_err(|error| describe_parse_error(text, &error))
+    let ctx = state.session.parse_context();
+    parse(text, &ctx).map_err(|error| {
+        let message = describe_parse_error(text, &error);
+        // A call of a library function that is not loaded may be why the text does not parse.
+        with_warning(message, crate::library::hint(&ctx, text).as_deref())
+    })
 }
 
 /// The MCP error message of `error` on the input `text`: the error's own message with the

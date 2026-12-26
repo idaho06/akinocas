@@ -8,7 +8,9 @@
 //! guards against handing symplex what it cannot hold — a `piecewise` condition with an
 //! undefined side, a list where a scalar is expected. [`special_values`] reads the matrix calls
 //! whose answer is the one for general parameter values and works out the warning that names
-//! the values to check.
+//! the values to check. [`student_warnings`] works out the warnings for an answer a reader may
+//! not expect: a result unbounded or undefined, a pole inside a definite integral's interval,
+//! and a principal root where a real one exists.
 
 pub(crate) mod angle_scale;
 pub(crate) mod approximate;
@@ -33,6 +35,7 @@ pub(crate) mod simplify;
 pub(crate) mod solve;
 pub(crate) mod solve_general;
 pub(crate) mod special_values;
+pub(crate) mod student_warnings;
 pub(crate) mod trig;
 
 use acas_engine::{EngineError, EvalSettings};

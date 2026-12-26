@@ -26,7 +26,7 @@ pub use engine::Engine;
 pub use env::{Env, EnvDef};
 pub use fake::FakeEngine;
 pub use options::{Branch, EvalOrder, FactorAmount, LogMode, SimplifyOptions, TrigMode};
-pub use order::run_ordered;
+pub use order::{SPECIAL_VALUE_WARNINGS, UNBOUNDED_WARNING, UNDEFINED_WARNING, run_ordered};
 pub use process::{ProcessRunner, WorkerCommand};
 pub use protocol::{PROTOCOL_VERSION, Ready, WorkerReply, WorkerRequest};
 pub use request::{EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse};
