@@ -321,8 +321,9 @@ fn a_function_argument_replaces_the_parameter_inside_a_binder() {
         "declare_function",
         json!({"name": "h", "params": ["k"], "body": "sum(k^2, k, 1, 3)"}),
     );
-    // A name as the argument gives the derivative or the sum; a number has no variable to
-    // differentiate or index to sum over, so the call stays unevaluated.
+    // A name as the argument gives the derivative or the sum. A number cannot be the index,
+    // which stays, and there is no variable to differentiate, so that call stays
+    // unevaluated.
     let text = chat.ok("simplify", json!({"expr": "g(y)"}));
     assert!(text.contains("3*y^2"), "{text}");
     let text = chat.ok("simplify", json!({"expr": "g(2)"}));
@@ -330,7 +331,7 @@ fn a_function_argument_replaces_the_parameter_inside_a_binder() {
     let text = chat.ok("simplify", json!({"expr": "h(y)"}));
     assert!(text.contains("14"), "{text}");
     let text = chat.ok("simplify", json!({"expr": "h(5)"}));
-    assert!(text.contains("sum(25, 5, 1, 3)"), "{text}");
+    assert!(text.contains("14"), "{text}");
     // The imaginary unit cannot be a binder's variable.
     assert!(chat.tool("simplify", json!({"expr": "g(i)"})).error);
 }

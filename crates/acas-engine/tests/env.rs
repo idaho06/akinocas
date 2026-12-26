@@ -337,11 +337,11 @@ fn an_argument_replaces_the_parameter_that_is_also_a_binders_variable() {
 }
 
 #[test]
-fn an_argument_replaces_a_parameter_used_as_the_index_of_a_sum() {
-    // h(k) := sum(k^2, k, 1, 3): h(5) → sum(5^2, 5, 1, 3).
+fn a_value_passed_for_the_index_of_a_sum_leaves_the_index() {
+    // h(k) := sum(k^2, k, 1, 3): h(5) has no index to replace; h(y) renames it.
     let sum = |k: Expr| node(Head::Sum, vec![pow(k.clone(), int(2)), k, int(1), int(3)]);
     let defs = [(call("h", vec![sym("k")]), sum(sym("k")))];
-    assert_eq!(expand(&defs, &call("h", vec![int(5)])), Ok(sum(int(5))));
+    assert_eq!(expand(&defs, &call("h", vec![int(5)])), Ok(sum(sym("k"))));
     assert_eq!(expand(&defs, &call("h", vec![sym("y")])), Ok(sum(sym("y"))));
 }
 
@@ -616,4 +616,113 @@ fn a_renamed_index_reads_back_from_canonical_text() {
     let defs = [(canon("s(u)"), canon("sum(u, k, 1, n)"))];
     let expanded = expand(&defs, &canon("s(k)")).expect("expands");
     assert_eq!(canon(&acas_expr::print_canonical(&expanded)), expanded);
+}
+
+// ---------------------------------------------------------------- values for bound parameters
+// An argument that is no variable name cannot be a binder's variable: the variable stays, and
+// the argument goes to the bounds, the points and the free occurrences.
+
+/// The arguments that are not variable names.
+const VALUES: [&str; 5] = ["3", "-1/2", "2*t", "x + 1", "pi"];
+
+#[test]
+fn every_binder_keeps_its_variable_for_a_value() {
+    // (body with the argument at `@` where it is outside the binding, …)
+    let body_of = |name: &str| match name {
+        "sum" => Some("@ + sum(x^2, x, 1, @)"),
+        "prod" => Some("@ + prod(x^2, x, 1, @)"),
+        "int" => Some("@ + int(x^2, x, 0, @)"),
+        "lim" => Some("@ + lim(x^2, x, @)"),
+        "vector" => Some("@ + vector(x^2, x, 1, @)"),
+        "iterate" => Some("@ + iterate(x^2, x, @, 2)"),
+        "iterates" => Some("@ + iterates(x^2, x, @, 2)"),
+        "solve" => Some("@ + solve(x^2 = 4, x)"),
+        // The open binders evaluate their variable at the value.
+        "diff" | "taylor" => None,
+        other => panic!("{other} is a binder with no case here"),
+    };
+    let names = acas_expr::names::CALCULUS_FUNCTIONS
+        .iter()
+        .chain(acas_expr::names::LIST_GENERATORS);
+    for name in names {
+        let Some(body) = body_of(name) else { continue };
+        let definition = body.replace('@', "x");
+        for value in VALUES {
+            assert_expands(
+                &[("f(x)", &definition)],
+                &format!("f({value})"),
+                &body.replace('@', &format!("({value})")),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_value_reaches_the_other_parameters_of_a_body_with_a_bound_one() {
+    let w = ("w(x, p)", "x + sum(x*p, x, 1, 3)");
+    assert_expands(&[w], "w(5, 2)", "5 + sum(x*2, x, 1, 3)");
+    // The index gives way to another argument's name.
+    assert_expands(&[w], "w(5, x)", "5 + sum(x_1*x, x_1, 1, 3)");
+    assert_expands(&[w], "w(5, x*x_1)", "5 + sum(x_2*(x*x_1), x_2, 1, 3)");
+    // Limits and integrals keep the name, as for any argument.
+    assert_expands(
+        &[("m(x, p)", "lim(x*p, x, 1)")],
+        "m(5, x)",
+        "lim(x*x, x, 1)",
+    );
+    // Two parameters bound, one inside the other.
+    assert_expands(
+        &[("n(i, j)", "sum(sum(i*j, i, 1, j), j, 1, i)")],
+        "n(2, 3)",
+        "sum(sum(i*j, i, 1, j), j, 1, 2)",
+    );
+}
+
+#[test]
+fn a_value_passed_through_another_function_keeps_the_variable() {
+    let inner = ("inner(k)", "sum(k^2, k, 1, 3)");
+    assert_expands(
+        &[inner, ("outer(x)", "inner(x)")],
+        "outer(5)",
+        "sum(x^2, x, 1, 3)",
+    );
+    assert_expands(
+        &[inner, ("outer(x)", "x + inner(x)")],
+        "outer(5)",
+        "5 + sum(x^2, x, 1, 3)",
+    );
+    assert_expands(
+        &[
+            inner,
+            ("middle(y)", "inner(y)"),
+            ("outer(x)", "middle(x) + x"),
+        ],
+        "outer(2*t)",
+        "sum(x^2, x, 1, 3) + 2*t",
+    );
+}
+
+#[test]
+fn a_defined_variable_in_the_body_of_such_a_function_expands_as_ever() {
+    assert_expands(
+        &[("a", "x + 1"), ("f(x)", "a*sum(x, x, 1, 3)")],
+        "f(5)",
+        "(x + 1)*sum(x, x, 1, 3)",
+    );
+    // A defined value passed as the argument is a value too.
+    assert_expands(
+        &[("b", "7"), ("g(x)", "x + sum(x, x, 1, 3)")],
+        "sum(g(1) + b, b, 1, 2)",
+        "sum(1 + sum(x, x, 1, 3) + b, b, 1, 2)",
+    );
+}
+
+#[test]
+fn a_variable_slot_takes_the_value_as_text() {
+    // The binder's own body never mentions its variable: the parameter only names it.
+    assert_expands(
+        &[("total(u, k)", "sum(u, k, 1, 3)")],
+        "total(x, 5)",
+        "sum(x, 5, 1, 3)",
+    );
 }
