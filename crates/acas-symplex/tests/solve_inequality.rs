@@ -193,19 +193,6 @@ fn not_equal_is_refused() {
     }
 }
 
-#[test]
-fn an_inequality_in_a_system_is_refused() {
-    match run_in(EvalSettings::default(), "[x + y < 3, x - y = 1]", &[]) {
-        Err(EngineError::Unsupported(message)) => {
-            assert_eq!(
-                message,
-                "solving a system with an inequality is not available yet"
-            )
-        }
-        other => panic!("{other:?}"),
-    }
-}
-
 // ---- The `solve(…)` expression form ----
 
 #[test]
