@@ -1,6 +1,7 @@
 //! `diagnose`: the warnings about an input that may not say what its writer means. In character
 //! mode, a number glued to a variable (`x0`) is a product, and the warning offers the subscript
-//! name (`x_0`).
+//! name (`x_0`). In word mode, `log10(u)` and `log2(u)` are products too, and the warning offers
+//! the call of `log` with a base.
 
 use std::ops::Range;
 
@@ -29,7 +30,9 @@ fn offered(input: &str, ctx: &ParseContext) -> Option<(Vec<String>, Range<usize>
     let mut found = diagnose(input, ctx);
     assert!(found.len() <= 1, "{input}: {found:?}");
     found.pop().map(|Diagnostic { kind, span, .. }| {
-        let DiagnosticKind::Subscript { names } = kind;
+        let DiagnosticKind::Subscript { names } = kind else {
+            panic!("{input}: {kind:?}");
+        };
         (names, span)
     })
 }
@@ -160,4 +163,57 @@ fn the_message_names_every_subscript() {
         message("a1 b1 c1"),
         "did you mean the subscripts `a_1`, `b_1` and `c_1`?"
     );
+}
+
+/// The messages of the warnings about `input`.
+fn messages(input: &str, ctx: &ParseContext) -> Vec<String> {
+    diagnose(input, ctx)
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+#[test]
+fn a_log_with_its_base_in_the_name_offers_the_two_argument_call() {
+    for (input, call) in [
+        ("log10(100)", "log(100, 10)"),
+        ("1 + log2(8)", "log(8, 2)"),
+        ("log10((x+1)^2)", "log((x+1)^2, 10)"),
+        ("y := log2(x)", "log(x, 2)"),
+        ("log10(log10(x))", "log(log10(x), 10)"),
+    ] {
+        assert_eq!(
+            messages(input, &word_ctx()),
+            [format!("did you mean `{call}`?")],
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn the_log_warning_spans_the_call() {
+    let found = diagnose("1 + log2(8)", &word_ctx());
+    assert_eq!(found[0].span, 4..11);
+}
+
+#[test]
+fn a_log_name_that_is_no_call_or_is_defined_is_silent() {
+    assert_silent(
+        &[
+            "log10",
+            "2 log10",
+            "log10()",
+            "log10(100",
+            "log3(9)",
+            "log(100, 10)",
+            "log10(x) := x",
+        ],
+        &word_ctx(),
+    );
+    let user = user_names(&[("log10", UserName::Function { arity: 1 })]);
+    let defined = ParseContext {
+        user_names: &user,
+        ..word_ctx()
+    };
+    assert_silent(&["log10(100)"], &defined);
 }
