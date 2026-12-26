@@ -20,16 +20,20 @@ fn run_in(settings: EvalSettings, text: &str, vars: &[&str]) -> EngineResponse {
     )
 }
 
-/// The solutions joined by ` ; `, or `(none)` with the note "No solutions found".
+/// The solutions joined by ` ; `, or `(none)` with the note "No solutions found", followed by
+/// `! ` and the warning when the empty answer carries one.
 fn solve_in(settings: EvalSettings, text: &str, vars: &[&str]) -> String {
     match run_in(settings, text, vars) {
         Ok(EngineOutput {
             results,
             note,
-            warning: None,
+            warning,
         }) if results.is_empty() => {
             assert_eq!(note.as_deref(), Some("No solutions found"), "{text}");
-            "(none)".to_string()
+            match warning {
+                Some(warning) => format!("(none) ! {warning}"),
+                None => "(none)".to_string(),
+            }
         }
         Ok(EngineOutput {
             results,
