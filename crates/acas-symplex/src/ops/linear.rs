@@ -103,19 +103,23 @@ pub(crate) fn constraints_of(
     if pending.is_empty() {
         return Ok(Vec::new());
     }
-    // One exact read of every expression: affine in the unknowns, rational coefficients.
-    let exprs: Vec<Ex> = pending.iter().map(|pending| pending.expr.clone()).collect();
+    // One exact read of every expression: affine in the unknowns, rational coefficients. The
+    // expressions move into the read; their strict flags and sources stay alongside.
+    let (exprs, meta): (Vec<Ex>, Vec<(bool, Source)>) = pending
+        .into_iter()
+        .map(|pending| (pending.expr, (pending.strict, pending.source)))
+        .unzip();
     let polytope = Polytope::from_exprs(&exprs, &vars).map_err(|error| match error {
         SymplexError::InvalidArgument { .. } => EngineError::Unsupported(LINEAR_REFUSAL.into()),
         other => math(other),
     })?;
-    Ok(pending
+    Ok(meta
         .into_iter()
         .zip(polytope.halfspaces())
-        .map(|(pending, halfspace)| Constraint {
+        .map(|((strict, source), halfspace)| Constraint {
             halfspace: halfspace.clone(),
-            strict: pending.strict,
-            source: pending.source,
+            strict,
+            source,
         })
         .collect())
 }
@@ -166,16 +170,7 @@ fn item_constraints(
         // A bare expression is an equation `e = 0`, as [`super::solve::equation`] reads it.
         other => {
             let f = to_ex(ctx, other)?;
-            pending.push(Pending {
-                expr: f.clone(),
-                strict: false,
-                source,
-            });
-            pending.push(Pending {
-                expr: -f,
-                strict: false,
-                source,
-            });
+            push_equation(pending, f, source);
             Ok(())
         }
     }
@@ -205,16 +200,7 @@ fn relation_constraints(
         Head::Gt => (f, true),
         Head::Ge => (f, false),
         Head::Eq => {
-            pending.push(Pending {
-                expr: f.clone(),
-                strict: false,
-                source,
-            });
-            pending.push(Pending {
-                expr: -f,
-                strict: false,
-                source,
-            });
+            push_equation(pending, f, source);
             return Ok(());
         }
         Head::Ne => return Err(EngineError::Unsupported(NE_REFUSAL.into())),
@@ -228,4 +214,19 @@ fn relation_constraints(
         source,
     });
     Ok(())
+}
+
+/// An equation `f = 0` constrains both directions, appended to `pending`: `f >= 0` and
+/// `-f >= 0`, neither strict.
+fn push_equation(pending: &mut Vec<Pending>, f: Ex, source: Source) {
+    pending.push(Pending {
+        expr: f.clone(),
+        strict: false,
+        source,
+    });
+    pending.push(Pending {
+        expr: -f,
+        strict: false,
+        source,
+    });
 }

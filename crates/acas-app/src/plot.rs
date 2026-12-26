@@ -12,7 +12,7 @@
 use acas_commands::plot::{compile_session_curve, with_domain};
 use acas_commands::{Action, AppState, plot_angle};
 use acas_expr::print_canonical;
-use acas_plot::svg::SvgCurve;
+use acas_plot::svg::{FILL_OPACITY, SvgCurve};
 use acas_plot::{Angle, CompiledCurve, CurveStyle, DOT_RADIUS, Polyline, View, param_range};
 use acas_session::{Curve, PanePlace, Session};
 use eframe::egui;
@@ -275,10 +275,15 @@ fn add_curve<'a>(
     }
 }
 
-/// The fill colour of a region's polygons: the curve's colour at a quarter alpha — the SVG's
-/// `fill-opacity="0.25"` and the PNG's fill alpha.
+/// The fill colour of a region's polygons: the curve's colour at [`FILL_OPACITY`] as an 8-bit
+/// alpha — the SVG's `fill-opacity` and the PNG's fill alpha.
 fn fill_colour(color: egui::Color32) -> egui::Color32 {
-    egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 64)
+    egui::Color32::from_rgba_unmultiplied(
+        color.r(),
+        color.g(),
+        color.b(),
+        (FILL_OPACITY * 255.0).round() as u8,
+    )
 }
 
 /// The plot's mouse actions of this frame, each only while the pointer is over the plot: a drag

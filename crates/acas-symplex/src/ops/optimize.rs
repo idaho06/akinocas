@@ -10,7 +10,6 @@
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{neg, sym, vector};
 use acas_expr::{Expr, Head};
-use symplex::Bounds;
 use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 use symplex::linprog::{LpProblem, LpSolution, LpStatus, Q, qi};
@@ -20,7 +19,10 @@ use crate::context::{declare, free_names, from_ex, math, new_context, to_ex};
 use crate::present::present;
 
 use super::linear::{Constraint, constraints_of};
-use super::region::{MAX_CANDIDATE_CORNERS, binomial_exceeds, corner_entry, strict_feasible};
+use super::region::{
+    MAX_CANDIDATE_CORNERS, binomial_exceeds, corner_entry, strict_feasible, strictness_program,
+    strictness_verdict,
+};
 use super::solve::NO_SOLUTIONS_NOTE;
 
 /// The direction of an optimization call.
@@ -197,14 +199,13 @@ fn optimize(
         .iter()
         .map(|constraint| constraint.halfspace.clone())
         .collect();
-    halfspaces.push(HalfSpace {
+    // The face equation as two opposite half-spaces.
+    let face_eq = HalfSpace {
         coeffs: coeffs.to_vec(),
         constant: constant - &value,
-    });
-    halfspaces.push(HalfSpace {
-        coeffs: coeffs.iter().map(|c| -c).collect(),
-        constant: &value - constant,
-    });
+    };
+    halfspaces.push(face_eq.clone());
+    halfspaces.push(face_eq.flipped());
     let face = Polytope::new(halfspaces).map_err(math)?;
     let mut corners = face.vertices().map_err(math)?;
     corners.sort();
@@ -249,10 +250,8 @@ fn optimize(
 }
 
 /// Whether some point of the optimal face satisfies every strict constraint strictly: the
-/// linear program that maximizes `t` under `t <= 1`, the closed rows, the face equation
-/// `coeffs·x + constant = value` and each strict row `coeffs·x + constant >= t` — optimal
-/// `t > 0` exactly when the optimum is attained. The unknowns are free variables (the solver
-/// defaults them to `>= 0`).
+/// [`strictness_program`] with the face equation `coeffs·x + constant = value` added — optimal
+/// `t > 0` exactly when the optimum is attained.
 fn attained_on_face(
     constraints: &[Constraint],
     coeffs: &[Q],
@@ -260,35 +259,14 @@ fn attained_on_face(
     value: &Q,
     n: usize,
 ) -> Result<bool, EngineError> {
-    // Variables: the n unknowns, then t in [0, 1]; maximize t.
-    let mut objective = vec![qi(0); n + 1];
-    objective[n] = qi(1);
-    let mut lp = LpProblem::maximize(objective);
-    for i in 0..n {
-        lp = lp.free(i);
-    }
-    lp = lp.bounds(n, Bounds::closed(qi(0), qi(1)));
-    for constraint in constraints {
-        let halfspace = &constraint.halfspace;
-        // Every row holds the n unknowns and t.
-        let mut row = halfspace.coeffs.clone();
-        row.push(if constraint.strict { -qi(1) } else { qi(0) });
-        // coeffs·x - t >= -constant for a strict constraint, that is,
-        // coeffs·x + constant >= t; coeffs·x >= -constant otherwise.
-        lp = lp.ge(row, -&halfspace.constant);
-    }
+    let mut lp = strictness_program(constraints, n);
     // The face equation: coeffs·x = value - constant.
     let mut row = coeffs.to_vec();
     row.push(qi(0));
     lp = lp.eq(row, value - constant);
     let solution = lp.solve().map_err(math)?;
-    match solution.status {
-        LpStatus::Optimal => Ok(solution.objective.is_some_and(|t| t > qi(0))),
-        // The face is non-empty and `t = 0` fits it, so this cannot happen.
-        LpStatus::Infeasible => Ok(false),
-        // `t` is bounded in [0, 1] and no budget is set, so neither can happen.
-        LpStatus::Unbounded | LpStatus::BudgetExhausted => Err(EngineError::Internal(
-            "maximize: the attainment program is bounded and unbudgeted".into(),
-        )),
-    }
+    strictness_verdict(
+        solution,
+        "maximize: the attainment program is bounded and unbudgeted",
+    )
 }

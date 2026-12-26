@@ -14,7 +14,7 @@ use acas_expr::{Expr, Head, Name};
 use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
 
-use crate::context::{free_names, single_var, to_ex};
+use crate::context::{free_names, to_ex};
 
 use super::declared::Declared;
 use super::inequality::{
@@ -88,7 +88,7 @@ pub(crate) fn solve_relations(
     if unknowns.len() > 1 {
         return super::region::solve_region(asked, items, &unknowns, settings);
     }
-    let unknown = system_unknown(whole, asked, vars)?;
+    let unknown = system_unknown(&unknowns, vars)?;
     let ctx = relation_context(whole, unknown, settings)?;
     let var = ctx.symbol(unknown);
     let declaration = Declared::of(settings, unknown);
@@ -119,22 +119,18 @@ pub(crate) fn solve_relations(
     }
 }
 
-/// The unknown of a relation system in one unknown: the one variable of `vars`, else the
-/// single free variable of the system together with `asked`'s. Anything else — several names,
-/// or none — is the existing refusal of a system with an inequality; several unknowns never
-/// reach here, [`solve_relations`] hands them to [`super::region`] first.
-fn system_unknown<'a>(
-    whole: &'a Expr,
-    asked: &'a Expr,
-    vars: &'a [Name],
-) -> Result<&'a str, EngineError> {
+/// The unknown of a relation system in one unknown: the one variable of `vars`, else the single
+/// entry of `unknowns` — the free names of the system together with `asked`'s, which
+/// [`solve_relations`] collects either way. Anything else — several names, or none — is the
+/// existing refusal of a system with an inequality; several unknowns never reach here,
+/// [`solve_relations`] hands them to [`super::region`] first.
+fn system_unknown<'a>(unknowns: &[&'a str], vars: &'a [Name]) -> Result<&'a str, EngineError> {
     let choice = match vars {
         [name] => Some(name.as_str()),
-        [] => {
-            let mut free = free_names(whole);
-            free.extend(free_names(asked));
-            single_var(&free)
-        }
+        [] => match unknowns {
+            [only] => Some(*only),
+            _ => None,
+        },
         _ => None,
     };
     choice.ok_or_else(|| EngineError::Unsupported(SYSTEM_INEQUALITY_REFUSAL.into()))

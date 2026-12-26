@@ -210,7 +210,6 @@ fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 fn vector_relation(lhs: &Expr, rhs: &Expr, head: &Head) -> Result<Expr, EngineError> {
     Ok(vector(
         vector_pairs(lhs, rhs, "relation")?
-            .into_iter()
             .map(|(l, r)| node(head.clone(), vec![l.clone(), r.clone()]))
             .collect(),
     ))
@@ -223,7 +222,7 @@ pub(crate) fn vector_pairs<'a>(
     lhs: &'a Expr,
     rhs: &'a Expr,
     what: &str,
-) -> Result<Vec<(&'a Expr, &'a Expr)>, EngineError> {
+) -> Result<impl Iterator<Item = (&'a Expr, &'a Expr)> + 'a, EngineError> {
     let (Expr::Node(Head::Vector, l), Expr::Node(Head::Vector, r)) = (lhs, rhs) else {
         return Err(EngineError::Unsupported(format!(
             "cannot solve a vector {what} against a scalar"
@@ -236,7 +235,7 @@ pub(crate) fn vector_pairs<'a>(
             r.len()
         )));
     }
-    Ok(l.iter().zip(r).collect())
+    Ok(l.iter().zip(r))
 }
 
 /// The system `[l1 = r1, l2 = r2, …]` of the paired sides.

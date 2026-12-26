@@ -52,6 +52,14 @@ pub const PALETTE: &[[u8; 3]] = &[
 /// points all draw with.
 pub const DOT_RADIUS: f64 = 3.0;
 
+/// The fill opacity of a region's polygons — the one the SVG's `fill-opacity`, the PNG's fill
+/// alpha and the pane's fill colour all draw with.
+pub const FILL_OPACITY: f64 = 0.25;
+
+/// The dash pattern of a strict boundary, in pixels: 6 on, 4 off — the one the SVG's
+/// `stroke-dasharray` and the PNG's dashes draw with.
+pub const DASH: [f32; 2] = [6.0, 4.0];
+
 /// One curve to draw: its sampled polylines (data coordinates), colour and legend label.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SvgCurve {
@@ -284,7 +292,7 @@ fn curve_elements(out: &mut String, curves: &[SvgCurve], view: &View, size: (u32
             for polyline in &curve.polylines {
                 for run in finite_runs(polyline) {
                     if let Some(d) = path_d(run, view, size) {
-                        path(out, &d, &colour);
+                        path(out, &d, &colour, false);
                     }
                 }
             }
@@ -292,7 +300,7 @@ fn curve_elements(out: &mut String, curves: &[SvgCurve], view: &View, size: (u32
         for polyline in &curve.dashed {
             for run in finite_runs(polyline) {
                 if let Some(d) = path_d(run, view, size) {
-                    dashed_path(out, &d, &colour);
+                    path(out, &d, &colour, true);
                 }
             }
         }
@@ -334,20 +342,18 @@ fn text(out: &mut String, class: &str, pos: [f64; 2], font_size: u32, fill: &str
     );
 }
 
-/// Appends one `<path class="curve" …/>` element to `out`.
-fn path(out: &mut String, d: &str, stroke: &str) {
+/// Appends one `<path class="curve" …/>` element to `out`: a curve run stroked in `stroke`,
+/// dashed with [`DASH`] when `dashed` — a strict boundary — and solid otherwise.
+fn path(out: &mut String, d: &str, stroke: &str, dashed: bool) {
+    // The dash attribute of a strict boundary; empty for a solid line.
+    let dash = if dashed {
+        format!(" stroke-dasharray=\"{} {}\"", DASH[0], DASH[1])
+    } else {
+        String::new()
+    };
     let _ = writeln!(
         out,
-        "<path class=\"curve\" d=\"{d}\" stroke=\"{stroke}\" stroke-width=\"1.5\" fill=\"none\"/>"
-    );
-}
-
-/// Appends one dashed `<path class="curve" …/>` element to `out`: a strict boundary, stroked
-/// with the 6 px on, 4 px off pattern the PNG and the pane draw too.
-fn dashed_path(out: &mut String, d: &str, stroke: &str) {
-    let _ = writeln!(
-        out,
-        "<path class=\"curve\" d=\"{d}\" stroke=\"{stroke}\" stroke-width=\"1.5\" stroke-dasharray=\"6 4\" fill=\"none\"/>"
+        "<path class=\"curve\" d=\"{d}\" stroke=\"{stroke}\" stroke-width=\"1.5\"{dash} fill=\"none\"/>"
     );
 }
 
@@ -371,7 +377,7 @@ fn region_polygon(out: &mut String, polygon: &Polyline, view: &View, size: (u32,
     }
     let _ = writeln!(
         out,
-        "<polygon class=\"region\" points=\"{points}\" fill=\"{fill}\" fill-opacity=\"0.25\"/>"
+        "<polygon class=\"region\" points=\"{points}\" fill=\"{fill}\" fill-opacity=\"{FILL_OPACITY}\"/>"
     );
 }
 

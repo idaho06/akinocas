@@ -10,7 +10,7 @@ use acas_expr::build::{eq, sym, vector};
 use acas_expr::{Expr, Head, print_canonical};
 use symplex::Bounds;
 use symplex::context::Context;
-use symplex::linprog::{LpProblem, LpStatus, Q, qi};
+use symplex::linprog::{LpProblem, LpSolution, LpStatus, Q, qi};
 use symplex::polytope::Polytope;
 
 use crate::context::{from_ex, math, new_context};
@@ -134,11 +134,13 @@ pub(crate) fn corner_entry(
     Ok(vector(entries))
 }
 
-/// Whether some point of the closed region satisfies every strict constraint strictly: the
-/// linear program that maximizes `t` under `t <= 1` and each strict constraint
-/// `coeffs·x + constant >= t`, over the closed half-spaces — optimal `t > 0` exactly when the
-/// region is non-empty. The unknowns are free variables (the solver defaults them to `>= 0`).
-pub(crate) fn strict_feasible(constraints: &[Constraint], n: usize) -> Result<bool, EngineError> {
+/// The linear program that maximizes `t` under `t <= 1` and each strict constraint
+/// `coeffs·x + constant >= t`, over the closed half-spaces — optimal `t > 0` exactly when some
+/// point satisfies every strict constraint strictly. The unknowns are free variables (the
+/// solver defaults them to `>= 0`); `t` is the last variable, bounded in [0, 1]. A caller with
+/// extra rows — the optimiser's optimal face — adds them to the returned program before
+/// solving.
+pub(crate) fn strictness_program(constraints: &[Constraint], n: usize) -> LpProblem {
     // Variables: the n unknowns, then t in [0, 1]; maximize t.
     let mut objective = vec![qi(0); n + 1];
     objective[n] = qi(1);
@@ -156,15 +158,35 @@ pub(crate) fn strict_feasible(constraints: &[Constraint], n: usize) -> Result<bo
         // coeffs·x + constant >= t; coeffs·x >= -constant otherwise.
         lp = lp.ge(row, -&halfspace.constant);
     }
-    let solution = lp.solve().map_err(math)?;
+    lp
+}
+
+/// The verdict of a solved [`strictness_program`]: optimal `t > 0` means the strict
+/// constraints hold somewhere, infeasible — no point fits even `t = 0` — means they hold
+/// nowhere. `t` is bounded in [0, 1] and no budget is set, so unbounded and budget-exhausted
+/// cannot happen; `internal` is the error text naming the program in that impossible case.
+pub(crate) fn strictness_verdict(
+    solution: LpSolution,
+    internal: &str,
+) -> Result<bool, EngineError> {
     match solution.status {
         LpStatus::Optimal => Ok(solution.objective.is_some_and(|t| t > qi(0))),
         LpStatus::Infeasible => Ok(false),
-        // `t` is bounded in [0, 1] and no budget is set, so neither can happen.
-        LpStatus::Unbounded | LpStatus::BudgetExhausted => Err(EngineError::Internal(
-            "solve: the strictness program is bounded and unbudgeted".into(),
-        )),
+        LpStatus::Unbounded | LpStatus::BudgetExhausted => {
+            Err(EngineError::Internal(internal.into()))
+        }
     }
+}
+
+/// Whether some point of the closed region satisfies every strict constraint strictly: the
+/// [`strictness_program`] solved as it stands — optimal `t > 0` exactly when the region is
+/// non-empty under the strict inequalities.
+pub(crate) fn strict_feasible(constraints: &[Constraint], n: usize) -> Result<bool, EngineError> {
+    let solution = strictness_program(constraints, n).solve().map_err(math)?;
+    strictness_verdict(
+        solution,
+        "solve: the strictness program is bounded and unbudgeted",
+    )
 }
 
 /// The typed texts of the inequality items the other constraints imply: an item is superfluous

@@ -51,7 +51,7 @@ pub(crate) fn compile_conditions(
 }
 
 /// The margin of a condition and whether it is strict: `rhs - lhs` for `<` and `<=`, `lhs - rhs`
-/// for `>` and `>=`, so the condition holds where the margin is `>= 0`.
+/// for `>` and `>=`, so the condition holds where the margin is `>= 0`; `<` and `>` are strict.
 fn margin_of(cond: &Expr) -> Result<(Expr, bool), PlotError> {
     let Expr::Node(head, sides) = cond else {
         return Err(PlotError::unsupported("a condition"));
@@ -59,20 +59,15 @@ fn margin_of(cond: &Expr) -> Result<(Expr, bool), PlotError> {
     let [lhs, rhs] = sides.as_slice() else {
         return Err(PlotError::unsupported("a condition"));
     };
-    let (margin, strict) = match head {
-        Head::Lt => (build::add(vec![rhs.clone(), build::neg(lhs.clone())]), true),
-        Head::Le => (
-            build::add(vec![rhs.clone(), build::neg(lhs.clone())]),
-            false,
-        ),
-        Head::Gt => (build::add(vec![lhs.clone(), build::neg(rhs.clone())]), true),
-        Head::Ge => (
-            build::add(vec![lhs.clone(), build::neg(rhs.clone())]),
-            false,
-        ),
+    let (positive, negative, strict) = match head {
+        Head::Lt | Head::Le => (rhs, lhs, *head == Head::Lt),
+        Head::Gt | Head::Ge => (lhs, rhs, *head == Head::Gt),
         _ => return Err(PlotError::unsupported("a condition")),
     };
-    Ok((margin, strict))
+    Ok((
+        build::add(vec![positive.clone(), build::neg(negative.clone())]),
+        strict,
+    ))
 }
 
 /// The polygons covering where every condition holds inside `view`, for a pane of `px` pixels
@@ -182,7 +177,8 @@ fn clip_cell(
             .collect();
         polygon = clip_halfplane(&polygon, &margins);
     }
-    clean(polygon, xs, ys, i, j)
+    let cell = (xs[i + 1] - xs[i]).max(ys[j + 1] - ys[j]);
+    clean(polygon, cell)
 }
 
 /// `polygon` clipped to where the margin is `>= 0`, the margin interpolated linearly along each
@@ -215,9 +211,9 @@ fn crossing(p: [f64; 2], mp: f64, q: [f64; 2], mq: f64) -> [f64; 2] {
 
 /// A clipped cell as a polygon of at least three points with some area: consecutive points
 /// closer than a billionth of the cell are merged, the closing point is dropped when it repeats
-/// the first, and a polygon of fewer than three points or of no area is `None`.
-fn clean(polygon: Polyline, xs: &[f64], ys: &[f64], i: usize, j: usize) -> Option<Polyline> {
-    let cell = (xs[i + 1] - xs[i]).max(ys[j + 1] - ys[j]);
+/// the first, and a polygon of fewer than three points or of no area is `None`. `cell` is the
+/// cell's larger side, the scale both tolerances are relative to.
+fn clean(polygon: Polyline, cell: f64) -> Option<Polyline> {
     let eps = 1e-9 * cell;
     let mut out: Polyline = Vec::with_capacity(polygon.len());
     for p in polygon {

@@ -11,8 +11,8 @@ use tiny_skia::{
 };
 
 use crate::svg::{
-    DOT_RADIUS, SvgCurve, axis_pixels, clamped_pixel, finite_runs, grid_ticks, to_pixel,
-    visible_pixel,
+    DASH, DOT_RADIUS, FILL_OPACITY, SvgCurve, axis_pixels, clamped_pixel, finite_runs, grid_ticks,
+    to_pixel, visible_pixel,
 };
 use crate::view::{Polyline, View};
 
@@ -30,13 +30,6 @@ const GRID_RGB: [u8; 3] = [0xdd, 0xdd, 0xdd];
 
 /// The axes' colour, black.
 const AXIS_RGB: [u8; 3] = [0x00, 0x00, 0x00];
-
-/// The alpha of a region's fill: a quarter of 255, rounded — the SVG's `fill-opacity="0.25"`.
-const FILL_ALPHA: u8 = 64;
-
-/// The dash pattern of a strict boundary, in pixels: 6 on, 4 off — the SVG's
-/// `stroke-dasharray="6 4"`.
-const DASH: [f32; 2] = [6.0, 4.0];
 
 /// The PNG document of the plot: a white `size` pixmap, then — with `grid` — one grid line
 /// per tick (as in [`crate::svg::render`]), the axes when zero is in view, and the curves:
@@ -116,7 +109,7 @@ fn draw_curves(target: &mut PixmapMut, curves: &[SvgCurve], view: &View, size: (
         if let Some(dash) = &dash {
             for polyline in &curve.dashed {
                 for run in finite_runs(polyline) {
-                    stroke_run(target, run, view, size, curve.rgb, Some(dash.clone()));
+                    stroke_run(target, run, view, size, curve.rgb, Some(dash));
                 }
             }
         }
@@ -124,7 +117,7 @@ fn draw_curves(target: &mut PixmapMut, curves: &[SvgCurve], view: &View, size: (
 }
 
 /// Fills one curve's region `polygons` into `target` as a single path in `rgb` at
-/// [`FILL_ALPHA`]: the polygons of a region share an orientation, so the winding rule fills
+/// [`FILL_OPACITY`]: the polygons of a region share an orientation, so the winding rule fills
 /// their union, and one fill blends each pixel once — shared edges leave no seams, which
 /// separate translucent fills would show. A polygon of fewer than three points or with a
 /// non-finite pixel is skipped.
@@ -153,7 +146,8 @@ fn fill_region(
     }
     if let Some(path) = builder.finish() {
         let mut paint = Paint::default();
-        paint.set_color_rgba8(rgb[0], rgb[1], rgb[2], FILL_ALPHA);
+        // [`FILL_OPACITY`] as an 8-bit alpha channel: a quarter of 255, rounded.
+        paint.set_color_rgba8(rgb[0], rgb[1], rgb[2], (FILL_OPACITY * 255.0).round() as u8);
         paint.anti_alias = true;
         target.fill_path(&path, &paint, FillRule::Winding, Transform::default(), None);
     }
@@ -178,7 +172,7 @@ fn stroke_run(
     view: &View,
     size: (u32, u32),
     rgb: [u8; 3],
-    dash: Option<StrokeDash>,
+    dash: Option<&StrokeDash>,
 ) {
     let mut builder = PathBuilder::new();
     for (i, &p) in run.iter().enumerate() {
@@ -202,14 +196,14 @@ fn stroke_path(
     path: &Path,
     rgb: [u8; 3],
     width: f32,
-    dash: Option<StrokeDash>,
+    dash: Option<&StrokeDash>,
 ) {
     let mut paint = Paint::default();
     paint.set_color_rgba8(rgb[0], rgb[1], rgb[2], 255);
     paint.anti_alias = true;
     let stroke = Stroke {
         width,
-        dash,
+        dash: dash.cloned(),
         ..Stroke::default()
     };
     target.stroke_path(path, &paint, &stroke, Transform::default(), None);

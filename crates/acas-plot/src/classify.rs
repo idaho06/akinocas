@@ -191,15 +191,7 @@ fn classify_region(items: &[Expr], vars: &BTreeSet<Name>) -> Result<CurveKind, P
             let (x, y) = region_axes(vars);
             Ok(CurveKind::Region { conds, x, y })
         }
-        [(u, v)] => {
-            let (x, y) = implicit_axes(vars);
-            Ok(CurveKind::Implicit {
-                f: add(vec![u.clone(), neg(v.clone())]),
-                x,
-                y,
-                domain: conds,
-            })
-        }
+        [(u, v)] => Ok(implicit_curve(u, v, vars, conds)),
         _ => Err(PlotError::unsupported("a system of equations")),
     }
 }
@@ -414,13 +406,19 @@ fn classify_equation(u: &Expr, v: &Expr, vars: &BTreeSet<Name>) -> Result<CurveK
     if let Some(kind) = explicit_for_y(u, v).or_else(|| explicit_for_y(v, u)) {
         return Ok(kind);
     }
+    Ok(implicit_curve(u, v, vars, Vec::new()))
+}
+
+/// The implicit curve of an equation `u = v`: `u - v = 0` over the implicit axes (see
+/// [`implicit_axes`]), restricted to `domain`.
+fn implicit_curve(u: &Expr, v: &Expr, vars: &BTreeSet<Name>, domain: Vec<Expr>) -> CurveKind {
     let (x, y) = implicit_axes(vars);
-    Ok(CurveKind::Implicit {
+    CurveKind::Implicit {
         f: add(vec![u.clone(), neg(v.clone())]),
         x,
         y,
-        domain: Vec::new(),
-    })
+        domain,
+    }
 }
 
 /// `side` is the lone `y` and `other` does not mention `y`: an explicit curve in the variable
@@ -441,9 +439,9 @@ fn explicit_for_y(side: &Expr, other: &Expr) -> Option<CurveKind> {
 }
 
 /// The horizontal and vertical variables of a region: `x` across when it is one of the
-/// variables, else the first variable in name order, and the other variable up. A lone `y` keeps
-/// `y` up — the horizontal axis is `x`, which the relation does not mention — and a lone `x`,
-/// like any other lone variable, gives `y` up.
+/// variables, else the first variable in name order, and the other variable up (see
+/// [`other_axis`]). A lone `y` keeps `y` up — the horizontal axis is `x`, which the relation
+/// does not mention — and a lone `x`, like any other lone variable, gives `y` up.
 fn region_axes(vars: &BTreeSet<Name>) -> (Name, Name) {
     let lone_y = vars.len() == 1 && vars.iter().next().is_some_and(|name| name.as_str() == "y");
     let x = if lone_y || vars.iter().any(|name| name.as_str() == "x") {
@@ -451,26 +449,29 @@ fn region_axes(vars: &BTreeSet<Name>) -> (Name, Name) {
     } else {
         first_variable(vars)
     };
-    let y = match vars.iter().find(|name| **name != x) {
-        Some(name) => name.clone(),
-        None if x.as_str() == "y" => Name::new("x"),
-        None => Name::new("y"),
-    };
+    let y = other_axis(vars, &x);
     (x, y)
 }
 
 /// The horizontal and vertical variables of an implicit curve: `x` when present, else the first
-/// variable in name order; the other variable when there are two.
+/// variable in name order; the other variable when there are two (see [`other_axis`]).
 fn implicit_axes(vars: &BTreeSet<Name>) -> (Name, Name) {
     let x = vars
         .iter()
         .find(|name| name.as_str() == "x")
         .cloned()
         .unwrap_or_else(|| first_variable(vars));
-    let y = match vars.iter().find(|name| **name != x) {
+    let y = other_axis(vars, &x);
+    (x, y)
+}
+
+/// The vertical axis of a curve whose horizontal axis is `x`: the other variable when there is
+/// one, `x` when the horizontal axis is `y` itself — a lone `y` keeps `y` up — and `y` when no
+/// second variable is named.
+fn other_axis(vars: &BTreeSet<Name>, x: &Name) -> Name {
+    match vars.iter().find(|name| **name != *x) {
         Some(name) => name.clone(),
         None if x.as_str() == "y" => Name::new("x"),
         None => Name::new("y"),
-    };
-    (x, y)
+    }
 }
