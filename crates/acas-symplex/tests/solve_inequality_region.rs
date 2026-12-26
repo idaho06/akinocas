@@ -220,3 +220,38 @@ fn canonical_one_noted(response: EngineResponse) -> String {
         other => format!("{other:?}"),
     }
 }
+
+#[test]
+fn an_implied_inequality_that_touches_a_corner_is_superfluous() {
+    let note = |text: &str| solve(text).1;
+    assert_eq!(
+        note("[5x + 10y <= 200, 4x + 2y <= 80, x + y <= 80/3, x >= 0, y >= 0]"),
+        format!("{BOUNDED}; superfluous: x + y <= 80/3")
+    );
+    assert_eq!(
+        note("[x >= 0, y >= 0, x >= 2y, y <= 4000]"),
+        format!("{UNBOUNDED}; superfluous: x >= 0")
+    );
+}
+
+#[test]
+fn only_one_of_two_equal_inequalities_is_superfluous() {
+    assert_eq!(
+        solve("[x >= 0, y >= 0, x + y <= 4, 2x + 2y <= 8]").1,
+        format!("{BOUNDED}; superfluous: 2*x + 2*y <= 8")
+    );
+}
+
+#[test]
+fn a_strict_inequality_that_excludes_a_point_is_not_superfluous() {
+    assert_eq!(
+        solve("[x >= 0, y >= 0, x + y <= 4, x < 4]").1,
+        format!("{BOUNDED}; not in the region: [x = 4, y = 0]")
+    );
+    // Here the others exclude every point with x = 4 already.
+    assert!(
+        solve("[x >= 0, y >= 0, x + y < 4, x < 4]")
+            .1
+            .ends_with("superfluous: x < 4")
+    );
+}
