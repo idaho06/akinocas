@@ -40,10 +40,9 @@ frozen. Anything that would break either of them waits for 2.0.
   solved for the special values where a pivot vanishes, instead of refused.
 - **A verdict for numeric relations**: simplifying a relation between numbers says true or false,
   as `check` does.
-- **Subscripted names** such as `x0` and `a1` read as one name in character mode, or a warning
-  when they are split into a product.
-- **Singular integrals**: a definite integral across a pole names the singularity and answers
-  divergent, instead of staying unevaluated.
+- **Subscripted names** such as `x0` and `a1` read as one name in character mode.
+- **Singular integrals**: a definite integral across a pole answers divergent, instead of staying
+  unevaluated.
 - **A "value at" function**, `at(u, x, a)`, instead of `iterate(u, x, a, 1)`.
 - **Definitions that call themselves**, with a stop condition.
 - **Numeric methods** beyond the library: splines and Romberg integration.
