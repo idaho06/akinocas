@@ -150,10 +150,8 @@ fn three_variables_are_refused() {
 }
 
 #[test]
-fn inequalities_and_definitions_are_refused() {
-    assert_refused("x < 1", "an inequality");
+fn not_equal_and_definitions_are_refused() {
     assert_refused("x /= 1", "an inequality");
-    assert_refused("-1 < x < 1", "an inequality");
     assert_refused("f(x) := x^2", "a definition");
 }
 
