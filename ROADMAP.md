@@ -16,6 +16,7 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Polar plots** and tangent lines drawn from the plot cross.
 - **More functions in plots**: `erf`, `gamma`, sums and integrals, so that `normal_cdf` and
   `bessel_j` can be drawn; slope fields.
+- **Polygons and arrows from points**: a list of points draws dots only.
 - **Data plots**: a table of points as a scatter plot, with the fit of a curve through it.
 
 ## The expression view
@@ -36,6 +37,12 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Expression parts and list editing**: `numerator`, `denominator`, `lhs`, `rhs`, `terms`,
   `factors`, and `append`, `select`, `insert_element`, `replace_element`, `reverse_vector`.
 - **Better solving**: more closed forms, nonlinear and parametric inequality systems.
+- **Identities in a variable**: the unknown coefficients that make an equation hold for every
+  `x`, as in `a*sin(x) + b*cos(x) = 0` or two polynomials compared coefficient by coefficient.
+- **Systems of trigonometric equations**.
+- **Systems with a parameter**: an overdetermined one such as `[x+y=1, x-y=1, 2x+y=a]` answers
+  "No solutions found", with no warning that `a = 2` has a solution.
+- **Row operations and LU**: swap, scale and add rows to follow Gaussian elimination by hand.
 - **Solving by cases**: a parameter inside `rank`, `nullspace`, `row_reduce` or `eigenvectors`
   solved for the special values where a pivot vanishes, instead of refused.
 - **A verdict for numeric relations**: simplifying a relation between numbers says true or false,
