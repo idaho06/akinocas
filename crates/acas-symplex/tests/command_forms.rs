@@ -219,3 +219,37 @@ fn an_empty_list_maps_to_itself_in_every_operation() {
     assert_eq!(factor("[]"), "[]");
     assert_eq!(approximate("[]", 10), "[]");
 }
+
+// ---- a generator over a body that stays unevaluated ----
+
+#[test]
+fn a_generator_keeps_its_values_when_an_open_binder_on_its_variable_stays() {
+    // Substituting a value cannot reach inside the binder, so the call is left as typed.
+    for text in [
+        "iterate(int(x^x, x), x, 3, 1)",
+        "iterate(1 + int(x^x, x), x, 3, 2)",
+        "iterate(int(x^x, x), x, t, 1)",
+        "iterate(taylor(floor(x), x, 0, 2), x, 3, 1)",
+        "iterates(int(x^x, x), x, 3, 2)",
+        "iterates(int(x^x, x), x, 3)",
+        "vector(int(x^x, x), x, 3)",
+        "vector(taylor(floor(x), x, 0, 2), x, 1, 3)",
+        "vector(k + int(k^k, k), k, [1, 2])",
+    ] {
+        let expected = acas_expr::print_canonical(&typed(text));
+        assert_eq!(simplify(text), expected, "{text}");
+    }
+}
+
+#[test]
+fn a_generator_evaluates_over_a_binder_that_resolves_or_ignores_its_variable() {
+    assert_eq!(simplify("iterate(diff(x^2, x), x, 3, 1)"), "6");
+    assert_eq!(simplify("vector(diff(x^2, x), x, 3)"), "[2, 4, 6]");
+    assert_eq!(simplify("vector(int(x, x), x, 2)"), "[1/2, 2]");
+    // A definite integral binds its own variable: the value has nothing to reach inside it.
+    let text = simplify("iterate(x + int(x^x, x, 0, 1), x, 3, 1)");
+    assert!(text.contains('3') && !text.starts_with("iterate"), "{text}");
+    // An open binder on another variable takes no value.
+    let text = simplify("iterate(x + int(t^t, t), x, 3, 1)");
+    assert!(text.contains('3') && !text.starts_with("iterate"), "{text}");
+}
