@@ -973,3 +973,14 @@ fn a_recovered_session_saves_to_a_readable_file() {
         assert_eq!(again.curves(), s.curves(), "{policy:?}");
     }
 }
+
+#[test]
+fn a_saved_entry_naming_an_optimization_function_is_a_load_problem() {
+    for text in ["maximize(v) := v^2", "minimize := 3"] {
+        let mut v = saved(&four());
+        v["entries"][1]["text"] = json!(text);
+        let (_, problems) = recover(&v, Unreadable::KeepAsComment);
+        assert_eq!(problems, [problem(LoadPart::Entry, 2, text)]);
+        assert!(problems[0].reason.contains("reserved"), "{text}");
+    }
+}
