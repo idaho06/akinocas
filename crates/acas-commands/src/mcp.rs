@@ -1189,8 +1189,7 @@ fn append_mcp(
 /// and appends it as an authored entry with `text` as its input, replying the new entry's
 /// `#n` line — or the parse error. `warning` is the text's parse warning, diagnosed by the
 /// caller before anything is appended; the replied line carries it as its last `warning:`
-/// line. A parse error carries the library hint as its last `warning:` line too: a line that
-/// does not parse still shows what the writer may have meant.
+/// line.
 fn append_typed(
     state: &mut AppState,
     text: &str,
@@ -1206,13 +1205,7 @@ fn append_typed(
             warning,
             reply,
         ),
-        Err(error) => {
-            let error = match crate::library::hint(&state.session.parse_context(), text) {
-                Some(hint) => format!("{error}\nwarning: {hint}"),
-                None => error,
-            };
-            send(reply, McpReply::Text(Err(error)));
-        }
+        Err(error) => send(reply, McpReply::Text(Err(error))),
     }
 }
 
@@ -1815,7 +1808,15 @@ pub(crate) fn send(reply: &Sender<McpReply>, message: McpReply) {
 
 /// Parses `text` in the session's parse context; a descriptive parse-error message on failure.
 fn parse_expr(state: &AppState, text: &str) -> Result<Expr, String> {
-    parse(text, &state.session.parse_context()).map_err(|error| describe_parse_error(text, &error))
+    let ctx = state.session.parse_context();
+    parse(text, &ctx).map_err(|error| {
+        let message = describe_parse_error(text, &error);
+        // A call of a library function that is not loaded may be why the text does not parse.
+        match crate::library::hint(&ctx, text) {
+            Some(hint) => format!("{message}\nwarning: {hint}"),
+            None => message,
+        }
+    })
 }
 
 /// The MCP error message of `error` on the input `text`: the error's own message with the

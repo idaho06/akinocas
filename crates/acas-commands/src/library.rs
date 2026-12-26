@@ -727,9 +727,8 @@ fn function_topics() -> &'static BTreeMap<String, Vec<usize>> {
 
 /// The hint for the calls of `text` whose names a library topic defines as a function and
 /// the context does not know: one sentence per name, in the order the calls appear, joined
-/// by `; ` — `did you mean the function \`mean\`? Load it from Library ▸ <area> ▸ <title>`,
-/// every topic that defines the name joined by ` or Library ▸ `, in catalog order. `None`
-/// when no call names a library function.
+/// by `; `. A sentence names every topic that defines the function, in catalog order, as its
+/// path in the Library menu. `None` when no call names a library function.
 pub fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
     let calls = unknown_calls(text, ctx);
     if calls.is_empty() {

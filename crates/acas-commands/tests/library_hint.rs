@@ -126,3 +126,23 @@ fn mcp_replies_carry_the_hint() {
     let error = mcp_append("projection([1,2],[3,4])").expect_err("does not parse");
     assert!(error.contains(PROJECTION), "{error}");
 }
+
+#[test]
+fn every_mcp_tool_that_cannot_parse_a_call_names_its_topics() {
+    let (tx, rx) = channel();
+    let request = McpRequest {
+        kind: McpRequestKind::Parse {
+            expr: "projection([1,2],[3,4])".to_owned(),
+        },
+        reply: ReplyTx(Arc::new(tx)),
+    };
+    update(
+        &mut AppState::new(),
+        &Registry::builtin(),
+        Action::Mcp(request),
+    );
+    let McpReply::Parse(Err(error)) = rx.recv().expect("a reply") else {
+        panic!("a parse error expected");
+    };
+    assert!(error.contains(PROJECTION), "{error}");
+}
