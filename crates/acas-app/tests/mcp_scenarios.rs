@@ -331,8 +331,9 @@ fn a_function_argument_replaces_the_parameter_inside_a_binder() {
     assert!(text.contains("14"), "{text}");
     let text = chat.ok("simplify", json!({"expr": "h(5)"}));
     assert!(text.contains("14"), "{text}");
-    // The imaginary unit cannot be a binder's variable.
-    assert!(chat.tool("simplify", json!({"expr": "g(i)"})).error);
+    // The imaginary unit is a value like any other: the derivative is evaluated at it.
+    let text = chat.ok("simplify", json!({"expr": "g(i)"}));
+    assert!(text.starts_with("-3"), "{text}");
 }
 
 #[test]
