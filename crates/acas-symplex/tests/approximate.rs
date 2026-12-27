@@ -160,6 +160,9 @@ fn a_divergent_integral_without_a_value_says_that_it_diverges() {
             "the integral diverges at x = -inf, inf (inf - inf)",
         ),
         ("int(1/x^2 + i, x, 0, 1)", "the integral diverges at x = 0"),
+        // The infinity of one term does not stand for a sum whose other term has none.
+        ("int(1/x^2, x, -1, 1) + int(1/x, x, -1, 1)", both),
+        ("int(1/x^2, x, -1, 1) - int(1/x, x, -1, 1)", both),
     ] {
         match run(text, 6) {
             Err(EngineError::Math(message)) => assert_eq!(message, expected, "{text}"),
