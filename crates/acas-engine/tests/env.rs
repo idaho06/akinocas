@@ -682,11 +682,11 @@ fn a_value_reaches_the_other_parameters_of_a_body_with_a_bound_one() {
     // The index gives way to another argument's name.
     assert_expands(&[w], "w(5, x)", "5 + sum(x_1*x, x_1, 1, 3)");
     assert_expands(&[w], "w(5, x*x_1)", "5 + sum(x_2*(x*x_1), x_2, 1, 3)");
-    // Limits and integrals keep the name, as for any argument.
+    // So does the variable of a limit.
     assert_expands(
         &[("m(x, p)", "lim(x*p, x, 1)")],
         "m(5, x)",
-        "lim(x*x, x, 1)",
+        "lim(x_1*x, x_1, 1)",
     );
     // Two parameters bound, one inside the other.
     assert_expands(
