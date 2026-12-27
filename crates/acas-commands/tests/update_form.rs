@@ -1348,3 +1348,36 @@ fn an_integral_with_both_bounds_blank_is_indefinite() {
         &node(Head::Integral, vec![pow(sym("x"), int(2)), sym("x")])
     );
 }
+
+#[test]
+fn a_form_building_a_sum_over_a_subscript_warns() {
+    for submit in ["form.submit", "form.submit_simplify"] {
+        let mut state = with_entries(&["a_k x^k"]);
+        run(&mut state, "calculus.sum");
+        let var = field_index(&state, "var");
+        edit(&mut state, var, "k");
+        let effects = run(&mut state, submit);
+        if submit == "form.submit_simplify" {
+            let (id, _) = simplify_job(effects);
+            done(&mut state, id, results(&["a_k*x"]));
+        }
+        let line = state.status_line(&Registry::builtin());
+        assert_eq!(
+            line.text, "`a_k` is one name, the same for every `k`",
+            "{submit}"
+        );
+        assert!(line.warning, "{submit}");
+    }
+}
+
+#[test]
+fn a_command_around_a_sum_does_not_repeat_its_warning() {
+    let mut state = with_entries(&["sum(a_k, k, 1, 3)"]);
+    run(&mut state, "calculus.integrate");
+    let var = field_index(&state, "var");
+    edit(&mut state, var, "x");
+    run(&mut state, "form.submit");
+    assert_eq!(state.session.entries().len(), 2);
+    let line = state.status_line(&Registry::builtin());
+    assert!(!line.text.contains("is one name"), "{}", line.text);
+}

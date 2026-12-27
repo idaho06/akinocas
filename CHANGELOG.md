@@ -18,6 +18,11 @@
   parameters the warning gives the condition.
 - A definite integral that diverges says so, and where: `int(1/x, x, -1, 1)` warns "the integral
   diverges at x = 0 (inf - inf)".
+- A name subscripted with the index of a `sum`, `prod`, `vector` or `lim` is warned about:
+  `sum(a_k x^k, k, 0, 2)` says that `a_k` is one name, the same for every `k`.
+- A name called like a function that is none is warned about: `int(f(x), x)`, with `f` undefined,
+  says that `f(x)` is a product. A call with several arguments, as in `f(x, y)`, says how to
+  define the function.
 
 ### Changed
 

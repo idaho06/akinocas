@@ -37,7 +37,8 @@ use std::sync::OnceLock;
 use acas_expr::lexer::is_arbitrary_constant;
 use acas_expr::parser::ParseContext;
 use acas_expr::{
-    Expr, Head, Name, free_variables, parse_canonical, print_canonical, unknown_calls,
+    Expr, Head, Name, free_variables, parse_canonical, print_canonical, product_calls,
+    unknown_calls,
 };
 use acas_session::{Body, EntryId, Session};
 use serde::Deserialize;
@@ -729,7 +730,7 @@ fn function_topics() -> &'static BTreeMap<String, Vec<&'static Topic>> {
 /// the context does not know: one sentence per name, in the order the calls appear, joined
 /// by `; `. A sentence names every topic that defines the function, in catalog order, as its
 /// path in the Library menu. `None` when no call names a library function.
-pub fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
+fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
     let calls = unknown_calls(text, ctx);
     if calls.is_empty() {
         return None;
@@ -754,4 +755,33 @@ pub fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
         sentences.push(sentence);
     }
     (!sentences.is_empty()).then(|| sentences.join("; "))
+}
+
+/// The warnings about the calls of names that are no function in a text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CallWarnings {
+    /// The calls read as a product, for a line that parses.
+    pub product: Vec<String>,
+    /// What shows whether or not the line parses: the topics that define a called name, then
+    /// the definition offered for a call of several arguments.
+    pub hint: Vec<String>,
+}
+
+/// The warnings about the unknown calls of `text`, one sentence per distinct name in order of
+/// appearance. `bound` is a variable given apart from the text (an MCP calculus tool's) that
+/// counts as the variable of an enclosing `diff`/`int`/`lim` call (see [`product_calls`]). A
+/// name a library topic defines is only told where to load it from.
+pub fn call_warnings(ctx: &ParseContext, text: &str, bound: Option<&str>) -> CallWarnings {
+    let topics = function_topics();
+    let (definitions, products): (Vec<_>, Vec<_>) = product_calls(text, ctx, bound)
+        .into_iter()
+        .filter(|call| !topics.contains_key(&call.name))
+        .partition(|call| call.several);
+    CallWarnings {
+        product: products.iter().map(ToString::to_string).collect(),
+        hint: hint(ctx, text)
+            .into_iter()
+            .chain(definitions.iter().map(ToString::to_string))
+            .collect(),
+    }
 }

@@ -7,7 +7,7 @@ use acas_commands::{
     Action, AppState, Effect, McpOp, McpReply, McpRequest, McpRequestKind, Registry, ReplyTx,
     update,
 };
-use acas_engine::{EngineError, EngineOutput, EngineResponse, SimplifyOptions};
+use acas_engine::{Branch, EngineError, EngineOutput, EngineResponse, SimplifyOptions};
 use acas_expr::build::*;
 
 const SUBSCRIPT: &str = "did you mean a subscript `x_0`?";
@@ -202,4 +202,84 @@ fn substitute_warns_about_its_arguments() {
         format!("{reply:?}").contains("a subscript `x_0`"),
         "{reply:?}"
     );
+}
+
+const INDEX: &str = "`a_k` is one name, the same for every `k`";
+
+/// The bounded and limit tools, which take the variable apart from the body.
+fn binder_tool(body: &str, op: McpOp) -> McpRequestKind {
+    McpRequestKind::RunOp {
+        expr: body.to_owned(),
+        op,
+        command: "sum".to_owned(),
+        time_limit_ms: 5000,
+        order: None,
+        transient: false,
+    }
+}
+
+#[test]
+fn the_binder_tools_warn_about_a_subscript_equal_to_their_variable() {
+    let var = || "k".to_owned();
+    let bound = |text: &str| Some(text.to_owned());
+    for op in [
+        McpOp::Sum {
+            var: var(),
+            lower: bound("1"),
+            upper: bound("3"),
+            branch: Branch::Principal,
+        },
+        McpOp::Product {
+            var: var(),
+            lower: bound("1"),
+            upper: bound("3"),
+            branch: Branch::Principal,
+        },
+        McpOp::Limit {
+            var: var(),
+            at: "inf".to_owned(),
+            side: None,
+            branch: Branch::Principal,
+        },
+    ] {
+        assert_eq!(
+            engine_warning(answered(binder_tool("a_k", op), output(None))),
+            Some(INDEX.to_owned())
+        );
+    }
+}
+
+#[test]
+fn a_typed_binder_warns_once() {
+    assert_eq!(
+        engine_warning(answered(simplify("sum(a_k, k, 1, 3)"), output(None))),
+        Some(INDEX.to_owned())
+    );
+}
+
+#[test]
+fn arguments_with_the_same_warnings_carry_them_once() {
+    let text = "x0 + f(t)";
+    let op = McpOp::Limit {
+        var: "x".to_owned(),
+        at: text.to_owned(),
+        side: None,
+        branch: Branch::Principal,
+    };
+    let warning = engine_warning(answered(binder_tool(text, op), output(None))).expect("a warning");
+    assert_eq!(warning.matches(SUBSCRIPT).count(), 1, "{warning}");
+    assert_eq!(warning.matches("is not a function").count(), 1, "{warning}");
+}
+
+#[test]
+fn a_sentence_shared_by_two_arguments_is_carried_once() {
+    let op = McpOp::Limit {
+        var: "x".to_owned(),
+        at: "x0 + f(t)".to_owned(),
+        side: None,
+        branch: Branch::Principal,
+    };
+    let warning =
+        engine_warning(answered(binder_tool("f(t)", op), output(None))).expect("a warning");
+    assert_eq!(warning.matches("is not a function").count(), 1, "{warning}");
 }

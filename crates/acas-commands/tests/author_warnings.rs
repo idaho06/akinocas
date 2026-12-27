@@ -102,3 +102,31 @@ fn a_clean_line_shows_the_engine_message_alone() {
     answer(&mut state, &effects, None, Some("engine warning"));
     assert_eq!(status(&state), "engine warning");
 }
+
+const INDEX: &str = "`a_k` is one name, the same for every `k`";
+
+#[test]
+fn a_subscript_equal_to_the_index_warns_on_the_status_line() {
+    let mut state = AppState::new();
+    accept(&mut state, "author.accept", "sum(a_k x^k, k, 0, 2)");
+    assert_eq!(state.session.entries().len(), 1);
+    assert_eq!(status(&state), INDEX);
+    assert!(warns(&state));
+}
+
+#[test]
+fn a_reference_to_a_warned_sum_does_not_repeat_its_warning() {
+    let mut state = AppState::new();
+    accept(&mut state, "author.accept", "sum(a_k, k, 1, 3)");
+    accept(&mut state, "author.accept", "#1 + 1");
+    assert_eq!(state.session.entries().len(), 2);
+    assert!(!status(&state).contains(INDEX), "{}", status(&state));
+}
+
+#[test]
+fn a_sum_typed_over_a_reference_warns() {
+    let mut state = AppState::new();
+    accept(&mut state, "author.accept", "a_k");
+    accept(&mut state, "author.accept", "sum(#1, k, 1, 3)");
+    assert_eq!(status(&state), INDEX);
+}

@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use acas_expr::parser::{Input, parse_input};
 use acas_expr::print::mathml::MathTheme;
 use acas_expr::{
-    Expr, Head, NumberStyle, ParseError, ParseErrorKind, Path, diagnose, print_canonical,
-    print_latex_in, print_mathml_in,
+    Expr, Head, NumberStyle, ParseError, ParseErrorKind, Path, diagnose, index_subscripts,
+    print_canonical, print_latex_in, print_mathml_in,
 };
 use acas_session::{
     ArgValue, Body, EntryId, Provenance, Session, comment_edit_line, comment_line, comment_typed,
@@ -24,6 +24,7 @@ use crate::export;
 use crate::files;
 use crate::form;
 use crate::help::{self, HelpKind, HelpScroll};
+use crate::library::call_warnings;
 use crate::link;
 use crate::mcp;
 use crate::menu::Setting;
@@ -435,6 +436,10 @@ pub(crate) fn highlighted_comment_ref(state: &AppState) -> Option<(EntryId, &str
 /// from Select mode leaves it: mode Home, selection `None`, the new entry highlighted as usual.
 /// `parse_warning` is the warning of the author line whose accept runs the command, carried on
 /// the job's target so the answer does not lose it; `None` for runs no author accept started.
+/// A built node that binds a variable given apart from the body is also checked for a name
+/// subscripted with that variable: its index warnings merge into `parse_warning` (see
+/// [`merge_built_warnings`]), which a chained run carries to its answer and a plain append
+/// shows on the status line.
 /// Returns `None` when `spec` is neither, so the caller can say `<Name>: not available yet`.
 pub(crate) fn apply_command(
     state: &mut AppState,
@@ -452,6 +457,14 @@ pub(crate) fn apply_command(
         None
     } else {
         build::build_expr(spec.id.as_str(), &mut op_target, &args)
+    };
+    // A built node can bind a variable given apart from the body (a form's variable field),
+    // so it can hold a name subscripted with that variable which no typed text shows.
+    // Only a node that binds an index is checked: any other command around an entry would
+    // repeat the warnings of what that entry already holds.
+    let parse_warning = match built.as_ref() {
+        Some(built) if binds_index(built) => merge_built_warnings(state, built, parse_warning),
+        _ => parse_warning,
     };
     let job_target = run::JobTarget {
         source,
@@ -475,8 +488,13 @@ pub(crate) fn apply_command(
                 }
             }
         } else {
-            if let Err(error) = run::append_result(state, &spec.id, &job_target, built) {
-                run::refused(state, &spec.name, &job_target, &error);
+            match run::append_result(state, &spec.id, &job_target, built) {
+                Ok(_) => {
+                    if let Some(warning) = job_target.parse_warning.clone() {
+                        state.warn(warning);
+                    }
+                }
+                Err(error) => run::refused(state, &spec.name, &job_target, &error),
             }
             Some(Vec::new())
         }
@@ -921,27 +939,73 @@ fn expression_line(state: &mut AppState) -> Option<String> {
 }
 
 /// The warnings for the input `text` in the session's current parse context: what
-/// [`diagnose`] has, then the library hint of [`crate::library::hint`], joined by `; `;
-/// `None` when there are none. Computed before anything is appended, which changes the parse
-/// context — the author line's accept and the MCP requests' handlers both diagnose their
-/// texts this way.
+/// [`diagnose`] has, then those of [`call_warnings`], joined by `; `; `None` when there are
+/// none.
+/// Computed before anything is appended, which changes the parse context — the author line's
+/// accept and the MCP requests' handlers both diagnose their texts this way.
 pub(crate) fn parse_warning(state: &AppState, text: &str) -> Option<String> {
-    let ctx = state.session.parse_context();
-    let mut messages: Vec<String> = diagnose(text, &ctx).iter().map(|d| d.to_string()).collect();
-    if let Some(hint) = crate::library::hint(&ctx, text) {
-        messages.push(hint);
-    }
-    if messages.is_empty() {
-        None
-    } else {
-        Some(messages.join("; "))
-    }
+    join_messages(parse_messages(state, text, None))
 }
 
-/// The library hint of `text` as a status-line warning — the one warning a line that does
-/// not parse still shows (see [`accept_author`], [`accept_simplify`]).
-fn warn_library_hint(state: &mut AppState, text: &str) {
-    if let Some(hint) = crate::library::hint(&state.session.parse_context(), text) {
+/// The messages of [`parse_warning`], one by one, with `bound` counting as the variable of an enclosing `diff`/`int`/`lim`
+/// call for the product warning — an MCP calculus tool's variable, given apart from the body.
+pub(crate) fn parse_messages(state: &AppState, text: &str, bound: Option<&str>) -> Vec<String> {
+    let ctx = state.session.parse_context();
+    let calls = call_warnings(&ctx, text, bound);
+    diagnose(text, &ctx)
+        .iter()
+        .map(ToString::to_string)
+        .chain(calls.hint)
+        .chain(calls.product)
+        .collect()
+}
+
+/// Whether `built` itself binds an index: a sum, product, limit or `vector` call.
+fn binds_index(built: &Expr) -> bool {
+    matches!(
+        built,
+        Expr::Node(Head::Sum | Head::Product | Head::Limit, _)
+    ) || matches!(built, Expr::Node(Head::Fn(name), _) if name.as_str() == "vector")
+}
+
+/// `warning` with the index warnings of `built` appended, each message once. A tree built
+/// outside the parser — a form's built node, an MCP tool's built operation — can bind a
+/// variable given apart from the body, so the typed texts alone show no binder: the messages
+/// are [`index_subscripts`]'s in the session's current parse context.
+pub(crate) fn merge_built_warnings(
+    state: &AppState,
+    built: &Expr,
+    warning: Option<String>,
+) -> Option<String> {
+    let ctx = state.session.parse_context();
+    let kinds = index_subscripts(built, ctx.user_names);
+    join_messages(
+        warning
+            .into_iter()
+            .chain(kinds.iter().map(ToString::to_string)),
+    )
+}
+
+/// The messages joined by `; `, leaving out one that is already in the text; `None` when there
+/// is none.
+pub(crate) fn join_messages(messages: impl IntoIterator<Item = String>) -> Option<String> {
+    let mut all = String::new();
+    for message in messages {
+        if !all.contains(&message) {
+            if !all.is_empty() {
+                all.push_str("; ");
+            }
+            all.push_str(&message);
+        }
+    }
+    (!all.is_empty()).then_some(all)
+}
+
+/// Shows the hint about the unknown calls of `text` as a status-line warning — the one warning
+/// a line that does not parse still shows (see [`accept_author`], [`accept_simplify`]).
+fn warn_call_hint(state: &mut AppState, text: &str) {
+    let hints = call_warnings(&state.session.parse_context(), text, None).hint;
+    if let Some(hint) = join_messages(hints) {
         state.warn(hint);
     }
 }
@@ -950,7 +1014,7 @@ fn warn_library_hint(state: &mut AppState, text: &str) {
 /// by [`accept_edit`]; otherwise a comment is taken by [`accept_comment`], and any other line
 /// goes through [`append_typed`]: a parsed line is appended or guessed, then cleared and Home;
 /// a line that does not parse stays, in Author mode (the author line shows the error), with
-/// the library hint on the status line as a warning; a trailing `=` refused while a job runs
+/// the call hint on the status line as a warning; a trailing `=` refused while a job runs
 /// keeps the line and the Author mode. The line's parse warning is diagnosed before the
 /// append: shown on the status line when no job starts, carried on the guess job's target
 /// when one does.
@@ -973,7 +1037,7 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
             effects
         }
         Err(_) => {
-            warn_library_hint(state, &text);
+            warn_call_hint(state, &text);
             Vec::new()
         }
     }
@@ -986,7 +1050,7 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
 /// line and the Author mode; with nothing running, a trailing `=` cannot be refused, so its
 /// guess job starts at once (see [`parse_typed`]). The line's parse warning is diagnosed
 /// before the append and carried on the started job's target; a line that does not parse
-/// shows the library hint on the status line as a warning, as [`accept_author`] does.
+/// shows the call hint on the status line as a warning, as [`accept_author`] does.
 fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(text) = expression_line(state) else {
         return Vec::new();
@@ -997,7 +1061,7 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let warning = parse_warning(state, &text);
     match parse_typed(state, &text) {
         Err(_) => {
-            warn_library_hint(state, &text);
+            warn_call_hint(state, &text);
             Vec::new()
         }
         Ok(Parsed::Appended(id)) => {
