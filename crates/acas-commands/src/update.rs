@@ -936,15 +936,28 @@ fn expression_line(state: &mut AppState) -> Option<String> {
 }
 
 /// The warnings for the input `text` in the session's current parse context: what
-/// [`diagnose`] has, then the library hint of [`crate::library::hint`], joined by `; `;
-/// `None` when there are none. Computed before anything is appended, which changes the parse
-/// context — the author line's accept and the MCP requests' handlers both diagnose their
-/// texts this way.
+/// [`diagnose`] has, then the library hint of [`crate::library::hint`], then the product
+/// warning of [`crate::library::call_warning`], joined by `; `; `None` when there are none.
+/// Computed before anything is appended, which changes the parse context — the author line's
+/// accept and the MCP requests' handlers both diagnose their texts this way.
 pub(crate) fn parse_warning(state: &AppState, text: &str) -> Option<String> {
+    parse_warning_bounded(state, text, None)
+}
+
+/// [`parse_warning`] with `bound` counting as the variable of an enclosing `diff`/`int`/`lim`
+/// call for the product warning — an MCP calculus tool's variable, given apart from the body.
+pub(crate) fn parse_warning_bounded(
+    state: &AppState,
+    text: &str,
+    bound: Option<&str>,
+) -> Option<String> {
     let ctx = state.session.parse_context();
     let mut messages: Vec<String> = diagnose(text, &ctx).iter().map(|d| d.to_string()).collect();
     if let Some(hint) = crate::library::hint(&ctx, text) {
         messages.push(hint);
+    }
+    if let Some(warning) = crate::library::call_warning(&ctx, text, bound) {
+        messages.push(warning);
     }
     if messages.is_empty() {
         None
@@ -985,10 +998,11 @@ pub(crate) fn merge_messages(
     (!all.is_empty()).then(|| all.join("; "))
 }
 
-/// The library hint of `text` as a status-line warning — the one warning a line that does
-/// not parse still shows (see [`accept_author`], [`accept_simplify`]).
+/// The warning about the unknown calls of `text` as a status-line warning — the one warning
+/// a line that does not parse still shows (see [`accept_author`], [`accept_simplify`]): the
+/// library hint and the definition offer of [`crate::library::call_hint`].
 fn warn_library_hint(state: &mut AppState, text: &str) {
-    if let Some(hint) = crate::library::hint(&state.session.parse_context(), text) {
+    if let Some(hint) = crate::library::call_hint(&state.session.parse_context(), text) {
         state.warn(hint);
     }
 }

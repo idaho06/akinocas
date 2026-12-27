@@ -41,7 +41,9 @@ use crate::plot::{compile_session_curve, domain_of, drawable_range, parse_bound,
 use crate::prefs::{ANGLE_UNITS, DOMAINS, IMPLICIT_MULS, INPUT_MODES, PRECISIONS, name_of};
 use crate::run::Scope;
 use crate::settings::MCP_DEFAULT_DIGITS;
-use crate::update::{BUSY_MESSAGE, merge_built_warnings, merge_messages, parse_warning};
+use crate::update::{
+    BUSY_MESSAGE, merge_built_warnings, merge_messages, parse_warning, parse_warning_bounded,
+};
 use crate::{AppState, Effect, Registry, plot_angle, run};
 
 /// The reply channel of an [`McpRequest`]. The `Arc` keeps the request `Clone`; two requests are
@@ -479,8 +481,16 @@ pub(crate) fn apply(state: &mut AppState, registry: &Registry, request: McpReque
 /// The warning of a run request's expression arguments: the [`parse_warning`] of the expression
 /// and of the operation's arguments given in input syntax, the distinct messages joined by
 /// `; `; `None` when there are none. The variable arguments are names, not expressions, so they
-/// are not diagnosed.
+/// are not diagnosed. The calculus tools give the variable apart from the body, so their `var`
+/// counts as the variable of an enclosing `diff`/`int`/`lim` call for the expression argument
+/// (see [`parse_warning_bounded`]).
 fn run_warning(state: &AppState, expr: &str, op: &McpOp) -> Option<String> {
+    let bound = match op {
+        McpOp::Diff { var, .. } | McpOp::Integrate { var, .. } | McpOp::Limit { var, .. } => {
+            Some(var.as_str())
+        }
+        _ => None,
+    };
     let mut arguments: Vec<&str> = Vec::new();
     match op {
         McpOp::SolveGeneral { lower, upper, .. }
@@ -493,7 +503,12 @@ fn run_warning(state: &AppState, expr: &str, op: &McpOp) -> Option<String> {
         McpOp::Limit { at, .. } | McpOp::Taylor { at, .. } => arguments.push(at.as_str()),
         _ => {}
     }
-    arguments_warning(state, std::iter::once(expr).chain(arguments))
+    merge_messages(
+        parse_warning_bounded(state, expr, bound),
+        arguments
+            .iter()
+            .filter_map(|text| parse_warning(state, text)),
+    )
 }
 
 /// The request's warning with the index warnings of the built operation appended. The sum,
@@ -1836,8 +1851,9 @@ fn parse_expr(state: &AppState, text: &str) -> Result<Expr, String> {
     let ctx = state.session.parse_context();
     parse(text, &ctx).map_err(|error| {
         let message = describe_parse_error(text, &error);
-        // A call of a library function that is not loaded may be why the text does not parse.
-        with_warning(message, crate::library::hint(&ctx, text).as_deref())
+        // A call of a library function that is not loaded, or of several arguments whose name
+        // is no function, may be why the text does not parse.
+        with_warning(message, crate::library::call_hint(&ctx, text).as_deref())
     })
 }
 

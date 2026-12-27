@@ -3,10 +3,12 @@
 //! markup — the text runs in their faces and sizes, the links as the entries' current
 //! position labels —, an empty comment as nothing, and a link to a missing entry as the
 //! error with its hint; any other line previews typeset when it parses, the parse error
-//! with its hint when it does not, and a parsed line's [`diagnose`] warnings under the
-//! preview in the warning colour. A call of a function a library topic defines and the
-//! session does not have shows the library hint in the warning colour too — under the
-//! preview when the line parses, under the parse error when it does not. Error display: a
+//! with its hint when it does not, and a parsed line's [`diagnose`] warnings and product
+//! warning under the preview in the warning colour. A call of a function a library topic
+//! defines and the session does not have shows the library hint in the warning colour too,
+//! and a call of several arguments whose name is no function shows its definition offer —
+//! under the preview when the line parses, under the parse error when it does not. Error
+//! display: a
 //! failed accept underlines the error span in the error colour (see [`ErrorMark`]).
 //! Per-frame cost: the text is classified, parsed and diagnosed once per edit, keyed by the
 //! author text, the session's entries revision and settings and the math size; a comment's
@@ -155,7 +157,7 @@ pub(crate) fn show(
                             warn_label(ui, diagnostic);
                         }
                     }
-                    // The library hint shows under the preview when the line parses and under
+                    // The call hint shows under the preview when the line parses and under
                     // the parse error when it does not.
                     if let Some(hint) = hint {
                         warn_label(ui, hint);
@@ -286,7 +288,7 @@ pub(crate) struct Preview {
 /// comment line's parsed markup.
 enum PreviewContent {
     /// An expression line: the parse of the text, its laid-out formula, the warnings
-    /// [`diagnose`] has for it, and the library hint of its unknown calls.
+    /// [`diagnose`] and the product warning have for it, and the hint of its unknown calls.
     Expr {
         /// The expression, or the error to show — kept, so an unchanged invalid text is not
         /// re-parsed.
@@ -297,9 +299,9 @@ enum PreviewContent {
         /// The warnings about the text as their message texts, shown under the preview in the
         /// warning colour when the parse succeeded; empty for a parse error.
         diagnostics: Vec<String>,
-        /// The library hint of the text's unknown calls, shown in the warning colour under the
-        /// preview when the line parses and under the parse error when it does not; `None`
-        /// when no call names a library function.
+        /// The hint of the text's unknown calls — the library hint and the definition offer —
+        /// shown in the warning colour under the preview when the line parses and under the
+        /// parse error when it does not; `None` when no call warns.
         hint: Option<String>,
     },
     /// A comment line: the parsed markup, laid out through [`comment_layout`] each frame — its
@@ -318,8 +320,8 @@ impl Preview {
     /// size): a comment line previews as its parsed markup — nothing when it is empty, the
     /// link error when a link points at a missing entry —, any other line as its expression
     /// parse, laid out through `painter` at its em size (counted in
-    /// [`crate::app::AkinoApp::layouts`]), with its [`diagnose`] warnings when it parses and
-    /// its library hint either way.
+    /// [`crate::app::AkinoApp::layouts`]), with its [`diagnose`] warnings and the product
+    /// warning when it parses and its call hint either way.
     fn build(
         author: &str,
         entries_revision: u64,
@@ -339,15 +341,23 @@ impl Preview {
                 };
                 let ctx = session.parse_context();
                 // The warnings are diagnosed only for a line that parses: a parse error shows
-                // its own message instead. The library hint shows either way.
+                // its own message instead. The hint about the unknown calls shows either way.
                 let diagnostics: Vec<String> = match &parsed {
-                    Ok(_) => diagnose(author, &ctx)
-                        .iter()
-                        .map(|d| d.to_string())
-                        .collect(),
+                    Ok(_) => {
+                        let mut messages: Vec<String> = diagnose(author, &ctx)
+                            .iter()
+                            .map(|d| d.to_string())
+                            .collect();
+                        if let Some(warning) =
+                            acas_commands::library::call_warning(&ctx, author, None)
+                        {
+                            messages.push(warning);
+                        }
+                        messages
+                    }
                     Err(_) => Vec::new(),
                 };
-                let hint = acas_commands::library::hint(&ctx, author);
+                let hint = acas_commands::library::call_hint(&ctx, author);
                 PreviewContent::Expr {
                     parsed,
                     list,

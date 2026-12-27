@@ -37,7 +37,8 @@ use std::sync::OnceLock;
 use acas_expr::lexer::is_arbitrary_constant;
 use acas_expr::parser::ParseContext;
 use acas_expr::{
-    Expr, Head, Name, free_variables, parse_canonical, print_canonical, unknown_calls,
+    Expr, Head, Name, free_variables, parse_canonical, print_canonical, product_calls,
+    unknown_calls,
 };
 use acas_session::{Body, EntryId, Session};
 use serde::Deserialize;
@@ -754,4 +755,64 @@ pub fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
         sentences.push(sentence);
     }
     (!sentences.is_empty()).then(|| sentences.join("; "))
+}
+
+/// The sentences for the calls of `text` that warn, selected by `several`: the definition
+/// offer for the calls of several arguments when true, the product warning when false. One
+/// sentence per distinct name, in order of appearance, joined by `; `. Library names keep
+/// their [`hint`] instead. `bound` is a variable given apart from the text that counts as the
+/// variable of an enclosing `diff`/`int`/`lim` call (see [`product_calls`]).
+fn call_sentences(
+    ctx: &ParseContext,
+    text: &str,
+    bound: Option<&str>,
+    several: bool,
+) -> Option<String> {
+    let topics = function_topics();
+    let mut sentences: Vec<String> = Vec::new();
+    for call in product_calls(text, ctx, bound) {
+        if call.several != several || topics.contains_key(&call.name) {
+            continue;
+        }
+        let sentence = if call.several {
+            format!(
+                "`{}` is not a function; define it with `{}({}) := …`",
+                call.name, call.name, call.args
+            )
+        } else {
+            format!(
+                "`{}` is not a function, so `{}` is a product",
+                call.name, call.call
+            )
+        };
+        sentences.push(sentence);
+    }
+    (!sentences.is_empty()).then(|| sentences.join("; "))
+}
+
+/// The warning for the calls of `text` that read as a product the writer may not have meant:
+/// one sentence per distinct name, in order of appearance, joined by `; ` — for a line that
+/// parses. `bound` is a variable given apart from the text (an MCP calculus tool's) that
+/// counts as the variable of an enclosing `diff`/`int`/`lim` call. `None` when no call warns;
+/// library names keep their [`hint`] instead.
+pub fn call_warning(ctx: &ParseContext, text: &str, bound: Option<&str>) -> Option<String> {
+    call_sentences(ctx, text, bound, false)
+}
+
+/// The definition offer for the calls of `text` of several arguments whose name is no
+/// function: one sentence per distinct name, in order of appearance, joined by `; ` — for a
+/// line that does not parse. `None` when no call warns; library names keep their [`hint`]
+/// instead.
+pub fn call_definition(ctx: &ParseContext, text: &str) -> Option<String> {
+    call_sentences(ctx, text, None, true)
+}
+
+/// The warning about the unknown calls of `text` that shows whether or not the line parses:
+/// the library [`hint`] with the definition offer of the several-argument calls
+/// ([`call_definition`]) appended, joined by `; `; `None` when there is none.
+pub fn call_hint(ctx: &ParseContext, text: &str) -> Option<String> {
+    match (hint(ctx, text), call_definition(ctx, text)) {
+        (Some(hint), Some(definition)) => Some(format!("{hint}; {definition}")),
+        (hint, definition) => hint.or(definition),
+    }
 }
