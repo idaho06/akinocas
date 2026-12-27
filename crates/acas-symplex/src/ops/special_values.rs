@@ -1045,7 +1045,7 @@ fn push_candidate(candidates: &mut Vec<Candidate>, ex: &Ex) -> Result<(), Engine
     }
     let candidate = Candidate {
         equation: present(from_ex(&simplified)?),
-        condition: unsigned(present(from_ex(&numerator)?)),
+        condition: unsigned(present(from_ex(&readable_condition(&numerator))?)),
         numerator,
     };
     let same = |seen: &Candidate| {
@@ -1062,6 +1062,26 @@ fn push_candidate(candidates: &mut Vec<Candidate>, ex: &Ex) -> Result<(), Engine
         candidates.push(candidate);
     }
     Ok(())
+}
+
+/// `ex` as a condition reads it, vanishing exactly where `ex` does: a product of its distinct
+/// factors that hold a symbol, free of constants and repeated factors, so that each factor
+/// reads as a separate case. An `ex` that is no product or power is only expanded, which
+/// keeps the order of its terms.
+fn readable_condition(ex: &Ex) -> Ex {
+    let (_, factors) = ex.factor_list_all();
+    let factors: Vec<_> = factors
+        .into_iter()
+        .filter(|(factor, _)| !factor.free_symbols().is_empty())
+        .collect();
+    match factors.as_slice() {
+        [] | [(_, 1)] => ex.expand(),
+        _ => factors
+            .into_iter()
+            .map(|(factor, _)| factor)
+            .reduce(|product, factor| &product * &factor)
+            .unwrap_or_else(|| ex.clone()),
+    }
 }
 
 /// Push the candidate of a denominator of `entry`'s value: the result is undefined where the
