@@ -52,17 +52,18 @@ impl Env {
     ///   `solve`, `iterate`, `iterates`), the binder's variable and body stay bound and the
     ///   value goes to the bounds, the limit points, the start values and every free occurrence
     ///   of the parameter: with `s(x) := x + sum(x^2, x, 1, x)`, `s(5)` expands to
-    ///   `5 + sum(x^2, x, 1, 5)`. At an open binder (`diff`, `taylor`, indefinite `int`), the
-    ///   outermost one on the parameter becomes `iterate(node, p, arg, 1)` — the node evaluated
-    ///   at `p` = `arg` — with `p` kept inside the node, the other parameters replaced as usual,
-    ///   the children outside the binding (a Taylor point or degree, a derivative order) taking
-    ///   the argument, and free occurrences of `p` elsewhere taking it too: with
-    ///   `g(x) := diff(x^3, x)`, `g(2)` expands to `iterate(diff(x^3, x), x, 2, 1)`. Open
-    ///   binders nested inside another open binder on `p` or inside the body of a kept binder on
-    ///   `p` are not wrapped. A binder whose own body never mentions its variable is only a slot
-    ///   naming it and is filled in as text: with `total(u, k) := sum(u, k, 1, 3)`,
-    ///   `total(x, 5)` expands to `sum(x, 5, 1, 3)`, and with `slope(u, t) := diff(u, t)`,
-    ///   `slope(x^2, 3)` expands to `diff(x^2, 3)`.
+    ///   `5 + sum(x^2, x, 1, 5)`.
+    /// - At an open binder (`diff`, `taylor`, indefinite `int`), the outermost one on the
+    ///   parameter becomes `iterate(node, p, arg, 1)` — the node evaluated at `p` = `arg` —
+    ///   with `p` kept inside the node, the other parameters replaced as usual, the children
+    ///   outside the binding (a Taylor point or degree, a derivative order) taking the argument,
+    ///   and free occurrences of `p` elsewhere taking it too: with `g(x) := diff(x^3, x)`, `g(2)`
+    ///   expands to `iterate(diff(x^3, x), x, 2, 1)`. Open binders nested inside another open
+    ///   binder on `p` or inside the body of a kept binder on `p` are not wrapped.
+    /// - A binder whose own body never mentions its variable is only a slot naming it and is
+    ///   filled in as text: with `total(u, k) := sum(u, k, 1, 3)`, `total(x, 5)` expands to
+    ///   `sum(x, 5, 1, 3)`, and with `slope(u, t) := diff(u, t)`, `slope(x^2, 3)` expands to
+    ///   `diff(x^2, 3)`.
     /// - An argument's free name is not captured by the index of a `sum`, `prod` or `vector` in
     ///   the body: the index is renamed first, to the old name followed by `_1`, `_2`, …, the
     ///   first that the call does not use. With `h(p) := vector(r + p, r, 3)`, `h(r)` becomes
@@ -119,13 +120,7 @@ impl Env {
         shadowed: &[Name],
         steps: &mut usize,
     ) -> Result<Expr, EngineError> {
-        *steps += 1;
-        if *steps > Self::MAX_EXPAND_STEPS {
-            return Err(EngineError::TooLarge(format!(
-                "expansion visited more than {} nodes",
-                Self::MAX_EXPAND_STEPS
-            )));
-        }
+        charge(steps)?;
         match expr {
             Expr::Sym(name) => {
                 if shadowed.contains(name) {
@@ -209,14 +204,14 @@ impl Env {
                         // bound, and the value goes to the bounds and the free occurrences.
                         let kept: BTreeSet<Name> = values
                             .iter()
-                            .filter(|name| has_keeping_binder(value.as_ref(), name))
+                            .filter(|name| has_binder(value.as_ref(), name, keeps_variable))
                             .cloned()
                             .collect();
                         // The opened parameters: a value at an open binder evaluates the binder
                         // at it, wrapped in an `iterate` node that keeps the variable bound.
                         let opened: BTreeSet<Name> = values
                             .iter()
-                            .filter(|name| has_open_binder(value.as_ref(), name))
+                            .filter(|name| has_binder(value.as_ref(), name, is_open_binder))
                             .cloned()
                             .collect();
                         let body = free_the_arguments(value.as_ref(), params, &walked, &kept);
@@ -449,39 +444,22 @@ fn is_open_binder(head: &Head, arity: usize) -> bool {
 
 /// Whether `expr` holds `name` anywhere, bound or free.
 fn mentions(expr: &Expr, name: &Name) -> bool {
-    match expr {
-        Expr::Sym(n) => n == name,
-        Expr::Node(_, children) => children.iter().any(|child| mentions(child, name)),
-        _ => false,
-    }
+    expr.any(|e| matches!(e, Expr::Sym(n) if n == name))
 }
 
-/// Whether `body` has a binder that keeps `name` for a value: one that binds `name`, keeps its
-/// variable ([`keeps_variable`]) and mentions `name` in its own body. A binder whose body never
-/// mentions its variable is only a slot naming it, filled in as text.
-fn has_keeping_binder(body: &Expr, name: &Name) -> bool {
+/// Whether `body` has a binder on `name` that `kind` classifies — [`keeps_variable`] for a kept
+/// parameter, [`is_open_binder`] for an opened one: one that binds `name`, matches `kind` and
+/// mentions `name` in its own body, at any depth. A binder whose body never mentions its
+/// variable is only a slot naming it, filled in as text. [`subst_call`] filters `name` out of
+/// the pairs inside an enclosing binder on it, so only the outermost open binder is wrapped.
+fn has_binder(body: &Expr, name: &Name, kind: fn(&Head, usize) -> bool) -> bool {
     let Expr::Node(head, children) = body else {
         return false;
     };
-    (keeps_variable(head, children.len())
+    (kind(head, children.len())
         && body.bound_variables().contains(&name)
         && children.first().is_some_and(|inner| mentions(inner, name)))
-        || children.iter().any(|child| has_keeping_binder(child, name))
-}
-
-/// Whether `body` has an open binder on `name` for a value: one that binds `name`, is open
-/// ([`is_open_binder`]) and mentions `name` in its own body. A binder whose body never mentions
-/// its variable is only a slot naming it, filled in as text. The check sees binders at any
-/// depth; [`subst_call`] filters `name` out of the pairs inside an enclosing binder on it, so
-/// only the outermost open binder is wrapped.
-fn has_open_binder(body: &Expr, name: &Name) -> bool {
-    let Expr::Node(head, children) = body else {
-        return false;
-    };
-    (is_open_binder(head, children.len())
-        && body.bound_variables().contains(&name)
-        && children.first().is_some_and(|inner| mentions(inner, name)))
-        || children.iter().any(|child| has_open_binder(child, name))
+        || children.iter().any(|child| has_binder(child, name, kind))
 }
 
 /// Expands, in `body`, every call that receives one of `names` at a position its function
@@ -496,13 +474,7 @@ fn expand_received(
     stack: &mut Vec<Name>,
     steps: &mut usize,
 ) -> Result<Expr, EngineError> {
-    *steps += 1;
-    if *steps > Env::MAX_EXPAND_STEPS {
-        return Err(EngineError::TooLarge(format!(
-            "expansion visited more than {} nodes",
-            Env::MAX_EXPAND_STEPS
-        )));
-    }
+    charge(steps)?;
     let Expr::Node(head, children) = body else {
         return Ok(body.clone());
     };
@@ -551,50 +523,41 @@ fn subst_call(
     let Expr::Node(head, children) = expr else {
         return expr.clone();
     };
+    // The variables this node binds, shared by the checks below.
+    let bound = expr.bound_variables();
     // The parameters this binder protects: bound here, kept for a value, on a binder that keeps
     // its variable, and mentioned in the binder's own body.
-    let protected: BTreeSet<&Name> = if kept.is_empty() {
-        BTreeSet::new()
-    } else {
-        expr.bound_variables()
-            .into_iter()
-            .filter(|name| {
-                kept.contains(*name)
-                    && keeps_variable(head, children.len())
-                    && children.first().is_some_and(|body| mentions(body, name))
-            })
-            .collect()
-    };
+    let protected: BTreeSet<&Name> = bound
+        .iter()
+        .filter(|name| {
+            kept.contains(**name)
+                && keeps_variable(head, children.len())
+                && children.first().is_some_and(|body| mentions(body, name))
+        })
+        .copied()
+        .collect();
     // The parameter this open binder evaluates at the value: bound here, opened for a value,
     // on an open binder, mentioned in the binder's own body, and still among the pairs — inside
     // an enclosing binder on the same name it is already filtered out and nothing wraps.
-    let wrapping: Option<(&Name, &Expr)> = if opened.is_empty() {
-        None
-    } else {
-        expr.bound_variables()
-            .into_iter()
-            .find(|name| {
-                opened.contains(*name)
-                    && is_open_binder(head, children.len())
-                    && children.first().is_some_and(|body| mentions(body, name))
-            })
-            .and_then(|name| {
-                pairs
-                    .iter()
-                    .find(|(pattern, _)| matches!(pattern, Expr::Sym(n) if n == name))
-                    .map(|(_, value)| (name, value))
-            })
-    };
+    let wrapping: Option<(&Name, &Expr)> = bound
+        .iter()
+        .find(|name| {
+            opened.contains(**name)
+                && is_open_binder(head, children.len())
+                && children.first().is_some_and(|body| mentions(body, name))
+        })
+        .and_then(|name| {
+            pairs
+                .iter()
+                .find(|(pattern, _)| matches!(pattern, Expr::Sym(n) if n == *name))
+                .map(|(_, value)| (*name, value))
+        });
     // The parameters that stay inside this binder's body and variable: the protected ones, and
     // the wrapped one, which the `iterate` node binds.
-    let held: BTreeSet<&Name> = match wrapping {
-        Some((name, _)) => {
-            let mut held = protected.clone();
-            held.insert(name);
-            held
-        }
-        None => protected.clone(),
-    };
+    let mut held: BTreeSet<&Name> = protected;
+    if let Some((name, _)) = wrapping {
+        held.insert(name);
+    }
     let children: Vec<Expr> = children
         .iter()
         .enumerate()
@@ -627,8 +590,8 @@ fn subst_call(
     match wrapping {
         // The open binder evaluated at the value: `iterate(node, p, arg, 1)`, a binder function
         // whose walk shadows `p`, so the result expands no further here.
-        Some((name, value)) => Expr::Node(
-            Head::Fn(Name::new("iterate")),
+        Some((name, value)) => build::func(
+            "iterate",
             vec![node, Expr::Sym(name.clone()), value.clone(), build::int(1)],
         ),
         None => node,
@@ -734,6 +697,18 @@ fn rename_free(expr: &mut Expr, from: &Name, to: &Name) {
             _ => rename_free(child, from, to),
         }
     }
+}
+
+/// Charges one visited node to `steps`, refusing more than [`Env::MAX_EXPAND_STEPS`].
+fn charge(steps: &mut usize) -> Result<(), EngineError> {
+    *steps += 1;
+    if *steps > Env::MAX_EXPAND_STEPS {
+        return Err(EngineError::TooLarge(format!(
+            "expansion visited more than {} nodes",
+            Env::MAX_EXPAND_STEPS
+        )));
+    }
+    Ok(())
 }
 
 /// Marks `name` as being expanded, refusing a cycle or more than [`Env::MAX_DEPTH`] nested
