@@ -462,40 +462,35 @@ fn hoist_sign(expr: Expr) -> Expr {
 enum FailedSimplify {
     /// An infinite or undefined value (`zoo`, `nan`, `inf`, `-inf`), kept as that value.
     Value(Expr),
-    /// A definite integral Simplify leaves unevaluated, with the divergence warning the
-    /// simplification produced.
+    /// A definite integral that diverges with no value, with the warning the simplification
+    /// produced.
     DivergentIntegral(String),
     /// Anything else: the original evaluation error stands.
     Other,
 }
 
 /// Simplifies `expr` exactly with the default options (the same pipeline Simplify runs, see
-/// [`super::simplify`]) and classifies the result for [`decimal_value`]'s failed evaluation: an
-/// infinite or undefined value is kept as that value; a definite integral still unevaluated,
-/// with the divergence warning the simplification produced, is the divergent case; anything
-/// else — another result, another warning, a failure — gives [`FailedSimplify::Other`], so the
-/// caller reports the original evaluation error.
+/// [`super::simplify`]) and classifies the result for [`decimal_value`]'s failed evaluation: a
+/// divergence warning from the simplification is the divergent case, whatever the result;
+/// otherwise an infinite or undefined value is kept as that value; anything else — another
+/// result, a failure — gives [`FailedSimplify::Other`], so the caller reports the original
+/// evaluation error.
 fn failed_simplify(expr: &Expr, settings: &EvalSettings) -> FailedSimplify {
     let Ok((only, warning)) =
         super::simplify::simplify(expr, &SimplifyOptions::default(), settings)
     else {
         return FailedSimplify::Other;
     };
-    // `zoo` or `nan`, or an infinite end `inf` / `-inf` (see [`infinity`]).
-    let infinite_or_undefined = is_undefined_constant(&only) || infinity(&only).is_some();
-    if infinite_or_undefined {
-        return FailedSimplify::Value(only);
-    }
-    if holds_definite_integral(&only)
-        && let Some(warning) = warning
-        && warning.starts_with("the integral diverges")
+    // The warning is read before the value: in a sum, the infinity of one term absorbs another
+    // term that diverges with no value, and only the warning still tells of it.
+    if let Some(warning) = warning
+        && warning.contains("the integral diverges")
     {
         return FailedSimplify::DivergentIntegral(warning);
     }
+    // `zoo` or `nan`, or an infinite end `inf` / `-inf` (see [`infinity`]).
+    if is_undefined_constant(&only) || infinity(&only).is_some() {
+        return FailedSimplify::Value(only);
+    }
     FailedSimplify::Other
-}
-
-/// Whether `expr` holds a definite integral node (an `Integral` with both bounds) anywhere.
-fn holds_definite_integral(expr: &Expr) -> bool {
-    expr.any(|node| matches!(node, Expr::Node(Head::Integral, children) if children.len() == 4))
 }

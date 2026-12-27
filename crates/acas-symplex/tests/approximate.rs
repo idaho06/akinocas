@@ -160,9 +160,6 @@ fn a_divergent_integral_without_a_value_says_that_it_diverges() {
             "the integral diverges at x = -inf, inf (inf - inf)",
         ),
         ("int(1/x^2 + i, x, 0, 1)", "the integral diverges at x = 0"),
-        // The infinity of one term does not stand for a sum whose other term has none.
-        ("int(1/x^2, x, -1, 1) + int(1/x, x, -1, 1)", both),
-        ("int(1/x^2, x, -1, 1) - int(1/x, x, -1, 1)", both),
     ] {
         match run(text, 6) {
             Err(EngineError::Math(message)) => assert_eq!(message, expected, "{text}"),
@@ -191,6 +188,28 @@ fn the_precision_pass_keeps_a_divergent_integral_with_its_warning() {
                 );
             }
             other => panic!("{precision:?}: {other:?}"),
+        }
+    }
+}
+
+/// The infinity of one term absorbs a term that diverges with no value, so the answer keeps the
+/// warning, as Simplify's does.
+#[test]
+fn an_infinity_that_absorbs_an_undefined_term_keeps_the_warning() {
+    for text in [
+        "int(1/x^2, x, -1, 1) + int(1/x, x, -1, 1)",
+        "int(1/x^2, x, -1, 1) - int(1/x, x, -1, 1)",
+    ] {
+        match run(text, 6) {
+            Ok(output) => {
+                assert_eq!(print_canonical(&output.results[0]), "inf", "{text}");
+                assert_eq!(
+                    output.warning.as_deref(),
+                    Some("the integral diverges at x = 0 (inf - inf)"),
+                    "{text}"
+                );
+            }
+            other => panic!("{text}: {other:?}"),
         }
     }
 }
