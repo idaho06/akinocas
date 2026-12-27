@@ -1,25 +1,12 @@
 //! The calculus pass of Simplify's walk: `Diff`, `Integral`, `Limit`, `Taylor`, `Sum` and
 //! `Product` nodes. A node whose body is a vector or a matrix maps over the body's elements
 //! (a matrix through its row vectors), keeping the body's head and shape; every other node
-//! passes through unchanged. An integral still unevaluated after symplex's first attempt is
-//! retried once with its integrand simplified first (see [`simplified_integrand`]); a definite
-//! integral symplex proves divergent is `inf` or `-inf` when the integrand's sign is provable on
-//! bounds that do not cross 0 (see [`divergent_answer`]) and otherwise when every end of the
-//! interval allows one sign (see [`super::divergence`]), and stays unevaluated with a warning
-//! that it diverges when the ends do not agree — either answer skips the paths below; one
-//! symplex does not prove divergent may still diverge once its variable-free factors are taken
-//! out, when the bounds have no free names and the body is a product or quotient with a constant
-//! factor that has a free name, and then stays unevaluated with a warning that it diverges for a
-//! nonzero constant factor (see [`constant_factor_rest`]), skipping the paths below; otherwise —
-//! symplex cannot decide where the integrand is singular — the integral may be answered as the
-//! antiderivative at the bounds with a warning (see [`fallback`]), and one still unevaluated
-//! after that is retried once with a bound-declared parameter shifted by an end of its interval
-//! (see [`shifted_answer`]).
+//! passes through unchanged.
 
 use std::collections::BTreeSet;
 
 use acas_engine::{EngineError, EvalSettings, VarDomain};
-use acas_expr::build::{add, div, int, mul, neg, sym};
+use acas_expr::build::{add, int, mul, neg, sym};
 use acas_expr::exact_number;
 use acas_expr::free_variables;
 use acas_expr::names::is_piecewise_function;
@@ -29,16 +16,19 @@ use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use symplex::assumptions::Assumption;
 use symplex::context::Context;
-use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 
-use super::divergence::Divergence;
+use super::divergence::{
+    Outcome, classify, constant_factor_divergence, proven_divergent, simplified_integrand,
+};
 use super::matrix::is_matrix;
 use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
     all_names, declare_forced, declared_context, free_names, from_ex, new_context, to_ex, to_ex_in,
 };
-use crate::present::{contains_sym, infinity, is_zero};
+use crate::present::{
+    contains_sym, holds_binder, infinity, is_special_constant, is_undefined_constant, is_zero,
+};
 use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 
 /// Evaluates the calculus nodes of `expr` in a fresh symplex context (the children are
@@ -176,16 +166,11 @@ fn order_above_cap() -> EngineError {
 /// unchanged. An integral symplex leaves unevaluated is retried once with the integrand
 /// simplified first (see [`simplified_integrand`]); an indefinite answer whose `piecewise`
 /// has a `ln` in a value after the first is anchored at `x = 1` (see [`anchor_at_one`]). A
-/// definite integral symplex proves divergent answers `inf` / `-inf` when the sign is provable
-/// on bounds that do not cross 0 (see [`divergent_answer`]) or when every end of the interval
-/// allows one sign (see [`super::divergence`]), and otherwise stays unevaluated with a warning
-/// that it diverges, skipping the paths below; one it does not prove divergent may still diverge
-/// with its variable-free factors taken out — bounds without free names, a product or quotient
-/// body with a constant factor that has a free name — and then stays unevaluated with a warning
-/// that it diverges for a nonzero constant factor (see [`constant_factor_rest`]), skipping the
-/// paths below; otherwise it may get the `F(b) - F(a)` fallback answer with a warning (see
-/// [`fallback`]); one still unevaluated after that may be answered by shifting a bound-declared
-/// parameter by an end of its interval (see [`shifted_answer`]).
+/// definite integral still unevaluated after that is answered by the first of these that
+/// applies, each skipping the rest: the proven-divergence answers (see [`proven_divergent`],
+/// [`divergent_answer`], [`classify`]), the constant-factor divergence warning (see
+/// [`constant_factor_divergence`]), the `F(b) - F(a)` fallback (see [`fallback`]), and the
+/// shifted-parameter retry (see [`shifted_answer`]).
 fn eval_integral(
     node: &Expr,
     settings: &EvalSettings,
@@ -222,10 +207,10 @@ fn eval_integral(
                     if let Some(answer) = divergent_answer(body, name.as_str(), lo, hi, settings)? {
                         return Ok(answer);
                     }
-                    return match super::divergence::classify(body, name.as_str(), lo, hi, settings)?
-                    {
-                        Divergence::Value { answer, .. } => Ok(answer),
-                        Divergence::Warning { warning, .. } => {
+                    let divergence = classify(body, name.as_str(), lo, hi, settings)?;
+                    return match divergence.outcome {
+                        Outcome::Value(answer) => Ok(answer),
+                        Outcome::Warning(warning) => {
                             warnings.push(warning);
                             Ok(expr)
                         }
@@ -233,15 +218,10 @@ fn eval_integral(
                 }
                 // A constant factor symplex cannot sign hides a divergence the rest of the
                 // integrand has on its own.
-                if free_names(lo).is_empty()
-                    && free_names(hi).is_empty()
-                    && let Some(rest) = constant_factor_rest(body, name.as_str())
-                    && let Ok(rest_ex) = to_ex(&ctx, &rest)
-                    && proven_divergent(&rest_ex, &sym, &parts[1], &parts[2])
+                if let Some(warning) =
+                    constant_factor_divergence(body, name.as_str(), lo, hi, settings, &ctx, &sym)?
                 {
-                    let divergence =
-                        super::divergence::classify(&rest, name.as_str(), lo, hi, settings)?;
-                    warnings.push(constant_factor_warning(name.as_str(), divergence.points()));
+                    warnings.push(warning);
                     return Ok(expr);
                 }
                 if let Some(answer) = fallback(body, var, lo, hi, settings)? {
@@ -289,132 +269,6 @@ fn integral_with_retry(
         }
     }
     Ok(expr)
-}
-
-/// The integrand of the one retry, `ex` simplified by symplex in the same context: `simplify()`
-/// normalizes the arithmetic, and the powers are denested because `simplify()`'s size heuristic
-/// keeps a quotient like `1/x^(t + 1)` — which arrives as `(x^(t + 1))^(-1)` — nested, while the
-/// integrator only recognizes the power form `x^(-t - 1)`.
-fn simplified_integrand(ex: &Ex) -> Ex {
-    ex.simplify().powdenest(false)
-}
-
-/// Whether symplex proves the definite integral of `integrand` in `sym` from `lo` to `hi`
-/// divergent: the raw integrand or its simplified form (see [`simplified_integrand`]) refused
-/// with `SymplexError::Divergent`. This is the divergence check of [`eval_integral`], run on the
-/// whole integrand and on the rest left after the constant factors are taken out.
-fn proven_divergent(integrand: &Ex, sym: &Ex, lo: &Ex, hi: &Ex) -> bool {
-    matches!(
-        integrand.try_integrate_definite(sym, lo, hi),
-        Err(SymplexError::Divergent { .. })
-    ) || matches!(
-        simplified_integrand(integrand).try_integrate_definite(sym, lo, hi),
-        Err(SymplexError::Divergent { .. })
-    )
-}
-
-/// The integrand that remains when the variable-free factors of `body` are taken out, for the
-/// constant-factor divergence check of [`eval_integral`]. `Some` only when `body` is a product
-/// or quotient — a `Neg` wrapper stripped, a quotient written as a `Div` node or as a `Mul` node
-/// with a negative-power factor — and at least one factor does not mention `var` but has a free
-/// name: a parameter symplex cannot sign hides the divergence of the whole integrand, while the
-/// rest is numeric enough to prove. The rest is the product of the factors that mention `var`,
-/// each on its own side of the quotient, and `1` when no factor mentions `var`. `None` for any
-/// other body.
-fn constant_factor_rest(body: &Expr, var: &str) -> Option<Expr> {
-    let mut core = body;
-    while let Expr::Node(Head::Neg, children) = core {
-        let [inner] = children.as_slice() else {
-            break;
-        };
-        core = inner;
-    }
-    if !matches!(core, Expr::Node(Head::Mul | Head::Div, _)) {
-        return None;
-    }
-    let mut factors = Vec::new();
-    collect_factors(body, true, &mut factors);
-    // At least one variable-free factor must carry a free name: with only numeric constant
-    // factors the integrand stays numeric enough for symplex's own divergence check.
-    if !factors
-        .iter()
-        .any(|(_, factor)| !contains_sym(factor, var) && !free_names(factor).is_empty())
-    {
-        return None;
-    }
-    let mut rest_num = Vec::new();
-    let mut rest_den = Vec::new();
-    for (upper, factor) in factors {
-        if contains_sym(&factor, var) {
-            if upper {
-                rest_num.push(factor);
-            } else {
-                rest_den.push(factor);
-            }
-        }
-    }
-    Some(match (rest_num.is_empty(), rest_den.is_empty()) {
-        (true, true) => int(1),
-        (false, true) => product_of(rest_num),
-        (true, false) => div(int(1), product_of(rest_den)),
-        (false, false) => div(product_of(rest_num), product_of(rest_den)),
-    })
-}
-
-/// The factors of a product or quotient `expr` with the side each sits on (`true` for the
-/// numerator): a `Mul` flattens into its factors, a `Div` moves its denominator to the other
-/// side, and a `Neg` wrapper contributes a `-1` factor on its own side — so the numerator
-/// factors over the denominator factors multiply back to `expr`. Any other node, a negative
-/// power included, is one factor.
-fn collect_factors(expr: &Expr, upper: bool, factors: &mut Vec<(bool, Expr)>) {
-    match expr {
-        Expr::Node(Head::Mul, children) => {
-            for child in children {
-                collect_factors(child, upper, factors);
-            }
-        }
-        Expr::Node(Head::Div, children) => {
-            if let [numerator, denominator] = children.as_slice() {
-                collect_factors(numerator, upper, factors);
-                collect_factors(denominator, !upper, factors);
-            } else {
-                factors.push((upper, expr.clone()));
-            }
-        }
-        Expr::Node(Head::Neg, children) => {
-            if let [inner] = children.as_slice() {
-                factors.push((upper, neg(int(1))));
-                collect_factors(inner, upper, factors);
-            } else {
-                factors.push((upper, expr.clone()));
-            }
-        }
-        _ => factors.push((upper, expr.clone())),
-    }
-}
-
-/// The product of `factors` as one expression: `1` when there are none, the factor itself when
-/// there is one (a `Mul` node holds at least two factors), the `Mul` node otherwise.
-fn product_of(mut factors: Vec<Expr>) -> Expr {
-    match factors.len() {
-        0 => int(1),
-        1 => factors.remove(0),
-        _ => mul(factors),
-    }
-}
-
-/// The warning that the integral diverges for a nonzero constant factor: with the variable-free
-/// factors taken out the rest diverges, so the whole integral diverges unless the factor is
-/// zero. Names the points [`super::divergence::classify`] found, and no point when it found none.
-fn constant_factor_warning(var_name: &str, points: &[String]) -> String {
-    if points.is_empty() {
-        "the integral diverges for a nonzero constant factor".to_owned()
-    } else {
-        format!(
-            "the integral diverges at {var_name} = {} for a nonzero constant factor",
-            points.join(", ")
-        )
-    }
 }
 
 /// The `inf` / `-inf` answer for a definite integral `[body, var, lo, hi]` that symplex proved
@@ -509,8 +363,8 @@ fn fallback(
     };
     if contains_sym(lo, name.as_str())
         || contains_sym(hi, name.as_str())
-        || has_special_constant(lo)
-        || has_special_constant(hi)
+        || lo.any(is_special_constant)
+        || hi.any(is_special_constant)
     {
         return Ok(None);
     }
@@ -523,8 +377,7 @@ fn fallback(
     let indefinite = Expr::Node(Head::Integral, vec![body.clone(), var.clone()]);
     let mut sink = Vec::new();
     let antiderivative = eval_integral(&indefinite, settings, &mut sink)?;
-    if has_calculus_node(&antiderivative)
-        || piecewise_conditions_mention(&antiderivative, name.as_str())
+    if holds_binder(&antiderivative) || piecewise_conditions_mention(&antiderivative, name.as_str())
     {
         return Ok(None);
     }
@@ -611,7 +464,7 @@ fn shifted_answer(
     let shifted_node = substitute(node, &[(sym(param), shifted)]);
     let mut sink = Vec::new();
     let result = eval_integral(&shifted_node, &shifted_settings, &mut sink)?;
-    if result == shifted_node || !sink.is_empty() || has_calculus_node(&result) {
+    if result == shifted_node || !sink.is_empty() || holds_binder(&result) {
         return Ok(None);
     }
     if closed {
@@ -697,10 +550,7 @@ fn fresh_name(used: &BTreeSet<&str>) -> String {
 /// or a power of the literal zero — unlike an `inf`, which is a value (see [`refused`], which
 /// refuses `inf` as well).
 fn undefined(expr: &Expr) -> bool {
-    expr.any(|node| {
-        matches!(node, Expr::Sym(name) if matches!(name.as_str(), "zoo" | "nan"))
-            || zero_base_pow(node)
-    })
+    expr.any(|node| is_undefined_constant(node) || zero_base_pow(node))
 }
 
 /// Whether `node` is a `Pow` whose base is the literal integer zero — `0^(n + 1)` at a zero
@@ -769,16 +619,6 @@ fn map_piecewise_values(func: &Name, args: &[Expr], value: impl Fn(&Expr) -> Exp
             })
             .collect(),
     )
-}
-
-/// Whether `expr` has an `inf`, `zoo` or `nan` symbol leaf anywhere in its tree.
-fn has_special_constant(expr: &Expr) -> bool {
-    expr.any(is_special_constant)
-}
-
-/// Whether `node` is an `inf`, `zoo` or `nan` symbol leaf.
-fn is_special_constant(node: &Expr) -> bool {
-    matches!(node, Expr::Sym(name) if matches!(name.as_str(), "inf" | "zoo" | "nan"))
 }
 
 /// Whether any `piecewise` call in `expr` mentions `name` in one of its conditions (the
@@ -1081,14 +921,9 @@ fn setup(
 /// instead.
 fn finish(node: &Expr, result: &Ex) -> Result<Expr, EngineError> {
     let expr = from_ex(result)?;
-    if has_calculus_node(&expr) {
+    if holds_binder(&expr) {
         Ok(node.clone())
     } else {
         Ok(expr)
     }
-}
-
-/// Whether `expr` contains a calculus node anywhere (a binder head, see [`Head::is_binder`]).
-fn has_calculus_node(expr: &Expr) -> bool {
-    expr.any(|node| matches!(node, Expr::Node(head, _) if head.is_binder()))
 }

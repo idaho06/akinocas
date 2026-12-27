@@ -18,7 +18,7 @@ use crate::context::{
     declared_context, has_free_variable, math, radian_settings, to_ex, to_radians,
 };
 use crate::ops::integers::MAX_COMB_K;
-use crate::present::infinity;
+use crate::present::{infinity, is_undefined_constant};
 use crate::to_tree::BINOMIAL;
 
 /// What Approximate adds to the engine's capabilities: the operation itself.
@@ -410,7 +410,7 @@ fn decimal_value(
         Ok(text) => text,
         Err(e) => match failed_simplify(&radians, &radian) {
             FailedSimplify::Value(value) => return Ok(value),
-            FailedSimplify::Divergent(warning) => {
+            FailedSimplify::DivergentIntegral(warning) => {
                 return match divergent {
                     Divergent::Error => Err(EngineError::Math(warning)),
                     Divergent::Keep => Ok(expr.clone()),
@@ -464,7 +464,7 @@ enum FailedSimplify {
     Value(Expr),
     /// A definite integral Simplify leaves unevaluated, with the divergence warning the
     /// simplification produced.
-    Divergent(String),
+    DivergentIntegral(String),
     /// Anything else: the original evaluation error stands.
     Other,
 }
@@ -482,8 +482,7 @@ fn failed_simplify(expr: &Expr, settings: &EvalSettings) -> FailedSimplify {
         return FailedSimplify::Other;
     };
     // `zoo` or `nan`, or an infinite end `inf` / `-inf` (see [`infinity`]).
-    let infinite_or_undefined = matches!(&only, Expr::Sym(name) if matches!(name.as_str(), "zoo" | "nan"))
-        || infinity(&only).is_some();
+    let infinite_or_undefined = is_undefined_constant(&only) || infinity(&only).is_some();
     if infinite_or_undefined {
         return FailedSimplify::Value(only);
     }
@@ -491,7 +490,7 @@ fn failed_simplify(expr: &Expr, settings: &EvalSettings) -> FailedSimplify {
         && let Some(warning) = warning
         && warning.starts_with("the integral diverges")
     {
-        return FailedSimplify::Divergent(warning);
+        return FailedSimplify::DivergentIntegral(warning);
     }
     FailedSimplify::Other
 }
