@@ -201,20 +201,27 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     // check. Check is left out: it already says it cannot decide such a call.
     if !matches!(&op, EngineOp::Check(_)) {
         for warning in ops::special_values::warnings(&asked, settings) {
-            warnings.push(format_special_warning(warning, &rescaled, radian.as_ref()));
+            warnings.extend(format_special_warning(
+                warning,
+                &rescaled,
+                radian.as_ref(),
+                false,
+            ));
         }
     }
-    // A linear system Solve answered with no solution for general parameter values names the
-    // values where it is solvable after all. Only an empty answer is read, and the analysis
-    // itself runs only when `linsolve` answered Inconsistent (see
-    // [`ops::special_values::solve_warning`]); the operation hands over the system it built
-    // and solved (see [`ops::solve::run_with_analysis`]), so the analysis reads it instead of
-    // building the request again.
-    if output.results.is_empty()
-        && let Some(analysis) = solve_analysis
-        && let Some(warning) = ops::special_values::solve_warning(&analysis, settings)
+    // Solve hands over the system it built, so the analysis of its parameters does not build it
+    // again (see [`ops::special_values::solve_warning`]). An answered system stays silent
+    // where its condition is too long to print.
+    if let Some(analysis) = solve_analysis
+        && let Some(warning) =
+            ops::special_values::solve_warning(&analysis, &output.results, settings)
     {
-        warnings.push(format_special_warning(warning, &rescaled, radian.as_ref()));
+        warnings.extend(format_special_warning(
+            warning,
+            &rescaled,
+            radian.as_ref(),
+            !output.results.is_empty(),
+        ));
     }
     // The warnings for an answer a reader may not expect: a result unbounded or undefined
     // though the expression as asked is neither, and a principal root where a real one exists.
@@ -262,13 +269,15 @@ const CONDITION_CAP: usize = 60;
 
 /// The text of one special-values warning: the call, its parameters, and what to check. Values
 /// and conditions convert back to the session's angle unit (see [`result_to_degrees`]) when the
-/// degree-mode boundary ran the operation in radians, and print canonically; a condition past
-/// [`CONDITION_CAP`] is not printed, and the wording without values is used instead.
+/// degree-mode boundary ran the operation in radians, and print canonically. A condition past
+/// [`CONDITION_CAP`] is not printed: the wording without values is used instead, or, with
+/// `silent_over_cap`, there is no warning.
 fn format_special_warning(
     warning: ops::special_values::CallWarning,
     rescaled: &BTreeSet<String>,
     radian: Option<&EvalSettings>,
-) -> String {
+    silent_over_cap: bool,
+) -> Option<String> {
     let back = |expr: &Expr| match radian {
         Some(radian) => result_to_degrees(expr, rescaled, radian),
         None => expr.clone(),
@@ -288,7 +297,7 @@ fn format_special_warning(
                 .map(|value| format!("{name} = {}", print_canonical(&present(back(value)))))
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("{head}; check {checks} separately")
+            Some(format!("{head}; check {checks} separately"))
         }
         ops::special_values::Kind::Condition(conditions) => {
             let printed = conditions
@@ -297,12 +306,12 @@ fn format_special_warning(
                 .collect::<Vec<_>>()
                 .join(" or ");
             if printed.len() > CONDITION_CAP {
-                general
+                (!silent_over_cap).then_some(general)
             } else {
-                format!("{head}; it can differ only where {printed}")
+                Some(format!("{head}; it can differ only where {printed}"))
             }
         }
-        ops::special_values::Kind::General => general,
+        ops::special_values::Kind::General => Some(general),
     }
 }
 

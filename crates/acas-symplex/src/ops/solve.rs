@@ -83,8 +83,8 @@ pub(crate) fn run(
 /// [`run`], handing the built system the special-values analysis reads (see
 /// [`super::special_values::solve_warning`]) to `analysis`: the very equations and unknowns
 /// the operation built and solved, so the analysis reads them instead of building the request
-/// a second time. Left `None` when the request takes a path the analysis does not read or
-/// answers with a result.
+/// a second time. Left `None` when the request takes a path the analysis does not read — an
+/// echoed equation, an identity, a system the general solver answers.
 pub(crate) fn run_with_analysis(
     expr: &Expr,
     asked: &Expr,
@@ -435,29 +435,20 @@ pub(crate) fn solve_equation(
     } else {
         roots
     };
-    if roots.is_empty() {
-        // Hand the built equation to the special-values analysis (see
-        // [`super::special_values::solve_warning`]): the operation ran no `linsolve`, so the
-        // analysis runs its gate on this very equation instead of a rebuilt one.
-        *analysis = Some(SystemAnalysis {
-            input: single_system(expr, unknown, built),
-            gate: Gate::Untried,
-        });
-        return no_solutions();
-    }
     // The roots against the request's own declaration of the unknown (see [`super::declared`]).
-    let periodic = is_periodic(&simplified, unknown).then_some(periodic_warning);
-    let response = declared_answer(ctx, settings, unknown, roots, periodic, solution_output);
-    if response
-        .as_ref()
-        .is_ok_and(|output| output.results.is_empty())
-    {
-        // All roots fall outside the declaration, leaving the empty answer the analysis reads.
-        *analysis = Some(SystemAnalysis {
-            input: single_system(expr, unknown, built),
-            gate: Gate::Untried,
-        });
-    }
+    let response = if roots.is_empty() {
+        no_solutions()
+    } else {
+        let periodic = is_periodic(&simplified, unknown).then_some(periodic_warning);
+        declared_answer(ctx, settings, unknown, roots, periodic, solution_output)
+    };
+    // Hand the built equation to the special-values analysis (see
+    // [`super::special_values::solve_warning`]), for an empty answer and a solved one alike:
+    // the operation runs no `linsolve`, so the analysis runs it on this very equation.
+    *analysis = Some(SystemAnalysis {
+        input: single_system(expr, unknown, built),
+        gate: Gate::Untried,
+    });
     response
 }
 
@@ -537,7 +528,7 @@ pub(crate) struct SystemAnalysis {
     /// The built system.
     pub(crate) input: SystemInput,
     /// The operation's own `linsolve` answer on the system, which decides the analysis gate:
-    /// `Inconsistent` where the operation ran `linsolve` and it answered Inconsistent,
+    /// `Inconsistent` or `Solved` where the operation ran `linsolve` and it answered so,
     /// `Untried` where the request runs no `linsolve` — a single equation — and the analysis
     /// runs the gate itself.
     pub(crate) gate: Gate,
@@ -547,6 +538,8 @@ pub(crate) struct SystemAnalysis {
 pub(crate) enum Gate {
     /// The operation ran `linsolve` and it answered Inconsistent: the gate is decided.
     Inconsistent,
+    /// The operation ran `linsolve` and it answered a solution: the gate is decided.
+    Solved,
     /// The request runs no `linsolve`: the analysis runs the gate itself.
     Untried,
 }
@@ -688,15 +681,15 @@ fn solve_system(
     if let Ok(solution) = linsolve(equations, &reversed) {
         let inconsistent = matches!(&solution, LinearSolution::Inconsistent);
         let response = linear_solution(ctx, &unknowns, var_exs, solution, settings);
-        if inconsistent {
-            // The operation's own `linsolve` answered Inconsistent: hand the built system to
-            // the special-values analysis (see [`super::special_values::solve_warning`]),
-            // which reads this very system instead of building the request again.
-            *analysis = Some(SystemAnalysis {
-                input,
-                gate: Gate::Inconsistent,
-            });
-        }
+        // Hand the built system to the special-values analysis (see
+        // [`super::special_values::solve_warning`]), which reads this very system instead of
+        // building the request again.
+        let gate = if inconsistent {
+            Gate::Inconsistent
+        } else {
+            Gate::Solved
+        };
+        *analysis = Some(SystemAnalysis { input, gate });
         return response;
     }
     let solutions = or_no_solution(

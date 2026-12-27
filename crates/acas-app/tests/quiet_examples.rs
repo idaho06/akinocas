@@ -12,7 +12,7 @@ use acas_engine::Engine;
 use acas_symplex::SymplexEngine;
 
 /// A part of each warning a student is shown.
-const WARNINGS: [&str; 7] = [
+const WARNINGS: [&str; 8] = [
     "did you mean",
     "is one name",
     "is not a function",
@@ -20,6 +20,7 @@ const WARNINGS: [&str; 7] = [
     "(`nan`)",
     "the integrand is not defined",
     "the real root is",
+    "solve holds for general",
 ];
 
 struct Harness {

@@ -26,7 +26,9 @@ fn reply_to(state: &mut AppState, kind: McpRequestKind) -> McpReply {
 /// The error text of a request that fails with a text or parse reply.
 fn error_of(state: &mut AppState, kind: McpRequestKind) -> String {
     match reply_to(state, kind) {
-        McpReply::Text(Err(error)) | McpReply::Parse(Err(error)) => error,
+        McpReply::Text(Err(error)) | McpReply::Parse(Err(error)) | McpReply::Plot(Err(error)) => {
+            error
+        }
         other => panic!("expected an error reply, got {other:?}"),
     }
 }
@@ -338,4 +340,63 @@ fn library_adds_nothing_on_a_clash() {
         "Triangles: heron is already defined in #1; delete that entry first"
     );
     assert_eq!(state.session.entries().len(), 1);
+}
+
+/// The error of `plot` on `expr`, below the definition of `g` as the derivative of `x^3`.
+fn plot_error(expr: &str) -> String {
+    let mut state = AppState::new();
+    reply_to(
+        &mut state,
+        McpRequestKind::Define {
+            lhs: "g(x)".to_owned(),
+            rhs: "diff(x^3, x)".to_owned(),
+        },
+    );
+    let error = error_of(
+        &mut state,
+        McpRequestKind::PlotAdd {
+            exprs: vec![expr.to_owned()],
+            transient: true,
+            set_view: false,
+            xmin: None,
+            xmax: None,
+            ymin: None,
+            ymax: None,
+            width: None,
+            height: None,
+            t_min: None,
+            t_max: None,
+            points: None,
+        },
+    );
+    assert!(state.session.curves().is_empty(), "{expr}");
+    error
+}
+
+#[test]
+fn plot_asks_to_simplify_what_the_engine_evaluates() {
+    for expr in [
+        "g(2x)",
+        "g(x) + 1",
+        "diff(x^3, x)",
+        "[g(2x), x, 1]",
+        "int(2x, x)",
+        "sum(x^k, k, 0, 3)",
+        "prod(x + k, k, 0, 3)",
+        "lim(x + h, h, 0)",
+        "taylor(sin(x), x, 0, 3)",
+        "iterate(2t, t, x, 3)",
+    ] {
+        assert_eq!(
+            plot_error(expr),
+            "cannot plot this as written; simplify it first and plot the result",
+            "{expr}"
+        );
+    }
+}
+
+#[test]
+fn plot_keeps_the_reason_for_what_simplify_cannot_change() {
+    assert_eq!(plot_error("erf(x)"), "cannot plot erf");
+    assert_eq!(plot_error("x /= 1"), "cannot plot an inequality");
 }
