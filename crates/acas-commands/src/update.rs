@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use acas_expr::parser::{Input, parse_input};
 use acas_expr::print::mathml::MathTheme;
 use acas_expr::{
-    Expr, Head, NumberStyle, ParseError, ParseErrorKind, Path, diagnose, print_canonical,
-    print_latex_in, print_mathml_in,
+    Expr, Head, NumberStyle, ParseError, ParseErrorKind, Path, diagnose, index_subscripts,
+    print_canonical, print_latex_in, print_mathml_in,
 };
 use acas_session::{
     ArgValue, Body, EntryId, Provenance, Session, comment_edit_line, comment_line, comment_typed,
@@ -435,6 +435,10 @@ pub(crate) fn highlighted_comment_ref(state: &AppState) -> Option<(EntryId, &str
 /// from Select mode leaves it: mode Home, selection `None`, the new entry highlighted as usual.
 /// `parse_warning` is the warning of the author line whose accept runs the command, carried on
 /// the job's target so the answer does not lose it; `None` for runs no author accept started.
+/// A built node that binds a variable given apart from the body is also checked for a name
+/// subscripted with that variable (see [`built_index_warnings`]): in a chained run the warning
+/// merges into the job target's `parse_warning`, and after a plain append it is shown on the
+/// status line with any `parse_warning` there.
 /// Returns `None` when `spec` is neither, so the caller can say `<Name>: not available yet`.
 pub(crate) fn apply_command(
     state: &mut AppState,
@@ -453,6 +457,12 @@ pub(crate) fn apply_command(
     } else {
         build::build_expr(spec.id.as_str(), &mut op_target, &args)
     };
+    // A built node can bind a variable given apart from the body (a form's variable field),
+    // so it can hold a name subscripted with that variable which no typed text shows.
+    let built_warnings = built
+        .as_ref()
+        .map(|built| built_index_warnings(state, built))
+        .unwrap_or_default();
     let job_target = run::JobTarget {
         source,
         selection,
@@ -460,7 +470,11 @@ pub(crate) fn apply_command(
         refs: Vec::new(),
         settings: state.session.settings().clone(),
         scope: run::Scope::of(&state.session, source),
-        parse_warning,
+        parse_warning: if then {
+            merge_messages(parse_warning, built_warnings.iter().cloned())
+        } else {
+            parse_warning
+        },
     };
     let effects = if let Some(op) = op {
         Some(run::run_op(state, spec, op, job_target, then))
@@ -475,8 +489,15 @@ pub(crate) fn apply_command(
                 }
             }
         } else {
-            if let Err(error) = run::append_result(state, &spec.id, &job_target, built) {
-                run::refused(state, &spec.name, &job_target, &error);
+            match run::append_result(state, &spec.id, &job_target, built) {
+                Ok(_) => {
+                    if let Some(warning) =
+                        merge_messages(job_target.parse_warning.clone(), built_warnings)
+                    {
+                        state.warn(warning);
+                    }
+                }
+                Err(error) => run::refused(state, &spec.name, &job_target, &error),
             }
             Some(Vec::new())
         }
@@ -936,6 +957,35 @@ pub(crate) fn parse_warning(state: &AppState, text: &str) -> Option<String> {
     } else {
         Some(messages.join("; "))
     }
+}
+
+/// The index warnings of a tree built outside the parser — a form's built node, an MCP tool's
+/// built operation — which binds a variable given apart from the body, so the typed texts
+/// alone show no binder: the messages of [`index_subscripts`] in the session's current parse
+/// context.
+pub(crate) fn built_index_warnings(state: &AppState, built: &Expr) -> Vec<String> {
+    let ctx = state.session.parse_context();
+    index_subscripts(built, ctx.user_names)
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// `warning` with `messages` appended, each message once, joined by `; `; `None` when there is
+/// nothing.
+pub(crate) fn merge_messages(
+    warning: Option<String>,
+    messages: impl IntoIterator<Item = String>,
+) -> Option<String> {
+    let mut all: Vec<String> = warning
+        .map(|text| text.split("; ").map(str::to_owned).collect())
+        .unwrap_or_default();
+    for message in messages {
+        if !all.contains(&message) {
+            all.push(message);
+        }
+    }
+    (!all.is_empty()).then(|| all.join("; "))
 }
 
 /// The library hint of `text` as a status-line warning — the one warning a line that does

@@ -41,7 +41,7 @@ use crate::plot::{compile_session_curve, domain_of, drawable_range, parse_bound,
 use crate::prefs::{ANGLE_UNITS, DOMAINS, IMPLICIT_MULS, INPUT_MODES, PRECISIONS, name_of};
 use crate::run::Scope;
 use crate::settings::MCP_DEFAULT_DIGITS;
-use crate::update::{BUSY_MESSAGE, parse_warning};
+use crate::update::{BUSY_MESSAGE, built_index_warnings, merge_messages, parse_warning};
 use crate::{AppState, Effect, Registry, plot_angle, run};
 
 /// The reply channel of an [`McpRequest`]. The `Arc` keeps the request `Clone`; two requests are
@@ -421,7 +421,7 @@ pub enum McpReply {
 /// the reply (immediately, or when the started job answers). Every expression argument is
 /// diagnosed before anything is appended — an append changes the parse context — and the
 /// request's warning rides to its reply: a `warning:` line on a text reply, the engine reply's
-/// warning field (see [`run_warning`], [`arguments_warning`]).
+/// warning field (see [`run_warning`], [`built_op_warning`], [`arguments_warning`]).
 pub(crate) fn apply(state: &mut AppState, registry: &Registry, request: McpRequest) -> Vec<Effect> {
     let McpRequest { kind, reply } = request;
     let reply = (*reply.0).clone();
@@ -439,11 +439,12 @@ pub(crate) fn apply(state: &mut AppState, registry: &Registry, request: McpReque
             let warning = run_warning(state, &expr, &op);
             match engine_op(state, &expr, &op) {
                 // No reply yet: the started job's answer goes out on the channel (run::engine_done).
-                Ok(op) => {
+                Ok(built) => {
+                    let warning = built_op_warning(state, &op, built.expr(), warning);
                     let refs = entry_refs(state, &expr);
                     run::start_mcp(
                         state,
-                        op,
+                        built,
                         &command,
                         refs,
                         run::McpRunOptions {
@@ -493,6 +494,26 @@ fn run_warning(state: &AppState, expr: &str, op: &McpOp) -> Option<String> {
         _ => {}
     }
     arguments_warning(state, std::iter::once(expr).chain(arguments))
+}
+
+/// The request's warning with the index warnings of the built operation appended. The sum,
+/// product and limit tools take the variable apart from the body, so their built node can hold
+/// a name subscripted with that variable which the typed texts alone do not show. The other
+/// operations build no binder around the expression, so their built node is left alone — a
+/// Simplify of a reference must not warn again. Each message appears once.
+fn built_op_warning(
+    state: &AppState,
+    op: &McpOp,
+    built: &Expr,
+    warning: Option<String>,
+) -> Option<String> {
+    if !matches!(
+        op,
+        McpOp::Sum { .. } | McpOp::Product { .. } | McpOp::Limit { .. }
+    ) {
+        return warning;
+    }
+    merge_messages(warning, built_index_warnings(state, built))
 }
 
 /// The warning of several expression arguments: each text's [`parse_warning`], diagnosed in the
