@@ -212,6 +212,44 @@ fn a_numeric_integral_keeps_the_engine_verdict() {
     assert_eq!(warning(text), None);
 }
 
+/// Asserts that `text` stays as typed, warned that it diverges at `points` unless its constant
+/// factor is zero.
+#[track_caller]
+fn assert_diverges_with_a_factor(text: &str, points: &str) {
+    let output = simplify_output(text);
+    assert_eq!(
+        print_canonical(&output.results[0]),
+        print_canonical(&typed(text)),
+        "{text}"
+    );
+    assert_eq!(
+        output.warning,
+        Some(format!(
+            "the integral diverges at x = {points} for a nonzero constant factor"
+        )),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_constant_factor_does_not_turn_a_divergent_integral_into_a_number() {
+    for text in [
+        "int(a/x^2, x, -1, 1)",
+        "int(c/x^2, x, -1, 1)",
+        "int(1/(a*x^2), x, -1, 1)",
+        "int(a*b/x, x, -1, 1)",
+    ] {
+        assert_diverges_with_a_factor(text, "0");
+    }
+    assert_diverges_with_a_factor("int(a/x, x, 1, inf)", "inf");
+}
+
+#[test]
+fn a_constant_factor_of_a_convergent_integral_is_answered() {
+    assert_eq!(canonical("int(a/sqrt(abs(x)), x, -1, 1)"), "4*a");
+    assert_eq!(warning("int(a/sqrt(abs(x)), x, -1, 1)"), None);
+}
+
 // ---------------------------------------------------------------- no fallback, no warning
 
 #[test]

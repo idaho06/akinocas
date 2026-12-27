@@ -89,7 +89,11 @@ fn a_divergent_integral_of_a_negative_integrand_is_minus_inf() {
 fn the_sign_of_a_parameter_decides_the_infinity() {
     assert_eq!(answer_with("int(c/x, x, 1, inf)", &["c > 0"]), "inf");
     assert_eq!(answer_with("int(c/x, x, 1, inf)", &["c < 0"]), "-inf");
-    assert_eq!(answer("int(c/x, x, 1, inf)"), "int(c/x, x, 1, inf)");
+    let undeclared = output("int(c/x, x, 1, inf)", &[]);
+    assert_eq!(
+        print_canonical(&undeclared.results[0]),
+        "int(c/x, x, 1, inf)"
+    );
 }
 
 #[test]
