@@ -790,8 +790,12 @@ fn the_other_parameters_of_an_open_binder_are_pasted() {
     let h = ("h(x, y)", "diff(x*y, x)");
     assert_expands(&[h], "h(3, 2)", "iterate(diff(x*2, x), x, 3, 1)");
     assert_expands(&[h], "h(3, y)", "iterate(diff(x*y, x), x, 3, 1)");
-    // A derivative keeps the name another argument uses.
-    assert_expands(&[h], "h(3, x + 1)", "iterate(diff(x*(x + 1), x), x, 3, 1)");
+    // The derivative's variable steps aside for the name another argument uses.
+    assert_expands(
+        &[h],
+        "h(3, x + 1)",
+        "iterate(diff(x_1*(x + 1), x_1), x_1, 3, 1)",
+    );
     assert_expands(&[h], "h(x + 1, 2)", "iterate(diff(x*2, x), x, x + 1, 1)");
     assert_expands(
         &[("k(x, y)", "diff(x^2*y, x) + diff(y^2, y)")],
@@ -847,4 +851,62 @@ fn an_index_of_an_inner_function_does_not_take_the_callers_argument() {
     let o = ("o(x)", "h(x, j)");
     assert_expands(&[h, o], "o(y)", "sum(sum(y*j, j_1, 1, 2), y, 1, 3)");
     assert_expands(&[h, o], "o(5)", "sum(sum(x*j, j_1, 1, 2), x, 1, 3)");
+}
+
+// ------------------------------------------------------- another argument uses the variable
+// A parameter given a value is only a name inside its binder, so it is renamed rather than
+// left to capture the same name in another argument. A variable of the body's own is the one
+// the arguments are written in.
+
+#[test]
+fn every_binder_of_a_parameter_steps_aside_for_another_arguments_name() {
+    for (body, expected) in [
+        ("sum(x*p, x, 1, 3)", "sum(x_1*x, x_1, 1, 3)"),
+        ("prod(x*p, x, 1, 3)", "prod(x_1*x, x_1, 1, 3)"),
+        ("vector(x*p, x, 1, 3)", "vector(x_1*x, x_1, 1, 3)"),
+        ("lim(x*p, x, 1)", "lim(x_1*x, x_1, 1)"),
+        ("int(x*p, x, 0, 1)", "int(x_1*x, x_1, 0, 1)"),
+        ("solve(x = p, x)", "solve(x_1 = x, x_1)"),
+        ("iterate(x*p, x, x, 2)", "iterate(x_1*x, x_1, 5, 2)"),
+        ("iterates(x*p, x, x, 2)", "iterates(x_1*x, x_1, 5, 2)"),
+        ("diff(x*p, x)", "iterate(diff(x_1*x, x_1), x_1, 5, 1)"),
+        ("int(x*p, x)", "iterate(int(x_1*x, x_1), x_1, 5, 1)"),
+        (
+            "taylor(x*p, x, 0, 2)",
+            "iterate(taylor(x_1*x, x_1, 0, 2), x_1, 5, 1)",
+        ),
+    ] {
+        assert_expands(&[("f(x, p)", body)], "f(5, x)", expected);
+    }
+}
+
+#[test]
+fn a_renamed_variable_is_one_the_call_does_not_use() {
+    let h = ("h(x, y)", "diff(x*y, x)");
+    assert_expands(
+        &[h],
+        "h(y + 1, x)",
+        "iterate(diff(x_1*x, x_1), x_1, y + 1, 1)",
+    );
+    assert_expands(
+        &[h],
+        "h(3, x + x_1)",
+        "iterate(diff(x_2*(x + x_1), x_2), x_2, 3, 1)",
+    );
+    // Through another function.
+    assert_expands(
+        &[h, ("o(x, y)", "h(x, y)")],
+        "o(3, x)",
+        "iterate(diff(x_1*x, x_1), x_1, 3, 1)",
+    );
+}
+
+#[test]
+fn a_variable_of_the_bodys_own_is_the_one_the_argument_is_written_in() {
+    assert_expands(&[("d(u)", "diff(u, t)")], "d(t^2)", "diff(t^2, t)");
+    assert_expands(
+        &[("area(u)", "int(u, t, 0, 1)")],
+        "area(t^2)",
+        "int(t^2, t, 0, 1)",
+    );
 }
