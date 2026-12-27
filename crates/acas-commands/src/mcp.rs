@@ -1733,6 +1733,23 @@ struct CompiledTarget {
     compiled: CompiledCurve,
 }
 
+/// The functions a Simplify job replaces by their value, under the names a plot error uses.
+const ENGINE_EVALUATED: [&str; 7] = ["diff", "int", "lim", "sum", "prod", "taylor", "iterate"];
+
+/// The `plot` reply for a target the plotter refuses with `error`. The plot runs no engine
+/// job, so what the engine evaluates asks for a `simplify` first; naming the node would show
+/// `iterate`, which only the expansion of a definition writes.
+fn plot_refusal(error: String) -> String {
+    let engine_evaluated = error
+        .strip_prefix("cannot plot ")
+        .is_some_and(|name| ENGINE_EVALUATED.contains(&name));
+    if engine_evaluated {
+        "cannot plot this as written; simplify it first and plot the result".to_owned()
+    } else {
+        error
+    }
+}
+
 /// Every typed text of a `plot` request parsed, expanded and split into its plot targets, each
 /// a curve compiled in `angle`. The definitions and declarations are the whole session's: an MCP
 /// call takes the last one of a name. A parametric curve takes the parameter `range` and the dot
@@ -1751,7 +1768,7 @@ fn compile_targets(
     for text in exprs {
         let expr = parse_expr(state, text)?;
         let expanded = scope.env.expand(&expr).map_err(|error| error.to_string())?;
-        let targets = plot_targets(&expanded).map_err(|error| error.to_string())?;
+        let targets = plot_targets(&expanded).map_err(|error| plot_refusal(error.to_string()))?;
         let mut compiled_targets = Vec::with_capacity(targets.len());
         for target in targets {
             let kind = classify(&target).map_err(|error| error.to_string())?;
@@ -1763,7 +1780,7 @@ fn compile_targets(
                 range: range.clone().filter(|_| parametric),
                 discrete: points.filter(|_| parametric),
             };
-            let compiled = compile_session_curve(&curve, angle)?;
+            let compiled = compile_session_curve(&curve, angle).map_err(plot_refusal)?;
             compiled_targets.push(CompiledTarget { curve, compiled });
         }
         compiled.push((text.clone(), expr, compiled_targets));
