@@ -270,3 +270,16 @@ fn arguments_with_the_same_warnings_carry_them_once() {
     assert_eq!(warning.matches(SUBSCRIPT).count(), 1, "{warning}");
     assert_eq!(warning.matches("is not a function").count(), 1, "{warning}");
 }
+
+#[test]
+fn a_sentence_shared_by_two_arguments_is_carried_once() {
+    let op = McpOp::Limit {
+        var: "x".to_owned(),
+        at: "x0 + f(t)".to_owned(),
+        side: None,
+        branch: Branch::Principal,
+    };
+    let warning =
+        engine_warning(answered(binder_tool("f(t)", op), output(None))).expect("a warning");
+    assert_eq!(warning.matches("is not a function").count(), 1, "{warning}");
+}

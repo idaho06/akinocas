@@ -194,3 +194,14 @@ fn the_calculus_tools_count_their_variable() {
         assert_eq!(mcp_warning("f(x+1)", op), Some(product("f", "f(x+1)")));
     }
 }
+
+#[test]
+fn arguments_that_are_no_parameters_offer_no_definition_template() {
+    for line in ["f(1, 2)", "f(x+1, y)", "f(x, x)", "f(pi, e)"] {
+        assert_eq!(
+            after(&[line]),
+            "`f` is not a function; define it first",
+            "{line}"
+        );
+    }
+}
