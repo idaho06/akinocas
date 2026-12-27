@@ -60,7 +60,15 @@ gives the built-in function names, constants, Greek names and the session's **us
 - **N2** **Character mode:** a run of letters is split into names by **longest match against
   known names** (built-in functions, constants, Greek letter names, user-defined names), scanning left
   to right; any letter not starting a known name is a single-letter variable.
+  A name that is no function, written directly before `(`, is therefore a factor (`f(x)` = `f·x`),
+  in both input modes. The input carries the warning "`f` is not a function, so `f(x)` is a
+  product" when the parentheses hold one variable or number, or when the call is inside a `diff`,
+  `int` or `lim` over a variable that occurs in them; with several arguments, which do not parse,
+  the warning says how to define the function. A name that a library topic defines is named with
+  its topic instead.
 - **N3** In character mode a name containing `_` is never split: `v_0`, `my_rate` are single names.
+  Its subscript is part of the name, not an index: inside a `sum`, `prod`, `vector` or `lim` over
+  `k`, `a_k` is the same for every `k`, and the input carries a warning.
 - **N4** In character mode, digits directly after a letter are a separate number factor:
   `x2` = `x·2` (displayed `2x`). Use `x_2` for a subscripted name.
 - **N5** Reserved constant names: `pi` (π), `e` (Euler's number, always), `i` (the imaginary
