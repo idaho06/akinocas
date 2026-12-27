@@ -814,3 +814,37 @@ fn a_variable_slot_of_a_derivative_stays_textual() {
         "diff(x^2, 3)",
     );
 }
+
+// ---------------------------------------------------------------- names of an inner function
+// The names of a function reached through another stay its own: they are neither taken for the
+// caller's parameter nor bound over the caller's arguments.
+
+#[test]
+fn a_free_name_of_an_inner_function_is_not_the_outer_parameter() {
+    let p = ("p(t)", "x*diff(t^2, t)");
+    assert_expands(&[p, ("q(x)", "p(x)")], "q(y)", "x*diff(y^2, y)");
+    assert_expands(
+        &[p, ("q(x)", "p(x)")],
+        "q(3)",
+        "x*iterate(diff(x_1^2, x_1), x_1, 3, 1)",
+    );
+    assert_expands(
+        &[p, ("q(x)", "p(x) + x")],
+        "q(3)",
+        "x*iterate(diff(x_1^2, x_1), x_1, 3, 1) + 3",
+    );
+    // Two calls deep, under another parameter name on the way.
+    assert_expands(
+        &[p, ("m(u)", "p(u)"), ("q(x)", "m(x)")],
+        "q(3)",
+        "x*iterate(diff(x_1^2, x_1), x_1, 3, 1)",
+    );
+}
+
+#[test]
+fn an_index_of_an_inner_function_does_not_take_the_callers_argument() {
+    let h = ("h(k, p)", "sum(sum(k*p, j, 1, 2), k, 1, 3)");
+    let o = ("o(x)", "h(x, j)");
+    assert_expands(&[h, o], "o(y)", "sum(sum(y*j, j_1, 1, 2), y, 1, 3)");
+    assert_expands(&[h, o], "o(5)", "sum(sum(x*j, j_1, 1, 2), x, 1, 3)");
+}
