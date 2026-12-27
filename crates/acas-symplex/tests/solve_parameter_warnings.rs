@@ -349,3 +349,23 @@ fn every_value_of_a_solved_sweep_agrees_with_the_warning() {
         assert_eq!(named, hidden, "{text}");
     }
 }
+
+#[test]
+fn a_condition_is_printed_as_its_factors() {
+    for (text, vars, condition) in [
+        // One unknown of the square system: solvable where the product vanishes.
+        (
+            "[a x+y=1, x+a y=1]",
+            &["y"][..],
+            "(a - 1)*(a*x + x - 1) = 0",
+        ),
+        // A repeated factor vanishes where the factor does.
+        ("[x = a, x = a + (b - 1)^2]", &["x"], "b - 1 = 0"),
+    ] {
+        let warning = warning_of(text, vars);
+        let (_, printed) = warning
+            .split_once("only where ")
+            .unwrap_or_else(|| panic!("{text}: {warning}"));
+        assert_eq!(printed, condition, "{text}");
+    }
+}
