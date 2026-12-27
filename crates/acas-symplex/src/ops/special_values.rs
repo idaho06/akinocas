@@ -529,6 +529,10 @@ fn analyze_solved_system(
         // The zero matrix has nowhere to drop.
         return Ok(None);
     }
+    // The pivot minor vanishing is not enough where another minor never does.
+    if some_minor_never_vanishes(&m, rank)? {
+        return Ok(None);
+    }
     // The printed results' values, for the denominator factors and the definedness check.
     let values = result_values(&input.ctx, results)?;
     // The pivot minor's numerator, with every factor removed that a result's denominator
@@ -556,10 +560,14 @@ fn analyze_solved_system(
     finish_solve_analysis(&m, rank, input, settings, &candidates, keep)
 }
 
-/// The coefficient matrix of a system: the augmented matrix without its last column.
+/// The coefficient matrix of a system, its columns in [`SystemInput::reversed_var_exs`] order:
+/// the augmented matrix without its last column. The order is the one `linsolve` solves in, so
+/// the pivot columns are those of the unknowns the printed answer solves for.
 fn coefficient_matrix(augmented: &Matrix) -> Result<Matrix, EngineError> {
     let (nrows, ncols) = augmented.shape();
-    augmented.submatrix(0..nrows, 0..ncols - 1).map_err(math)
+    let rows: Vec<usize> = (0..nrows).collect();
+    let columns: Vec<usize> = (0..ncols - 1).rev().collect();
+    augmented.extract(&rows, &columns).map_err(math)
 }
 
 /// The values of the printed results as symplex expressions in `ctx`: the right side of every
