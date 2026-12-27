@@ -37,7 +37,7 @@ use symplex::polysys::{LinearSolution, linsolve};
 
 use crate::context::{free_names, from_ex, math, new_context, to_ex};
 use crate::from_tree::ROOT_OF;
-use crate::ops::declared::complex_for;
+use crate::ops::declared::{complex_for, holds_symbol};
 use crate::ops::evaluate_operands;
 use crate::ops::matrix::{is_matrix, matrix_arg};
 use crate::ops::simplify::numeric_value;
@@ -82,16 +82,6 @@ pub(crate) struct CallWarning {
     pub(crate) parameters: Vec<String>,
     /// What the warning names.
     pub(crate) kind: Kind,
-    /// What the warning does when its condition is too long to print.
-    pub(crate) over_cap: OverCap,
-}
-
-/// What a warning does when its condition is past the engine's print cap.
-pub(crate) enum OverCap {
-    /// Fall back to the wording without values.
-    General,
-    /// Stay silent: no warning at all.
-    Silent,
 }
 
 /// What a warning names: the values to check, the condition it can differ only under, or
@@ -150,34 +140,23 @@ pub(crate) fn warnings(asked: &Expr, settings: &EvalSettings) -> Vec<CallWarning
                 call: call.to_owned(),
                 parameters,
                 kind,
-                over_cap: OverCap::General,
             });
         }
     }
     warnings
 }
 
-/// What the gate resolved to: the `linsolve` answer on the handed-over system, either handed
-/// over by the operation or run here for a single equation.
-enum GateOutcome {
-    /// `linsolve` answered Inconsistent.
-    Inconsistent,
-    /// `linsolve` answered a solution.
-    Solved,
-}
-
 /// The warning of a linear system `solve` answered for general parameter values, handed over
-/// by [`crate::ops::solve::run_with_analysis`] with the operation's own `linsolve` answer.
-/// An empty answer (`results` empty) warns where the system is solvable after all — the
-/// augmented matrix loses rank there — and falls back to the general wording on any error or
-/// the size caps. An answered system warns where the coefficient matrix loses rank while
-/// every printed result stays defined, so the answer hides the value; a value already visible
-/// in a result's denominator is not warned about. That path never falls back to the general
-/// wording: any error, the size caps, and a condition too long to print all stay silent.
+/// by [`crate::ops::solve::run_with_analysis`]. An empty answer (`results` empty) warns where
+/// the system is solvable after all — the augmented matrix loses rank there — and falls back
+/// to the general wording on any error or the size caps. An answered system warns where the
+/// coefficient matrix loses rank while every printed result stays defined, so the answer hides
+/// the value; a value already visible in a result's denominator is not warned about. That path
+/// never falls back to the general wording: any error and the size caps stay silent.
 /// `results` are the printed results as the engine reads them at the warning point, simplified
 /// relations `unknown = value` or vectors of them. `None` when there is nothing to warn about:
-/// no parameter, a gate answer that does not match the answer's shape, or no candidate value
-/// that changes the answer.
+/// no parameter, a `linsolve` answer that does not match the answer's shape, or no candidate
+/// value that changes the answer.
 pub(crate) fn solve_warning(
     analysis: &SystemAnalysis,
     results: &[Expr],
@@ -187,44 +166,46 @@ pub(crate) fn solve_warning(
     if input.parameters.is_empty() {
         return None;
     }
-    // The gate runs before [`augmented_matrix`], which assumes linearity. The operation hands
-    // over its own `linsolve` answer where it ran `linsolve`; a single equation runs none, so
-    // the gate runs here on the handed-over system, with the unknowns reversed as the operation
-    // passes them (see [`SystemInput::reversed_var_exs`]).
-    let outcome = match analysis.gate {
-        Gate::Inconsistent => GateOutcome::Inconsistent,
-        Gate::Solved => GateOutcome::Solved,
-        Gate::Untried => match linsolve(&input.equations, &input.reversed_var_exs()) {
-            Ok(LinearSolution::Inconsistent) => GateOutcome::Inconsistent,
-            Ok(LinearSolution::Unique(_) | LinearSolution::Parametric { .. }) => {
-                GateOutcome::Solved
-            }
-            _ => return None,
-        },
+    let kind = if results.is_empty() {
+        if is_solvable(analysis)? {
+            return None;
+        }
+        analyze_system(input, settings).unwrap_or(Some(Kind::General))
+    } else {
+        // The cheap exit first: without a parameter in the coefficient matrix no value can
+        // change its rank, whatever `linsolve` says.
+        let m = coefficient_matrix(input).ok()?;
+        if m.iter()
+            .all(|entry| !holds_parameter(entry, &input.parameters))
+            || !is_solvable(analysis)?
+        {
+            return None;
+        }
+        analyze_solved_system(input, &m, results, settings)
+            .ok()
+            .flatten()
     };
-    let warning = |kind: Kind, over_cap: OverCap| CallWarning {
+    kind.map(|kind| CallWarning {
         call: "solve".to_owned(),
         parameters: input.parameters.clone(),
         kind,
-        over_cap,
-    };
-    if results.is_empty() {
-        if !matches!(outcome, GateOutcome::Inconsistent) {
-            return None;
-        }
-        match analyze_system(input, &input.reversed_var_exs(), settings) {
-            Ok(Some(kind)) => Some(warning(kind, OverCap::General)),
-            Ok(None) => None,
-            Err(_) => Some(warning(Kind::General, OverCap::General)),
-        }
-    } else {
-        if !matches!(outcome, GateOutcome::Solved) {
-            return None;
-        }
-        match analyze_solved_system(input, results, settings) {
-            Ok(Some(kind)) => Some(warning(kind, OverCap::Silent)),
-            Ok(None) | Err(_) => None,
-        }
+    })
+}
+
+/// Whether `linsolve` answers the handed-over system with a solution (`true`) or Inconsistent
+/// (`false`), `None` when it refuses it, as for a nonlinear one. The operation hands over its
+/// own answer where it ran `linsolve`; a single equation runs none, so it runs here, with the
+/// unknowns reversed as the operation passes them (see [`SystemInput::reversed_var_exs`]).
+fn is_solvable(analysis: &SystemAnalysis) -> Option<bool> {
+    let input = &analysis.input;
+    match analysis.gate {
+        Gate::Inconsistent => Some(false),
+        Gate::Solved => Some(true),
+        Gate::Untried => match linsolve(&input.equations, &input.reversed_var_exs()) {
+            Ok(LinearSolution::Inconsistent) => Some(false),
+            Ok(LinearSolution::Unique(_) | LinearSolution::Parametric { .. }) => Some(true),
+            _ => None,
+        },
     }
 }
 
@@ -424,53 +405,39 @@ fn analyze_matrix(
         }
         _ => GenericResult::Entries(Vec::new()),
     };
-    if parameters.len() == 1 {
-        let keep = |parameter_ex: &Ex, value_ex: &Ex, substituted: &Matrix| match &generic {
-            GenericResult::Eigen(groups) => {
-                keep_eigen_value(groups, parameter_ex, value_ex, substituted)
-            }
-            GenericResult::Entries(entries) => {
-                keep_value(rank, entries, parameter_ex, value_ex, substituted)
-            }
-        };
-        one_parameter(call, m, rank, &parameters[0], settings, &candidates, keep)
-    } else {
-        condition_form(call, m, rank, &candidates)
-    }
+    let keep = |parameter_ex: &Ex, value_ex: &Ex, substituted: &Matrix| match &generic {
+        GenericResult::Eigen(groups) => {
+            keep_eigen_value(groups, parameter_ex, value_ex, substituted)
+        }
+        GenericResult::Entries(entries) => {
+            keep_value(rank, entries, parameter_ex, value_ex, substituted)
+        }
+    };
+    values_or_condition(call, m, rank, parameters, settings, &candidates, keep)
 }
 
-/// The shared tail of the solve analyses: with one parameter, solve each candidate and keep
-/// the values `keep` accepts; with several, name the condition.
-fn finish_solve_analysis(
+/// The shared tail of the analyses: with one parameter, solve each candidate and keep the
+/// values `keep` accepts; with several, name the condition.
+fn values_or_condition(
+    call: &str,
     m: &Matrix,
     rank: usize,
-    input: &SystemInput,
+    parameters: &[String],
     settings: &EvalSettings,
     candidates: &[Candidate],
     keep: impl Fn(&Ex, &Ex, &Matrix) -> Result<bool, EngineError>,
 ) -> Result<Option<Kind>, EngineError> {
-    if input.parameters.len() == 1 {
-        one_parameter(
-            "solve",
-            m,
-            rank,
-            &input.parameters[0],
-            settings,
-            candidates,
-            keep,
-        )
-    } else {
-        condition_form("solve", m, rank, candidates)
+    match parameters {
+        [parameter] => one_parameter(call, m, rank, parameter, settings, candidates, keep),
+        _ => condition_form(call, m, rank, candidates),
     }
 }
 
 /// The analysis of one solve request on its built system: the augmented matrix, the size
 /// caps, the pivot-minor candidates, then the values or the condition — the same shape as
-/// the matrix calls' [`analyze_matrix`]. `reversed` is the unknowns reversed as the operation
-/// passes them to `linsolve` (see [`SystemInput::reversed_var_exs`]).
+/// the matrix calls' [`analyze_matrix`].
 fn analyze_system(
     input: &SystemInput,
-    reversed: &[Ex],
     settings: &EvalSettings,
 ) -> Result<Option<Kind>, EngineError> {
     let m = augmented_matrix(input)?;
@@ -488,39 +455,38 @@ fn analyze_system(
     // all drops the rank of [A|b] — every solvable value is a root of this minor.
     let mut candidates: Vec<Candidate> = Vec::new();
     push_pivot_minor(&mut candidates, &m, &pivots)?;
+    let reversed = input.reversed_var_exs();
     let keep = |parameter_ex: &Ex, value_ex: &Ex, _substituted: &Matrix| {
         Ok(keep_solve_value(
             &input.equations,
-            reversed,
+            &reversed,
             parameter_ex,
             value_ex,
         ))
     };
-    finish_solve_analysis(&m, rank, input, settings, &candidates, keep)
+    values_or_condition(
+        "solve",
+        &m,
+        rank,
+        &input.parameters,
+        settings,
+        &candidates,
+        keep,
+    )
 }
 
-/// The analysis of one solved solve request on its built system: the coefficient matrix, the
-/// size caps, the pivot-minor candidate with the results' denominator factors removed, then
-/// the values or the condition — the same shape as the inconsistent path's [`analyze_system`].
-/// Every fallback here is silence, not the general wording: the answer hides nothing where
-/// nothing exact can be said.
+/// The analysis of one solved solve request on its coefficient matrix `m`: the size caps, the
+/// pivot-minor candidate with the results' denominator factors removed, then the values or the
+/// condition — the same shape as the inconsistent path's [`analyze_system`]. The rank that a
+/// special value can drop here is the coefficient matrix's: the augmented matrix loses rank
+/// only where the system turns inconsistent, which an answered system is not.
 fn analyze_solved_system(
     input: &SystemInput,
+    m: &Matrix,
     results: &[Expr],
     settings: &EvalSettings,
 ) -> Result<Option<Kind>, EngineError> {
-    // The coefficient matrix: the augmented one without its last column. The rank that a
-    // special value can drop is the coefficient matrix's — the augmented matrix loses rank
-    // only where the system turns inconsistent, which an answered system is not.
-    let augmented = augmented_matrix(input)?;
-    let m = coefficient_matrix(&augmented)?;
-    if over_caps(&m, input.parameters.len()) {
-        return Ok(None);
-    }
-    // No parameter in the coefficient matrix: no value of one can change its rank.
-    if m.iter()
-        .all(|entry| !holds_parameter(entry, &input.parameters))
-    {
+    if over_caps(m, input.parameters.len()) {
         return Ok(None);
     }
     let (_, pivots) = m.rref();
@@ -529,27 +495,22 @@ fn analyze_solved_system(
         // The zero matrix has nowhere to drop.
         return Ok(None);
     }
-    // The pivot minor vanishing is not enough where another minor never does.
-    if some_minor_never_vanishes(&m, rank)? {
+    // The pivot minor's numerator, without the factors no parameter value can make vanish.
+    let (numerator, _) = pivot_minor_at(m, &pivots)?.as_numer_denom();
+    let movable = drop_fixed_factors(&numerator, &input.parameters);
+    if !holds_parameter(&movable, &input.parameters) {
         return Ok(None);
     }
     // The printed results' values, for the denominator factors and the definedness check.
     let values = result_values(&input.ctx, results)?;
-    // The pivot minor's numerator, with every factor removed that a result's denominator
-    // already shows or that no parameter value can make vanish.
-    let minor = pivot_minor_at(&m, &pivots)?;
-    let (numerator, _) = minor.as_numer_denom();
     let denominators: Vec<Ex> = values
         .iter()
         .map(|value| value.simplify().as_numer_denom().1)
         .collect();
-    let reduced = remove_shared_factors(
-        &drop_fixed_factors(&numerator, &input.parameters),
-        &denominators,
-        &input.parameters,
-    );
-    if !holds_parameter(&reduced, &input.parameters) {
-        // Every special value shows in a denominator or is kept away by the declarations.
+    let reduced = remove_shared_factors(&movable, &denominators, &input.parameters);
+    // Every special value may show in a denominator; and the pivot minor vanishing is not
+    // enough where another minor never does.
+    if !holds_parameter(&reduced, &input.parameters) || some_minor_never_vanishes(m, rank)? {
         return Ok(None);
     }
     let mut candidates: Vec<Candidate> = Vec::new();
@@ -557,17 +518,42 @@ fn analyze_solved_system(
     let keep = |parameter_ex: &Ex, value_ex: &Ex, substituted: &Matrix| {
         keep_solved_value(rank, &values, parameter_ex, value_ex, substituted)
     };
-    finish_solve_analysis(&m, rank, input, settings, &candidates, keep)
+    values_or_condition(
+        "solve",
+        m,
+        rank,
+        &input.parameters,
+        settings,
+        &candidates,
+        keep,
+    )
 }
 
 /// The coefficient matrix of a system, its columns in [`SystemInput::reversed_var_exs`] order:
-/// the augmented matrix without its last column. The order is the one `linsolve` solves in, so
-/// the pivot columns are those of the unknowns the printed answer solves for.
-fn coefficient_matrix(augmented: &Matrix) -> Result<Matrix, EngineError> {
-    let (nrows, ncols) = augmented.shape();
-    let rows: Vec<usize> = (0..nrows).collect();
-    let columns: Vec<usize> = (0..ncols - 1).rev().collect();
-    augmented.extract(&rows, &columns).map_err(math)
+/// the order `linsolve` solves in, so the pivot columns are those of the unknowns the printed
+/// answer solves for. An equation that is no polynomial in an unknown is an error.
+fn coefficient_matrix(input: &SystemInput) -> Result<Matrix, EngineError> {
+    let unknowns = input.reversed_var_exs();
+    let rows = input
+        .equations
+        .iter()
+        .map(|equation| coefficients(equation, &unknowns))
+        .collect::<Result<Vec<_>, _>>()?;
+    Matrix::new(rows).map_err(math)
+}
+
+/// The coefficient of each of `unknowns` in `equation`, in their order.
+fn coefficients(equation: &Ex, unknowns: &[Ex]) -> Result<Vec<Ex>, EngineError> {
+    unknowns
+        .iter()
+        .map(|unknown| {
+            equation.coeff(unknown, 1).ok_or_else(|| {
+                EngineError::Internal(
+                    "solve: a linear equation is polynomial in its unknowns".to_owned(),
+                )
+            })
+        })
+        .collect()
 }
 
 /// The values of the printed results as symplex expressions in `ctx`: the right side of every
@@ -576,15 +562,10 @@ fn coefficient_matrix(augmented: &Matrix) -> Result<Matrix, EngineError> {
 fn result_values(ctx: &Context, results: &[Expr]) -> Result<Vec<Ex>, EngineError> {
     fn collect(ctx: &Context, expr: &Expr, values: &mut Vec<Ex>) -> Result<(), EngineError> {
         match expr {
-            Expr::Node(Head::Eq, sides) => match sides.as_slice() {
-                [_, value] => {
-                    values.push(to_ex(ctx, value)?);
-                    Ok(())
-                }
-                _ => Err(EngineError::Internal(
-                    "solve: a result relation has odd sides".to_owned(),
-                )),
-            },
+            Expr::Node(Head::Eq, sides) if sides.len() == 2 => {
+                values.push(to_ex(ctx, &sides[1])?);
+                Ok(())
+            }
             Expr::Node(Head::Vector, items) => {
                 for item in items {
                     collect(ctx, item, values)?;
@@ -606,10 +587,8 @@ fn result_values(ctx: &Context, results: &[Expr]) -> Result<Vec<Ex>, EngineError
 /// Whether `ex` holds one of the parameters: a free symbol of theirs, so a constant like `pi`
 /// or `2` does not count.
 fn holds_parameter(ex: &Ex, parameters: &[String]) -> bool {
-    ex.free_symbols().iter().any(|symbol| {
-        from_ex(symbol).is_ok_and(|expr| {
-            matches!(expr, Expr::Sym(name) if parameters.iter().any(|parameter| parameter == name.as_str()))
-        })
+    holds_symbol(ex, |name| {
+        parameters.iter().any(|parameter| parameter == name)
     })
 }
 
@@ -673,12 +652,7 @@ fn keep_solved_value(
         Minors::AnyNonzero => return Ok(false),
         Minors::AllZero | Minors::Undecided => {}
     }
-    for value in values {
-        if undefined(&value.subs(parameter_ex, value_ex)) != Some(false) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    Ok(all_defined(values, parameter_ex, value_ex))
 }
 
 /// The augmented matrix `[A|b]` of the system: one row per equation — the coefficients of
@@ -696,14 +670,7 @@ fn augmented_matrix(input: &SystemInput) -> Result<Matrix, EngineError> {
         .collect();
     let mut rows = Vec::with_capacity(input.equations.len());
     for equation in &input.equations {
-        let mut row = Vec::with_capacity(input.var_exs.len() + 1);
-        for unknown in &input.var_exs {
-            row.push(equation.coeff(unknown, 1).ok_or_else(|| {
-                EngineError::Internal(
-                    "solve: a linear equation is polynomial in its unknowns".to_owned(),
-                )
-            })?);
-        }
+        let mut row = coefficients(equation, &input.var_exs)?;
         row.push(-equation.subs_map(&at_zero));
         rows.push(row);
     }
@@ -849,6 +816,13 @@ fn holds_solution_constant(expr: &Expr) -> bool {
     })
 }
 
+/// Whether every one of `entries` is certainly defined at the value.
+fn all_defined(entries: &[Ex], parameter_ex: &Ex, value_ex: &Ex) -> bool {
+    entries
+        .iter()
+        .all(|entry| undefined(&entry.subs(parameter_ex, value_ex)) == Some(false))
+}
+
 /// Whether the value stays for `rank`, `row_reduce` and `nullspace`: the rank drops at the
 /// value, or the generic result is undefined there. A value is dropped only on an exact
 /// no-change; an undecided check keeps it. `substituted` is the matrix at the value, already
@@ -867,12 +841,7 @@ fn keep_value(
         Minors::AnyNonzero => {}
     }
     // The rank holds: the answer changes only where the generic result is undefined there.
-    for entry in entries {
-        if undefined(&entry.subs(parameter_ex, value_ex)) != Some(false) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    Ok(!all_defined(entries, parameter_ex, value_ex))
 }
 
 /// Whether the eigenvectors value stays: the generic result substituted at the value is

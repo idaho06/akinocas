@@ -26,7 +26,9 @@ fn reply_to(state: &mut AppState, kind: McpRequestKind) -> McpReply {
 /// The error text of a request that fails with a text or parse reply.
 fn error_of(state: &mut AppState, kind: McpRequestKind) -> String {
     match reply_to(state, kind) {
-        McpReply::Text(Err(error)) | McpReply::Parse(Err(error)) => error,
+        McpReply::Text(Err(error)) | McpReply::Parse(Err(error)) | McpReply::Plot(Err(error)) => {
+            error
+        }
         other => panic!("expected an error reply, got {other:?}"),
     }
 }
@@ -350,7 +352,7 @@ fn plot_error(expr: &str) -> String {
             rhs: "diff(x^3, x)".to_owned(),
         },
     );
-    let reply = reply_to(
+    let error = error_of(
         &mut state,
         McpRequestKind::PlotAdd {
             exprs: vec![expr.to_owned()],
@@ -368,10 +370,7 @@ fn plot_error(expr: &str) -> String {
         },
     );
     assert!(state.session.curves().is_empty(), "{expr}");
-    match reply {
-        McpReply::Plot(Err(error)) => error,
-        other => panic!("{expr}: expected an error reply, got {other:?}"),
-    }
+    error
 }
 
 #[test]

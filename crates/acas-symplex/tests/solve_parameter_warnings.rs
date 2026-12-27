@@ -145,10 +145,7 @@ fn a_system_above_the_size_caps_still_warns() {
 
 #[test]
 fn a_declaration_drops_the_values_outside_it() {
-    let positive = EvalSettings {
-        assumptions: vec![Assumption::parse("a > 0").expect("assumption")],
-        ..EvalSettings::default()
-    };
+    let positive = assuming(&["a > 0"]);
     let (_, warning) = solve_with("[x+y=1, x-y=1, a^2 x+y=4]", &["x", "y"], positive);
     assert_eq!(named_values(&warning.expect("a warning")), ["2"]);
 }

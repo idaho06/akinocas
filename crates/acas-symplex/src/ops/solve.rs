@@ -442,16 +442,13 @@ pub(crate) fn solve_equation(
         let periodic = is_periodic(&simplified, unknown).then_some(periodic_warning);
         declared_answer(ctx, settings, unknown, roots, periodic, solution_output)
     };
-    if response.as_ref().is_ok() {
-        // Hand the built equation to the special-values analysis (see
-        // [`super::special_values::solve_warning`]) whether the answer is empty — no roots, or
-        // all roots fall outside the declaration — or solved: the operation ran no `linsolve`,
-        // so the analysis runs its gate on this very equation instead of a rebuilt one.
-        *analysis = Some(SystemAnalysis {
-            input: single_system(expr, unknown, built),
-            gate: Gate::Untried,
-        });
-    }
+    // Hand the built equation to the special-values analysis (see
+    // [`super::special_values::solve_warning`]), for an empty answer and a solved one alike:
+    // the operation runs no `linsolve`, so the analysis runs it on this very equation.
+    *analysis = Some(SystemAnalysis {
+        input: single_system(expr, unknown, built),
+        gate: Gate::Untried,
+    });
     response
 }
 
@@ -686,23 +683,13 @@ fn solve_system(
         let response = linear_solution(ctx, &unknowns, var_exs, solution, settings);
         // Hand the built system to the special-values analysis (see
         // [`super::special_values::solve_warning`]), which reads this very system instead of
-        // building the request again: an inconsistent answer names the values where the system
-        // is solvable after all, a solved one the values its answer hides. A solution every
-        // declaration leaves out hands over nothing — no printed result hides anything.
-        if inconsistent {
-            *analysis = Some(SystemAnalysis {
-                input,
-                gate: Gate::Inconsistent,
-            });
-        } else if response
-            .as_ref()
-            .is_ok_and(|output| !output.results.is_empty())
-        {
-            *analysis = Some(SystemAnalysis {
-                input,
-                gate: Gate::Solved,
-            });
-        }
+        // building the request again.
+        let gate = if inconsistent {
+            Gate::Inconsistent
+        } else {
+            Gate::Solved
+        };
+        *analysis = Some(SystemAnalysis { input, gate });
         return response;
     }
     let solutions = or_no_solution(

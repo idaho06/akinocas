@@ -323,7 +323,7 @@ fn sign_of_difference(value: &Ex, c: &Ex, lower: bool, closed: bool) -> Option<b
 }
 
 /// Whether a free symbol of `value` converts to a name satisfying `test`.
-fn holds_symbol(value: &Ex, test: fn(&str) -> bool) -> bool {
+pub(crate) fn holds_symbol(value: &Ex, test: impl Fn(&str) -> bool) -> bool {
     value.free_symbols().iter().any(|symbol| {
         from_ex(symbol).is_ok_and(|expr| matches!(expr, Expr::Sym(name) if test(name.as_str())))
     })

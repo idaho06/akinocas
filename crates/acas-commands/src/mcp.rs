@@ -12,7 +12,7 @@ use acas_expr::build::{int, node, sym};
 use acas_expr::lexer::{TokenKind, lex};
 use acas_expr::names::{
     DECLARATION_DOMAINS, DECLARATION_INTERVALS, capitalize_first, constant_meaning,
-    greek_letter_name, reserved_bound_variable, reserved_variable_message,
+    greek_letter_name, is_calculus_function, reserved_bound_variable, reserved_variable_message,
 };
 use acas_expr::parser::{Input, ParseContext, parse, parse_input};
 use acas_expr::radix::RADIX_TEN;
@@ -1733,16 +1733,13 @@ struct CompiledTarget {
     compiled: CompiledCurve,
 }
 
-/// The functions a Simplify job replaces by their value, under the names a plot error uses.
-const ENGINE_EVALUATED: [&str; 7] = ["diff", "int", "lim", "sum", "prod", "taylor", "iterate"];
-
 /// The `plot` reply for a target the plotter refuses with `error`. The plot runs no engine
 /// job, so what the engine evaluates asks for a `simplify` first; naming the node would show
 /// `iterate`, which only the expansion of a definition writes.
 fn plot_refusal(error: String) -> String {
     let engine_evaluated = error
         .strip_prefix("cannot plot ")
-        .is_some_and(|name| ENGINE_EVALUATED.contains(&name));
+        .is_some_and(|name| is_calculus_function(name) || name == "iterate");
     if engine_evaluated {
         "cannot plot this as written; simplify it first and plot the result".to_owned()
     } else {

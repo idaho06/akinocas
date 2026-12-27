@@ -201,21 +201,27 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     // check. Check is left out: it already says it cannot decide such a call.
     if !matches!(&op, EngineOp::Check(_)) {
         for warning in ops::special_values::warnings(&asked, settings) {
-            warnings.extend(format_special_warning(warning, &rescaled, radian.as_ref()));
+            warnings.extend(format_special_warning(
+                warning,
+                &rescaled,
+                radian.as_ref(),
+                false,
+            ));
         }
     }
-    // A linear system Solve names the parameter values its answer hides or the values where it
-    // is solvable after all: an answered system warns where the coefficient matrix loses rank
-    // while every printed result stays defined, an empty one where the system is solvable after
-    // all (see [`ops::special_values::solve_warning`]). The operation hands over the system it
-    // built and solved (see [`ops::solve::run_with_analysis`]), so the analysis reads it instead
-    // of building the request again. An answered system stays silent where the condition is too
-    // long to print, rather than fall back to the wording without values.
+    // Solve hands over the system it built, so the analysis of its parameters does not build it
+    // again (see [`ops::special_values::solve_warning`]). An answered system stays silent
+    // where its condition is too long to print.
     if let Some(analysis) = solve_analysis
         && let Some(warning) =
             ops::special_values::solve_warning(&analysis, &output.results, settings)
     {
-        warnings.extend(format_special_warning(warning, &rescaled, radian.as_ref()));
+        warnings.extend(format_special_warning(
+            warning,
+            &rescaled,
+            radian.as_ref(),
+            !output.results.is_empty(),
+        ));
     }
     // The warnings for an answer a reader may not expect: a result unbounded or undefined
     // though the expression as asked is neither, and a principal root where a real one exists.
@@ -258,20 +264,19 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
 }
 
 /// The most characters a printed condition may hold before the warning falls back to the
-/// wording without values — or stays silent, as the warning's [`ops::special_values::OverCap`]
-/// decides.
+/// wording without values.
 const CONDITION_CAP: usize = 60;
 
 /// The text of one special-values warning: the call, its parameters, and what to check. Values
 /// and conditions convert back to the session's angle unit (see [`result_to_degrees`]) when the
 /// degree-mode boundary ran the operation in radians, and print canonically. A condition past
-/// [`CONDITION_CAP`] is not printed: the warning's [`ops::special_values::OverCap`] decides
-/// between the wording without values and no warning at all. The return is `None` only in the
-/// silent case.
+/// [`CONDITION_CAP`] is not printed: the wording without values is used instead, or, with
+/// `silent_over_cap`, there is no warning.
 fn format_special_warning(
     warning: ops::special_values::CallWarning,
     rescaled: &BTreeSet<String>,
     radian: Option<&EvalSettings>,
+    silent_over_cap: bool,
 ) -> Option<String> {
     let back = |expr: &Expr| match radian {
         Some(radian) => result_to_degrees(expr, rescaled, radian),
@@ -301,10 +306,7 @@ fn format_special_warning(
                 .collect::<Vec<_>>()
                 .join(" or ");
             if printed.len() > CONDITION_CAP {
-                match warning.over_cap {
-                    ops::special_values::OverCap::General => Some(general),
-                    ops::special_values::OverCap::Silent => None,
-                }
+                (!silent_over_cap).then_some(general)
             } else {
                 Some(format!("{head}; it can differ only where {printed}"))
             }
