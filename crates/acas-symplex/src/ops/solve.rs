@@ -435,24 +435,18 @@ pub(crate) fn solve_equation(
     } else {
         roots
     };
-    if roots.is_empty() {
-        // Hand the built equation to the special-values analysis (see
-        // [`super::special_values::solve_warning`]): the operation ran no `linsolve`, so the
-        // analysis runs its gate on this very equation instead of a rebuilt one.
-        *analysis = Some(SystemAnalysis {
-            input: single_system(expr, unknown, built),
-            gate: Gate::Untried,
-        });
-        return no_solutions();
-    }
     // The roots against the request's own declaration of the unknown (see [`super::declared`]).
-    let periodic = is_periodic(&simplified, unknown).then_some(periodic_warning);
-    let response = declared_answer(ctx, settings, unknown, roots, periodic, solution_output);
+    let response = if roots.is_empty() {
+        no_solutions()
+    } else {
+        let periodic = is_periodic(&simplified, unknown).then_some(periodic_warning);
+        declared_answer(ctx, settings, unknown, roots, periodic, solution_output)
+    };
     if response.as_ref().is_ok() {
         // Hand the built equation to the special-values analysis (see
-        // [`super::special_values::solve_warning`]) whether the answer is empty — all roots fall
-        // outside the declaration — or solved: the operation ran no `linsolve`, so the analysis
-        // runs its gate on this very equation instead of a rebuilt one.
+        // [`super::special_values::solve_warning`]) whether the answer is empty — no roots, or
+        // all roots fall outside the declaration — or solved: the operation ran no `linsolve`,
+        // so the analysis runs its gate on this very equation instead of a rebuilt one.
         *analysis = Some(SystemAnalysis {
             input: single_system(expr, unknown, built),
             gate: Gate::Untried,

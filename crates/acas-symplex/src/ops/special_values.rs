@@ -15,21 +15,22 @@
 //! cannot be solved completely, the condition itself is named. The analysis never fails the
 //! request: any error, and any matrix above the size caps, falls back to the general wording.
 //!
-//! A linear system `solve` answers with its generic solution carries the same kind of warning.
-//! When `linsolve` answers Inconsistent for general parameter values (see [`solve_warning`]),
+//! A linear system `solve` answers with its generic solution carries the same kind of warning
+//! (see [`solve_warning`]). When `linsolve` answers Inconsistent for general parameter values,
 //! the augmented matrix `[A|b]` takes the role of the matrix — a value where the system is
 //! solvable after all drops its rank, so the pivot minor's roots hold every solvable value,
 //! and each candidate is checked by solving the system substituted at the value. When it
-//! answers a solution (see [`solved_warning`]), the coefficient matrix takes the role instead:
-//! a value where it loses rank while every printed result stays defined is one the answer
-//! hides, and the factors a result's denominator already shows are removed from the minor
-//! first. That path stays silent where nothing exact can be said — any error, the size caps,
-//! no parameter in the coefficient matrix — rather than fall back to the general wording.
+//! answers a solution, the coefficient matrix takes the role instead: a value where it loses
+//! rank while every printed result stays defined is one the answer hides, and the factors a
+//! result's denominator already shows are removed from the minor first. That path stays silent
+//! where nothing exact can be said — any error, the size caps, no parameter in the coefficient
+//! matrix — rather than fall back to the general wording.
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::ast::BinderRole;
 use acas_expr::build::{eq, int};
 use acas_expr::{Expr, Head, Name};
+use symplex::context::Context;
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
 use symplex::polysys::{LinearSolution, linsolve};
@@ -81,6 +82,16 @@ pub(crate) struct CallWarning {
     pub(crate) parameters: Vec<String>,
     /// What the warning names.
     pub(crate) kind: Kind,
+    /// What the warning does when its condition is too long to print.
+    pub(crate) over_cap: OverCap,
+}
+
+/// What a warning does when its condition is past the engine's print cap.
+pub(crate) enum OverCap {
+    /// Fall back to the wording without values.
+    General,
+    /// Stay silent: no warning at all.
+    Silent,
 }
 
 /// What a warning names: the values to check, the condition it can differ only under, or
@@ -139,69 +150,35 @@ pub(crate) fn warnings(asked: &Expr, settings: &EvalSettings) -> Vec<CallWarning
                 call: call.to_owned(),
                 parameters,
                 kind,
+                over_cap: OverCap::General,
             });
         }
     }
     warnings
 }
 
-/// The warning of a linear system that `linsolve` answered Inconsistent for general parameter
-/// values: the reply keeps the empty result and adds what a special parameter value can
-/// change — the values where the system is solvable after all, the condition it can be
-/// solvable under, or the general wording above the size caps. `analysis` is the system the
-/// operation built and solved, handed over by [`crate::ops::solve::run_with_analysis`] with
-/// the operation's own `linsolve` answer. `None` when there is nothing to warn about: no
-/// parameter, a system `linsolve` does not answer Inconsistent (an empty answer can also come
-/// from the declarations or the general solver), or no candidate value that changes the
-/// answer. The analysis never fails the request: any error falls back to the general wording.
-pub(crate) fn solve_warning(
-    analysis: &SystemAnalysis,
-    settings: &EvalSettings,
-) -> Option<CallWarning> {
-    let input = &analysis.input;
-    if input.parameters.is_empty() {
-        return None;
-    }
-    // The gate: only a system `linsolve` answered Inconsistent is analyzed. The operation
-    // hands over its own answer where it ran `linsolve`; a single equation runs none, so the
-    // gate runs here on the handed-over system, with the unknowns reversed as the operation
-    // passes them (see [`SystemInput::reversed_var_exs`]).
-    let reversed = input.reversed_var_exs();
-    let inconsistent = match analysis.gate {
-        Gate::Inconsistent => true,
-        Gate::Solved => false,
-        Gate::Untried => matches!(
-            linsolve(&input.equations, &reversed),
-            Ok(LinearSolution::Inconsistent)
-        ),
-    };
-    if !inconsistent {
-        return None;
-    }
-    let warning = |kind: Kind| CallWarning {
-        call: "solve".to_owned(),
-        parameters: input.parameters.clone(),
-        kind,
-    };
-    match analyze_system(input, &reversed, settings) {
-        Ok(Some(kind)) => Some(warning(kind)),
-        Ok(None) => None,
-        Err(_) => Some(warning(Kind::General)),
-    }
+/// What the gate resolved to: the `linsolve` answer on the handed-over system, either handed
+/// over by the operation or run here for a single equation.
+enum GateOutcome {
+    /// `linsolve` answered Inconsistent.
+    Inconsistent,
+    /// `linsolve` answered a solution.
+    Solved,
 }
 
-/// The warning of a linear system that `linsolve` answered with a solution for general
-/// parameter values: the reply keeps the solution and adds what a special parameter value can
-/// change — the values where the coefficient matrix loses rank while every printed result
-/// stays defined, so the answer hides them, or the condition it can differ only under.
+/// The warning of a linear system `solve` answered for general parameter values, handed over
+/// by [`crate::ops::solve::run_with_analysis`] with the operation's own `linsolve` answer.
+/// An empty answer (`results` empty) warns where the system is solvable after all — the
+/// augmented matrix loses rank there — and falls back to the general wording on any error or
+/// the size caps. An answered system warns where the coefficient matrix loses rank while
+/// every printed result stays defined, so the answer hides the value; a value already visible
+/// in a result's denominator is not warned about. That path never falls back to the general
+/// wording: any error, the size caps, and a condition too long to print all stay silent.
 /// `results` are the printed results as the engine reads them at the warning point, simplified
-/// relations `unknown = value` or vectors of them; a value already visible in a result's
-/// denominator is not warned about. `None` when there is nothing to warn about: no parameter,
-/// no parameter in the coefficient matrix, a system `linsolve` does not answer with a solution
-/// (a nonlinear equation), no candidate value that changes the answer. Unlike
-/// [`solve_warning`], this path never falls back to the general wording: any error, the size
-/// caps, and a condition too long to print all stay silent.
-pub(crate) fn solved_warning(
+/// relations `unknown = value` or vectors of them. `None` when there is nothing to warn about:
+/// no parameter, a gate answer that does not match the answer's shape, or no candidate value
+/// that changes the answer.
+pub(crate) fn solve_warning(
     analysis: &SystemAnalysis,
     results: &[Expr],
     settings: &EvalSettings,
@@ -210,30 +187,44 @@ pub(crate) fn solved_warning(
     if input.parameters.is_empty() {
         return None;
     }
-    // The gate: only a system `linsolve` answered with a solution is analyzed, and the gate
-    // runs before [`augmented_matrix`], which assumes linearity. The operation hands over its
-    // own answer where it ran `linsolve`; a single equation runs none, so the gate runs here on
-    // the handed-over system, with the unknowns reversed as the operation passes them (see
-    // [`SystemInput::reversed_var_exs`]).
-    let solved = match analysis.gate {
-        Gate::Solved => true,
-        Gate::Inconsistent => false,
-        Gate::Untried => matches!(
-            linsolve(&input.equations, &input.reversed_var_exs()),
-            Ok(LinearSolution::Unique(_) | LinearSolution::Parametric { .. })
-        ),
+    // The gate runs before [`augmented_matrix`], which assumes linearity. The operation hands
+    // over its own `linsolve` answer where it ran `linsolve`; a single equation runs none, so
+    // the gate runs here on the handed-over system, with the unknowns reversed as the operation
+    // passes them (see [`SystemInput::reversed_var_exs`]).
+    let outcome = match analysis.gate {
+        Gate::Inconsistent => GateOutcome::Inconsistent,
+        Gate::Solved => GateOutcome::Solved,
+        Gate::Untried => match linsolve(&input.equations, &input.reversed_var_exs()) {
+            Ok(LinearSolution::Inconsistent) => GateOutcome::Inconsistent,
+            Ok(LinearSolution::Unique(_) | LinearSolution::Parametric { .. }) => {
+                GateOutcome::Solved
+            }
+            _ => return None,
+        },
     };
-    if !solved {
-        return None;
-    }
-    let warning = |kind: Kind| CallWarning {
+    let warning = |kind: Kind, over_cap: OverCap| CallWarning {
         call: "solve".to_owned(),
         parameters: input.parameters.clone(),
         kind,
+        over_cap,
     };
-    match analyze_solved_system(input, results, settings) {
-        Ok(Some(kind)) => Some(warning(kind)),
-        Ok(None) | Err(_) => None,
+    if results.is_empty() {
+        if !matches!(outcome, GateOutcome::Inconsistent) {
+            return None;
+        }
+        match analyze_system(input, &input.reversed_var_exs(), settings) {
+            Ok(Some(kind)) => Some(warning(kind, OverCap::General)),
+            Ok(None) => None,
+            Err(_) => Some(warning(Kind::General, OverCap::General)),
+        }
+    } else {
+        if !matches!(outcome, GateOutcome::Solved) {
+            return None;
+        }
+        match analyze_solved_system(input, results, settings) {
+            Ok(Some(kind)) => Some(warning(kind, OverCap::Silent)),
+            Ok(None) | Err(_) => None,
+        }
     }
 }
 
@@ -448,6 +439,31 @@ fn analyze_matrix(
     }
 }
 
+/// The shared tail of the solve analyses: with one parameter, solve each candidate and keep
+/// the values `keep` accepts; with several, name the condition.
+fn finish_solve_analysis(
+    m: &Matrix,
+    rank: usize,
+    input: &SystemInput,
+    settings: &EvalSettings,
+    candidates: &[Candidate],
+    keep: impl Fn(&Ex, &Ex, &Matrix) -> Result<bool, EngineError>,
+) -> Result<Option<Kind>, EngineError> {
+    if input.parameters.len() == 1 {
+        one_parameter(
+            "solve",
+            m,
+            rank,
+            &input.parameters[0],
+            settings,
+            candidates,
+            keep,
+        )
+    } else {
+        condition_form("solve", m, rank, candidates)
+    }
+}
+
 /// The analysis of one solve request on its built system: the augmented matrix, the size
 /// caps, the pivot-minor candidates, then the values or the condition — the same shape as
 /// the matrix calls' [`analyze_matrix`]. `reversed` is the unknowns reversed as the operation
@@ -472,27 +488,15 @@ fn analyze_system(
     // all drops the rank of [A|b] — every solvable value is a root of this minor.
     let mut candidates: Vec<Candidate> = Vec::new();
     push_pivot_minor(&mut candidates, &m, &pivots)?;
-    if input.parameters.len() == 1 {
-        let keep = |parameter_ex: &Ex, value_ex: &Ex, _substituted: &Matrix| {
-            Ok(keep_solve_value(
-                &input.equations,
-                reversed,
-                parameter_ex,
-                value_ex,
-            ))
-        };
-        one_parameter(
-            "solve",
-            &m,
-            rank,
-            &input.parameters[0],
-            settings,
-            &candidates,
-            keep,
-        )
-    } else {
-        condition_form("solve", &m, rank, &candidates)
-    }
+    let keep = |parameter_ex: &Ex, value_ex: &Ex, _substituted: &Matrix| {
+        Ok(keep_solve_value(
+            &input.equations,
+            reversed,
+            parameter_ex,
+            value_ex,
+        ))
+    };
+    finish_solve_analysis(&m, rank, input, settings, &candidates, keep)
 }
 
 /// The analysis of one solved solve request on its built system: the coefficient matrix, the
@@ -526,7 +530,7 @@ fn analyze_solved_system(
         return Ok(None);
     }
     // The printed results' values, for the denominator factors and the definedness check.
-    let values = result_values(input, results)?;
+    let values = result_values(&input.ctx, results)?;
     // The pivot minor's numerator, with every factor removed that a result's denominator
     // already shows or that no parameter value can make vanish.
     let minor = pivot_minor_at(&m, &pivots)?;
@@ -546,22 +550,10 @@ fn analyze_solved_system(
     }
     let mut candidates: Vec<Candidate> = Vec::new();
     push_candidate(&mut candidates, &reduced)?;
-    if input.parameters.len() == 1 {
-        let keep = |parameter_ex: &Ex, value_ex: &Ex, substituted: &Matrix| {
-            keep_solved_value(rank, &values, parameter_ex, value_ex, substituted)
-        };
-        one_parameter(
-            "solve",
-            &m,
-            rank,
-            &input.parameters[0],
-            settings,
-            &candidates,
-            keep,
-        )
-    } else {
-        condition_form("solve", &m, rank, &candidates)
-    }
+    let keep = |parameter_ex: &Ex, value_ex: &Ex, substituted: &Matrix| {
+        keep_solved_value(rank, &values, parameter_ex, value_ex, substituted)
+    };
+    finish_solve_analysis(&m, rank, input, settings, &candidates, keep)
 }
 
 /// The coefficient matrix of a system: the augmented matrix without its last column.
@@ -570,15 +562,15 @@ fn coefficient_matrix(augmented: &Matrix) -> Result<Matrix, EngineError> {
     augmented.submatrix(0..nrows, 0..ncols - 1).map_err(math)
 }
 
-/// The values of the printed results as symplex expressions in the system's context: the right
-/// side of every relation, relations inside a vector result included. A result of any other
-/// shape is an internal error — the operation answers solution entries only.
-fn result_values(input: &SystemInput, results: &[Expr]) -> Result<Vec<Ex>, EngineError> {
-    fn collect<'a>(expr: &'a Expr, values: &mut Vec<&'a Expr>) -> Result<(), EngineError> {
+/// The values of the printed results as symplex expressions in `ctx`: the right side of every
+/// relation, relations inside a vector result included. A result of any other shape is an
+/// internal error — the operation answers solution entries only.
+fn result_values(ctx: &Context, results: &[Expr]) -> Result<Vec<Ex>, EngineError> {
+    fn collect(ctx: &Context, expr: &Expr, values: &mut Vec<Ex>) -> Result<(), EngineError> {
         match expr {
             Expr::Node(Head::Eq, sides) => match sides.as_slice() {
                 [_, value] => {
-                    values.push(value);
+                    values.push(to_ex(ctx, value)?);
                     Ok(())
                 }
                 _ => Err(EngineError::Internal(
@@ -587,7 +579,7 @@ fn result_values(input: &SystemInput, results: &[Expr]) -> Result<Vec<Ex>, Engin
             },
             Expr::Node(Head::Vector, items) => {
                 for item in items {
-                    collect(item, values)?;
+                    collect(ctx, item, values)?;
                 }
                 Ok(())
             }
@@ -598,12 +590,9 @@ fn result_values(input: &SystemInput, results: &[Expr]) -> Result<Vec<Ex>, Engin
     }
     let mut values = Vec::new();
     for result in results {
-        collect(result, &mut values)?;
+        collect(ctx, result, &mut values)?;
     }
-    values
-        .into_iter()
-        .map(|value| to_ex(&input.ctx, value))
-        .collect()
+    Ok(values)
 }
 
 /// Whether `ex` holds one of the parameters: a free symbol of theirs, so a constant like `pi`
@@ -1015,15 +1004,10 @@ fn minor_at(m: &Matrix, rows: &[usize], cols: &[usize]) -> Result<Ex, EngineErro
     m.extract(rows, cols).map_err(math)?.det().map_err(math)
 }
 
-/// The `r`×`r` minor of `m` at the independent rows and columns, simplified.
-fn pivot_minor(m: &Matrix, rows: &[usize], cols: &[usize]) -> Result<Ex, EngineError> {
-    Ok(minor_at(m, rows, cols)?.simplify())
-}
-
 /// The `r`×`r` minor of `m` at its independent rows and the given columns, simplified.
 fn pivot_minor_at(m: &Matrix, cols: &[usize]) -> Result<Ex, EngineError> {
     let (_, rows) = m.transpose().rref();
-    pivot_minor(m, &rows, cols)
+    Ok(minor_at(m, &rows, cols)?.simplify())
 }
 
 /// Push the candidate of the pivot minor of `m` at its independent rows and the given columns.
