@@ -16,16 +16,16 @@ use symplex::assumptions::Assumption;
 use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
 use symplex::errors::SymplexError;
-use symplex::expr::{Ex, SetEx};
+use symplex::expr::Ex;
 
-use super::student_warnings::{MAX_POLES, print_point};
-use crate::context::{declare, declare_forced, free_names, from_ex, new_context, to_ex};
+use super::student_warnings::{MAX_POLES, print_point, singular_points};
+use crate::context::{declare, declare_forced, from_ex, has_free_variable, new_context, to_ex};
 use crate::present::{
     contains_sym, holds_binder, infinity, is_special_constant, is_undefined_constant, product,
 };
 
 /// The warning of a proven divergence that names no point.
-const PLAIN_WARNING: &str = "the integral diverges";
+pub(crate) const PLAIN_WARNING: &str = "the integral diverges";
 
 /// The most singular points the analysis cuts the interval at.
 const MAX_SINGULAR: usize = 16;
@@ -71,7 +71,7 @@ pub(crate) fn classify(
     hi: &Expr,
     settings: &EvalSettings,
 ) -> Result<Divergence, EngineError> {
-    if !free_names(lo).is_empty() || !free_names(hi).is_empty() {
+    if has_free_variable(lo) || has_free_variable(hi) {
         return Ok(plain_warning());
     }
     let ctx = new_context();
@@ -83,25 +83,29 @@ pub(crate) fn classify(
     let (Some(lo_bound), Some(hi_bound)) = (bound(&lo_ex), bound(&hi_ex)) else {
         return Ok(plain_warning());
     };
-    let order = lo_bound
-        .value()
-        .partial_cmp(&hi_bound.value())
-        .unwrap_or(Ordering::Equal);
-    if order == Ordering::Equal {
+    if lo_bound.value() == hi_bound.value() {
         return Ok(plain_warning());
     }
     // Reversed bounds swap and negate the value.
-    let swapped = order == Ordering::Greater;
+    let swapped = lo_bound.value() > hi_bound.value();
     let (lo_bound, hi_bound, lo_ex, hi_ex, lo, hi) = if swapped {
         (hi_bound, lo_bound, hi_ex, lo_ex, hi, lo)
     } else {
         (lo_bound, hi_bound, lo_ex, hi_ex, lo, hi)
     };
     let mut cuts = vec![
-        Cut::of_bound(lo_bound, lo_ex.clone(), lo.clone()),
-        Cut::of_bound(hi_bound, hi_ex.clone(), hi.clone()),
+        Cut {
+            bound: lo_bound,
+            ex: lo_ex.clone(),
+            typed: lo.clone(),
+        },
+        Cut {
+            bound: hi_bound,
+            ex: hi_ex.clone(),
+            typed: hi.clone(),
+        },
     ];
-    // 0 cuts the interval when it lies inside.
+    // Each half lies on one side of 0, so the variable has a sign there.
     if lo_bound.value() < 0.0 && 0.0 < hi_bound.value() {
         cuts.push(Cut::of_point(0.0, ctx.int(0), int(0)));
     }
@@ -109,7 +113,9 @@ pub(crate) fn classify(
     let integrand = to_ex(&ctx, body)?;
     let var = ctx.symbol(var_name);
     let interval = ctx.interval(&lo_ex, &hi_ex, IntervalKind::Open);
-    let Some(points) = singular_points(&integrand, &var, &interval) else {
+    let Some(points) =
+        singular_points(&integrand, &var, &interval).filter(|points| points.len() <= MAX_SINGULAR)
+    else {
         return Ok(plain_warning());
     };
     for point in points {
@@ -121,8 +127,13 @@ pub(crate) fn classify(
         }
         cuts.push(Cut::of_point(value, point, typed));
     }
-    cuts.sort_by(|a, b| a.value().partial_cmp(&b.value()).unwrap_or(Ordering::Equal));
-    cuts.dedup_by(|a, b| a.value() == b.value());
+    cuts.sort_by(|a, b| {
+        a.bound
+            .value()
+            .partial_cmp(&b.bound.value())
+            .unwrap_or(Ordering::Equal)
+    });
+    cuts.dedup_by(|a, b| a.bound.value() == b.bound.value());
     // Every segment between neighbouring cuts splits at an inner point, so each half has
     // exactly one cut end to classify.
     let mut ends: Vec<(usize, CutEnd)> = Vec::new();
@@ -130,28 +141,27 @@ pub(crate) fn classify(
         let a = &cuts[index];
         let b = &cuts[index + 1];
         let (inner_typed, inner_value) = inner_point(a, b);
-        if !(a.value() < inner_value && inner_value < b.value()) {
+        if !(a.bound.value() < inner_value && inner_value < b.bound.value()) {
             // A split point that rounding pushed onto an end classifies nothing.
             ends.push((index, CutEnd::Undecided));
             ends.push((index + 1, CutEnd::Undecided));
             continue;
         }
-        let inner = Endpoint {
+        let left = Half {
+            upper: false,
             typed: inner_typed,
             value: inner_value,
         };
-        let left = Half {
-            upper: false,
-            inner: inner.clone(),
+        let right = Half {
+            upper: true,
+            ..left.clone()
         };
-        let right = Half { upper: true, inner };
         ends.push((index, classify_end(body, var_name, settings, a, &left)?));
         ends.push((
             index + 1,
             classify_end(body, var_name, settings, b, &right)?,
         ));
     }
-    // Combine the ends.
     let mut positive = false;
     let mut negative = false;
     let mut undecided = false;
@@ -173,58 +183,39 @@ pub(crate) fn classify(
             }
         }
     }
-    // The named cuts, ascending, at most MAX_POLES.
     let points: Vec<String> = named
         .iter()
-        .filter_map(|&index| print_cut(&cuts[index]))
+        .filter_map(|&index| print_point(&cuts[index].ex))
         .take(MAX_POLES)
         .collect();
-    let joined = points.join(", ");
-    if positive && negative {
-        let warning = if points.is_empty() {
-            PLAIN_WARNING.to_owned()
+    let outcome = if positive && negative {
+        // Without a named point the plain warning stands alone.
+        let both = if points.is_empty() {
+            ""
         } else {
-            format!("the integral diverges at {var_name} = {joined} (inf - inf)")
+            " (inf - inf)"
         };
-        return Ok(Divergence {
-            points,
-            outcome: Outcome::Warning(warning),
-        });
-    }
-    if (positive || negative) && !undecided {
+        Outcome::Warning(format!("{}{both}", diverges(var_name, &points)))
+    } else if (positive || negative) && !undecided {
         // The value is that infinity, negated when the bounds were swapped.
-        let positive = positive != swapped;
-        return Ok(Divergence {
-            points,
-            outcome: Outcome::Value(if positive {
-                sym("inf")
-            } else {
-                neg(sym("inf"))
-            }),
-        });
-    }
-    let warning = if points.is_empty() {
-        PLAIN_WARNING.to_owned()
+        Outcome::Value(if positive != swapped {
+            sym("inf")
+        } else {
+            neg(sym("inf"))
+        })
     } else {
-        format!("the integral diverges at {var_name} = {joined}")
+        Outcome::Warning(diverges(var_name, &points))
     };
-    Ok(Divergence {
-        points,
-        outcome: Outcome::Warning(warning),
-    })
+    Ok(Divergence { points, outcome })
 }
 
-/// The singular points of `integrand` in `var` inside `interval`, when symplex lists them as a
-/// decided finite set of at most [`MAX_SINGULAR`]. `None` when the listing fails, is
-/// unevaluated, is not a finite set, or is too large — any of those leaves the analysis
-/// undecided, so the caller gives the plain warning.
-fn singular_points(integrand: &Ex, var: &Ex, interval: &SetEx) -> Option<Vec<Ex>> {
-    let singular = integrand.singularities(var, Some(interval)).ok()?;
-    if singular.has_unevaluated() {
-        return None;
+/// The warning that the integral diverges, naming `points` when there are any.
+fn diverges(var_name: &str, points: &[String]) -> String {
+    if points.is_empty() {
+        PLAIN_WARNING.to_owned()
+    } else {
+        format!("{PLAIN_WARNING} at {var_name} = {}", points.join(", "))
     }
-    let points = singular.as_finite_set()?;
-    (points.len() <= MAX_SINGULAR).then_some(points)
 }
 
 /// An integrand prepared for another integration attempt — the retry of `eval_integral` and the
@@ -255,19 +246,19 @@ pub(crate) fn proven_divergent(integrand: &Ex, sym: &Ex, lo: &Ex, hi: &Ex) -> bo
 /// the rest left after taking those factors out is checked for divergence (see
 /// [`proven_divergent`]); when it diverges, the whole integral diverges unless the factor is
 /// zero, and the integral stays unevaluated with a warning naming the points [`classify`]
-/// found (see [`constant_factor_warning`]). `Ok(None)` when the check does not apply — a bound
+/// found . `Ok(None)` when the check does not apply — a bound
 /// with a free name, any other body, a rest that does not convert, or a rest symplex does not
 /// prove divergent. The conversions run in the caller's context; `classify`'s errors propagate.
 pub(crate) fn constant_factor_divergence(
     body: &Expr,
     var_name: &str,
-    lo: &Expr,
-    hi: &Expr,
+    (lo, hi): (&Expr, &Expr),
+    (lo_ex, hi_ex): (&Ex, &Ex),
     settings: &EvalSettings,
     ctx: &Context,
     sym: &Ex,
 ) -> Result<Option<String>, EngineError> {
-    if !free_names(lo).is_empty() || !free_names(hi).is_empty() {
+    if has_free_variable(lo) || has_free_variable(hi) {
         return Ok(None);
     }
     let Some(rest) = constant_factor_rest(body, var_name) else {
@@ -276,15 +267,14 @@ pub(crate) fn constant_factor_divergence(
     let Ok(rest_ex) = to_ex(ctx, &rest) else {
         return Ok(None);
     };
-    // The bounds convert here in the caller's context — the same conversion the caller's setup
-    // already ran on them, so it cannot fail where that one succeeded.
-    let lo_ex = to_ex(ctx, lo)?;
-    let hi_ex = to_ex(ctx, hi)?;
-    if !proven_divergent(&rest_ex, sym, &lo_ex, &hi_ex) {
+    if !proven_divergent(&rest_ex, sym, lo_ex, hi_ex) {
         return Ok(None);
     }
     let divergence = classify(&rest, var_name, lo, hi, settings)?;
-    Ok(Some(constant_factor_warning(var_name, &divergence.points)))
+    Ok(Some(format!(
+        "{} for a nonzero constant factor",
+        diverges(var_name, &divergence.points)
+    )))
 }
 
 /// The integrand that remains when the variable-free factors of `body` are taken out, for the
@@ -311,28 +301,20 @@ fn constant_factor_rest(body: &Expr, var: &str) -> Option<Expr> {
     // factors the integrand stays numeric enough for symplex's own divergence check.
     if !factors
         .iter()
-        .any(|(_, factor)| !contains_sym(factor, var) && !free_names(factor).is_empty())
+        .any(|(_, factor)| !contains_sym(factor, var) && has_free_variable(factor))
     {
         return None;
     }
-    let mut rest_num = Vec::new();
-    let mut rest_den = Vec::new();
-    for (upper, factor) in factors {
-        if contains_sym(&factor, var) {
-            if upper {
-                rest_num.push(factor);
-            } else {
-                rest_den.push(factor);
-            }
-        }
-    }
-    // `collect_factors` never yields a `Mul` factor, so `product`'s flattening changes nothing
-    // here.
-    Some(match (rest_num.is_empty(), rest_den.is_empty()) {
-        (true, true) => int(1),
-        (false, true) => product(rest_num),
-        (true, false) => div(int(1), product(rest_den)),
-        (false, false) => div(product(rest_num), product(rest_den)),
+    let (num, den): (Vec<_>, Vec<_>) = factors
+        .into_iter()
+        .filter(|(_, factor)| contains_sym(factor, var))
+        .partition(|(upper, _)| *upper);
+    let [num, den] = [num, den].map(|side| side.into_iter().map(|(_, factor)| factor).collect());
+    let den: Vec<Expr> = den;
+    Some(if den.is_empty() {
+        product(num)
+    } else {
+        div(product(num), product(den))
     })
 }
 
@@ -365,20 +347,6 @@ fn collect_factors(expr: &Expr, upper: bool, factors: &mut Vec<(bool, Expr)>) {
             }
         }
         _ => factors.push((upper, expr.clone())),
-    }
-}
-
-/// The warning that the integral diverges for a nonzero constant factor: with the variable-free
-/// factors taken out the rest diverges, so the whole integral diverges unless the factor is
-/// zero. Names the points [`classify`] found, and no point when it found none.
-fn constant_factor_warning(var_name: &str, points: &[String]) -> String {
-    if points.is_empty() {
-        "the integral diverges for a nonzero constant factor".to_owned()
-    } else {
-        format!(
-            "the integral diverges at {var_name} = {} for a nonzero constant factor",
-            points.join(", ")
-        )
     }
 }
 
@@ -434,11 +402,6 @@ struct Cut {
 }
 
 impl Cut {
-    /// The cut of a bound.
-    fn of_bound(bound: Bound, ex: Ex, typed: Expr) -> Self {
-        Self { bound, ex, typed }
-    }
-
     /// The cut of a finite point.
     fn of_point(value: f64, ex: Ex, typed: Expr) -> Self {
         Self {
@@ -447,47 +410,33 @@ impl Cut {
             typed,
         }
     }
-
-    /// The numeric value, for ordering: the f64 infinities for the infinite ends.
-    fn value(&self) -> f64 {
-        self.bound.value()
-    }
-
-    /// The sign of an infinite end, `None` for a finite point.
-    fn infinite(&self) -> Option<Sign> {
-        self.bound.infinite()
-    }
-}
-
-/// The inner end of a half: the point its segment splits at, as a typed expression and its
-/// numeric value.
-#[derive(Clone)]
-struct Endpoint {
-    /// The end as a typed expression, for conversion into the half's context.
-    typed: Expr,
-    /// The end's numeric value.
-    value: f64,
 }
 
 /// One half of a segment between neighbouring cuts: the inner split point, and whether the cut
-/// end is the half's upper end — the cut end is the half's other end.
+/// end — the half's other end — is the upper one.
+#[derive(Clone)]
 struct Half {
     /// Whether the cut end is the half's upper end.
     upper: bool,
-    /// The half's inner end.
-    inner: Endpoint,
+    /// The inner end as a typed expression, for conversion into the half's context.
+    typed: Expr,
+    /// The inner end's numeric value.
+    value: f64,
 }
 
 /// The inner point a segment splits at, as a typed expression and a value: the midpoint of
 /// two finite ends, 0 for `(-inf, inf)`, `a + 1` for `(a, inf)` and `b - 1` for `(-inf, b)`.
 fn inner_point(a: &Cut, b: &Cut) -> (Expr, f64) {
-    match (a.infinite(), b.infinite()) {
+    match (a.bound.infinite(), b.bound.infinite()) {
         (Some(Sign::Minus), Some(Sign::Plus)) => (int(0), 0.0),
-        (None, Some(Sign::Plus)) => (add(vec![a.typed.clone(), int(1)]), a.value() + 1.0),
-        (Some(Sign::Minus), None) => (add(vec![b.typed.clone(), neg(int(1))]), b.value() - 1.0),
+        (None, Some(Sign::Plus)) => (add(vec![a.typed.clone(), int(1)]), a.bound.value() + 1.0),
+        (Some(Sign::Minus), None) => (
+            add(vec![b.typed.clone(), neg(int(1))]),
+            b.bound.value() - 1.0,
+        ),
         _ => (
             div(add(vec![a.typed.clone(), b.typed.clone()]), int(2)),
-            (a.value() + b.value()) / 2.0,
+            (a.bound.value() + b.bound.value()) / 2.0,
         ),
     }
 }
@@ -505,11 +454,7 @@ enum CutEnd {
     Undecided,
 }
 
-/// The classification of the cut end of `half` — finite, `+inf`, `-inf` or undecided — decided
-/// locally in a fresh context that declares the integration variable positive or negative
-/// according to the side of 0 the half lies on, never as an `F(b) - F(a)` difference across the
-/// interval. A sign is taken only when the integrand there is provably real and holds no
-/// imaginary unit; any computation that fails means undecided, never an error.
+/// The classification of the cut end of `half` (see the module docs).
 fn classify_end(
     body: &Expr,
     var_name: &str,
@@ -520,9 +465,9 @@ fn classify_end(
     // The half runs from the cut end to the inner point; the cut end is the lower end unless
     // it is the upper one.
     let (lo_value, hi_value) = if half.upper {
-        (half.inner.value, cut.value())
+        (half.value, cut.bound.value())
     } else {
-        (cut.value(), half.inner.value)
+        (cut.bound.value(), half.value)
     };
     let assumption = if lo_value >= 0.0 {
         Some(Assumption::Positive)
@@ -539,54 +484,54 @@ fn classify_end(
     let integrand = to_ex(&ctx, body)?;
     let var = ctx.symbol(var_name);
     let end = to_ex(&ctx, &cut.typed)?;
-    let inner = to_ex(&ctx, &half.inner.typed)?;
+    let inner = to_ex(&ctx, &half.typed)?;
     let (lo, hi) = if half.upper {
         (inner, end.clone())
     } else {
         (end.clone(), inner)
     };
-    // A sign is taken only for a provably real integrand without the imaginary unit.
-    let sign_allowed = assumption.is_some()
-        && integrand.is_real() == Some(true)
-        && from_ex(&integrand).is_ok_and(|expr| !contains_sym(&expr, "i"));
-    let infinite_end = cut.infinite().is_some();
+    let infinite_end = cut.bound.infinite().is_some();
+    let end_limit = |f: &Ex| {
+        if infinite_end {
+            f.limit(&var, &end)
+        } else {
+            one_sided(f, &var, &end, half.upper)
+        }
+    };
     // A finite end where the integrand has a finite one-sided limit is finite.
-    if !infinite_end && is_finite(&one_sided(&integrand, &var, &end, half.upper)) {
+    let integrand_limit = (!infinite_end).then(|| end_limit(&integrand));
+    if integrand_limit.as_ref().is_some_and(is_finite) {
         return Ok(CutEnd::Finite);
     }
+    // A sign is taken only for a provably real integrand without the imaginary unit.
+    let sign_allowed = || {
+        assumption.is_some()
+            && integrand.is_real() == Some(true)
+            && from_ex(&integrand).is_ok_and(|expr| !contains_sym(&expr, "i"))
+    };
     // Otherwise the one-sided limit of the antiderivative decides.
     let antiderivative = integrand.integrate(&var);
-    let limit = if infinite_end {
-        antiderivative.limit(&var, &end)
-    } else {
-        one_sided(&antiderivative, &var, &end, half.upper)
-    };
-    if !is_unevaluated(&antiderivative) && !is_unevaluated(&limit) {
-        if is_finite(&limit) {
-            return Ok(CutEnd::Finite);
+    if !is_unevaluated(&antiderivative) {
+        let limit = end_limit(&antiderivative);
+        if !is_unevaluated(&limit) {
+            if is_finite(&limit) {
+                return Ok(CutEnd::Finite);
+            }
+            let Some(sign) = infinite_sign(&limit).filter(|_| sign_allowed()) else {
+                return Ok(CutEnd::Undecided);
+            };
+            // The half's integral is +F(end) at an upper end and -F(end) at a lower end.
+            return Ok(signed_end(if half.upper { sign } else { -sign }));
         }
-        let Some(sign) = infinite_sign(&limit) else {
-            return Ok(CutEnd::Undecided);
-        };
-        if !sign_allowed {
-            return Ok(CutEnd::Undecided);
-        }
-        // The half's integral is +F(end) at an upper end and -F(end) at a lower end.
-        let sign = if half.upper { sign } else { opposite(sign) };
-        return Ok(signed_end(sign));
     }
     // An unevaluated antiderivative or limit: the definite integral over the half decides.
     match integrand.try_integrate_definite(&var, &lo, &hi) {
         Ok(_) => Ok(CutEnd::Finite),
         Err(SymplexError::Divergent { .. }) => {
-            let limit = if infinite_end {
-                integrand.limit(&var, &end)
-            } else {
-                one_sided(&integrand, &var, &end, half.upper)
-            };
+            let limit = integrand_limit.unwrap_or_else(|| end_limit(&integrand));
             match limit_sign(&limit, infinite_end) {
                 // Here the sign is the sign of the integrand, with no negation for a lower end.
-                Some(sign) if sign_allowed => Ok(signed_end(sign)),
+                Some(sign) if sign_allowed() => Ok(signed_end(sign)),
                 _ => Ok(CutEnd::Undecided),
             }
         }
@@ -647,22 +592,5 @@ fn signed_end(sign: Sign) -> CutEnd {
         CutEnd::PosInf
     } else {
         CutEnd::NegInf
-    }
-}
-
-fn opposite(sign: Sign) -> Sign {
-    match sign {
-        Sign::Plus => Sign::Minus,
-        _ => Sign::Plus,
-    }
-}
-
-/// The printed form of a cut for the warning: `-inf` / `inf` for an infinite end, the
-/// canonical point otherwise (see [`print_point`]).
-fn print_cut(cut: &Cut) -> Option<String> {
-    match cut.infinite() {
-        Some(Sign::Minus) => Some("-inf".to_owned()),
-        Some(Sign::Plus) => Some("inf".to_owned()),
-        _ => print_point(&cut.ex),
     }
 }

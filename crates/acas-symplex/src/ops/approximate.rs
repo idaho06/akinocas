@@ -17,6 +17,7 @@ use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
     declared_context, has_free_variable, math, radian_settings, to_ex, to_radians,
 };
+use crate::ops::divergence::PLAIN_WARNING;
 use crate::ops::integers::MAX_COMB_K;
 use crate::present::{infinity, is_undefined_constant};
 use crate::to_tree::BINOMIAL;
@@ -484,7 +485,7 @@ fn failed_simplify(expr: &Expr, settings: &EvalSettings) -> FailedSimplify {
     // The warning is read before the value: in a sum, the infinity of one term absorbs another
     // term that diverges with no value, and only the warning still tells of it.
     if let Some(warning) = warning
-        && warning.contains("the integral diverges")
+        && warning.contains(PLAIN_WARNING)
     {
         return FailedSimplify::DivergentIntegral(warning);
     }

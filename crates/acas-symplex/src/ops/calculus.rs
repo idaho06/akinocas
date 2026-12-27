@@ -218,9 +218,15 @@ fn eval_integral(
                 }
                 // A constant factor symplex cannot sign hides a divergence the rest of the
                 // integrand has on its own.
-                if let Some(warning) =
-                    constant_factor_divergence(body, name.as_str(), lo, hi, settings, &ctx, &sym)?
-                {
+                if let Some(warning) = constant_factor_divergence(
+                    body,
+                    name.as_str(),
+                    (lo, hi),
+                    (&parts[1], &parts[2]),
+                    settings,
+                    &ctx,
+                    &sym,
+                )? {
                     warnings.push(warning);
                     return Ok(expr);
                 }
