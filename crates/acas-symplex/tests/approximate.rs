@@ -5,7 +5,8 @@ mod common;
 use common::*;
 
 use acas_engine::{
-    Capability, Engine, EngineError, EngineOp, EngineOutput, EngineResponse, OpKind,
+    Capability, Engine, EngineError, EngineOp, EngineOutput, EngineResponse, EvalSettings, OpKind,
+    Precision, SimplifyOptions,
 };
 use acas_expr::{Decimal, Expr, print_canonical};
 use acas_symplex::SymplexEngine;
@@ -130,4 +131,63 @@ fn the_warning_of_the_simplification_stays_on_the_answer() {
     let output = run("[1, 1]*[1, 1]*int(x^n, x, 1, b)", 6).expect("an answer");
     let warning = output.warning.expect("a warning");
     assert!(warning.contains("F(b) - F(a)"), "{warning}");
+}
+
+#[test]
+fn a_signed_divergent_integral_is_approximated_as_its_infinity() {
+    for (text, value) in [
+        ("int(1/x^2, x, -1, 1)", "inf"),
+        ("int(-1/x^2, x, -1, 1)", "-inf"),
+        ("1 + int(1/x^2, x, -1, 1)", "inf"),
+    ] {
+        match run(text, 6) {
+            Ok(output) => assert_eq!(print_canonical(&output.results[0]), value, "{text}"),
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_divergent_integral_without_a_value_says_that_it_diverges() {
+    let both = "the integral diverges at x = 0 (inf - inf)";
+    for (text, expected) in [
+        ("int(1/x, x, -1, 1)", both),
+        ("1 + int(1/x, x, -1, 1)", both),
+        ("[int(1/x, x, -1, 1), 2]", both),
+        ("int(1/x, x, -1, 1) = 0", both),
+        (
+            "int(x^3/(x^4+1), x, -inf, inf)",
+            "the integral diverges at x = -inf, inf (inf - inf)",
+        ),
+        ("int(1/x^2 + i, x, 0, 1)", "the integral diverges at x = 0"),
+    ] {
+        match run(text, 6) {
+            Err(EngineError::Math(message)) => assert_eq!(message, expected, "{text}"),
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn the_precision_pass_keeps_a_divergent_integral_with_its_warning() {
+    for precision in [Precision::Approximate, Precision::Mixed] {
+        let settings = EvalSettings {
+            precision,
+            ..EvalSettings::default()
+        };
+        let op = EngineOp::Simplify {
+            expr: typed("int(1/x, x, -1, 1)"),
+            options: SimplifyOptions::default(),
+        };
+        match common::run(op, settings) {
+            Ok(output) => {
+                assert_eq!(print_canonical(&output.results[0]), "int(1/x, x, -1, 1)");
+                assert_eq!(
+                    output.warning.as_deref(),
+                    Some("the integral diverges at x = 0 (inf - inf)")
+                );
+            }
+            other => panic!("{precision:?}: {other:?}"),
+        }
+    }
 }
