@@ -36,7 +36,9 @@ pub(crate) fn approximate(
     digits: u32,
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
-    super::per_side(expr, |e| walk(e, Value::Decimal, digits, settings))
+    super::per_side(expr, |e| {
+        walk(e, Value::Decimal(Divergent::Error), digits, settings)
+    })
 }
 
 /// An Approximate request's output: [`approximate`]'s one result, no note, no warning.
@@ -56,7 +58,7 @@ pub(crate) fn run(expr: &Expr, digits: u32, settings: &EvalSettings) -> EngineRe
 pub(crate) fn apply_precision(output: EngineOutput, settings: &EvalSettings) -> EngineResponse {
     let value = match settings.precision {
         Precision::Exact => return Ok(output),
-        Precision::Approximate => Value::Decimal,
+        Precision::Approximate => Value::Decimal(Divergent::Keep),
         Precision::Mixed => Value::Mixed,
     };
     let digits = settings.precision_digits;
@@ -82,12 +84,25 @@ fn precision_result(
     super::per_side(result, |expr| walk(expr, value, digits, settings))
 }
 
+/// What the walk does with a definite integral Simplify leaves unevaluated with a divergence
+/// warning when its decimal evaluation fails: the Approximate command reports the warning text
+/// as the error, while the precision pass keeps the integral as it is — Simplify's warning is
+/// already on the output.
+#[derive(Clone, Copy)]
+enum Divergent {
+    /// Report the warning text as `EngineError::Math`.
+    Error,
+    /// Keep the integral as it is, with no error.
+    Keep,
+}
+
 /// How the walk values one maximal numeric subterm: as one decimal (the Approximate command and
 /// `Precision::Approximate`), or with the exact rationals kept (`Precision::Mixed`, see
-/// [`mixed_value`]).
+/// [`mixed_value`]). The decimal form carries what a divergent definite integral does (see
+/// [`Divergent`]).
 #[derive(Clone, Copy)]
 enum Value {
-    Decimal,
+    Decimal(Divergent),
     Mixed,
 }
 
@@ -133,7 +148,7 @@ fn subterm_value(
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
     let result = match value {
-        Value::Decimal => decimal_value(expr, digits, settings),
+        Value::Decimal(divergent) => decimal_value(expr, divergent, digits, settings),
         Value::Mixed => mixed_value(expr, digits, settings),
     };
     let Err(error) = result else {
@@ -175,7 +190,8 @@ fn mixed_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr
     {
         return rational_and_decimal_imag(&re_value, &im, digits);
     }
-    decimal_value(expr, digits, settings)
+    // `Value::Mixed` is the precision pass's, so a divergent integral stays as it is.
+    decimal_value(expr, Divergent::Keep, digits, settings)
 }
 
 /// The expression `re + im*i` with the rational `re_value` kept exact and `im` approximated to
@@ -375,17 +391,33 @@ fn valuable_call(ctx: &Context, node: Expr) -> Expr {
 /// radians (see [`to_radians`]) and to a symplex value (see [`to_ex_numeric`]), then evaluated
 /// to `digits` significant digits, correctly rounded by symplex, with no padding (`1/8` →
 /// `0.125`). An infinite or undefined value (`1/0`, `0/0`, `inf`) has no finite decimal form,
-/// so `eval_decimal` fails on it: the subterm is then simplified exactly (see [`exact_value`])
-/// and kept as that value (`zoo`, `nan`, `inf`, `-inf`); any other evaluation failure is a
-/// math error. The printed text is parsed back (see [`parse_printed`]).
-fn decimal_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr, EngineError> {
+/// so `eval_decimal` fails on it: the subterm is then simplified exactly (see
+/// [`failed_simplify`]) and kept as that value (`zoo`, `nan`, `inf`, `-inf`). A definite
+/// integral Simplify leaves unevaluated with a divergence warning is handled as `divergent`
+/// decides (see [`Divergent`]); any other evaluation failure is a math error. The printed text
+/// is parsed back (see [`parse_printed`]).
+fn decimal_value(
+    expr: &Expr,
+    divergent: Divergent,
+    digits: u32,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
     let ctx = declared_context(expr, settings)?;
     let radian = radian_settings(settings);
     let radians = to_radians(expr, settings).into_owned();
     let ex = to_ex_numeric(&ctx, &radians)?;
     let text = match ex.eval_decimal(digits) {
         Ok(text) => text,
-        Err(e) => return exact_value(&radians, &radian).ok_or_else(|| math(e)),
+        Err(e) => match failed_simplify(&radians, &radian) {
+            FailedSimplify::Value(value) => return Ok(value),
+            FailedSimplify::Divergent(warning) => {
+                return match divergent {
+                    Divergent::Error => Err(EngineError::Math(warning)),
+                    Divergent::Keep => Ok(expr.clone()),
+                };
+            }
+            FailedSimplify::Other => return Err(math(e)),
+        },
     };
     parse_printed(&text)
 }
@@ -425,15 +457,46 @@ fn hoist_sign(expr: Expr) -> Expr {
     }
 }
 
-/// The exact value of a numeric subterm that has no finite decimal form, when that value is
-/// infinite or undefined: the subterm simplified exactly with the default options (the same
-/// pipeline Simplify runs, see [`super::simplify`]), kept as it is when it is `zoo`, `nan`,
-/// `inf` or `-inf`. `None` for any other result or any failure, so the caller reports the
-/// original evaluation error.
-fn exact_value(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
-    let (only, _) = super::simplify::simplify(expr, &SimplifyOptions::default(), settings).ok()?;
+/// The outcome of simplifying a subterm whose decimal evaluation failed (see
+/// [`decimal_value`]).
+enum FailedSimplify {
+    /// An infinite or undefined value (`zoo`, `nan`, `inf`, `-inf`), kept as that value.
+    Value(Expr),
+    /// A definite integral Simplify leaves unevaluated, with the divergence warning the
+    /// simplification produced.
+    Divergent(String),
+    /// Anything else: the original evaluation error stands.
+    Other,
+}
+
+/// Simplifies `expr` exactly with the default options (the same pipeline Simplify runs, see
+/// [`super::simplify`]) and classifies the result for [`decimal_value`]'s failed evaluation: an
+/// infinite or undefined value is kept as that value; a definite integral still unevaluated,
+/// with the divergence warning the simplification produced, is the divergent case; anything
+/// else — another result, another warning, a failure — gives [`FailedSimplify::Other`], so the
+/// caller reports the original evaluation error.
+fn failed_simplify(expr: &Expr, settings: &EvalSettings) -> FailedSimplify {
+    let Ok((only, warning)) =
+        super::simplify::simplify(expr, &SimplifyOptions::default(), settings)
+    else {
+        return FailedSimplify::Other;
+    };
     // `zoo` or `nan`, or an infinite end `inf` / `-inf` (see [`infinity`]).
     let infinite_or_undefined = matches!(&only, Expr::Sym(name) if matches!(name.as_str(), "zoo" | "nan"))
         || infinity(&only).is_some();
-    infinite_or_undefined.then_some(only)
+    if infinite_or_undefined {
+        return FailedSimplify::Value(only);
+    }
+    if holds_definite_integral(&only)
+        && let Some(warning) = warning
+        && warning.starts_with("the integral diverges")
+    {
+        return FailedSimplify::Divergent(warning);
+    }
+    FailedSimplify::Other
+}
+
+/// Whether `expr` holds a definite integral node (an `Integral` with both bounds) anywhere.
+fn holds_definite_integral(expr: &Expr) -> bool {
+    expr.any(|node| matches!(node, Expr::Node(Head::Integral, children) if children.len() == 4))
 }
