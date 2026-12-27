@@ -1,7 +1,8 @@
 //! `diagnose`: the warnings about an input that may not say what its writer means. In character
 //! mode, a number glued to a variable (`x0`) is a product, and the warning offers the subscript
 //! name (`x_0`). In word mode, `log10(u)` and `log2(u)` are products too, and the warning offers
-//! the call of `log` with a base.
+//! the call of `log` with a base. A name subscripted with the index of a `sum`, `prod`, `vector`
+//! or `lim` around it (`a_k`) is one name whatever the index, and the warning says so.
 
 use std::ops::Range;
 
@@ -216,4 +217,77 @@ fn a_log_name_that_is_no_call_or_is_defined_is_silent() {
         ..word_ctx()
     };
     assert_silent(&["log10(100)"], &defined);
+}
+
+/// The message about the subscripted `name` inside a binder of `index`.
+fn same_for_every(name: &str, index: &str) -> String {
+    format!("`{name}` is one name, the same for every `{index}`")
+}
+
+#[test]
+fn a_subscript_equal_to_the_index_is_one_name() {
+    for (input, name, index) in [
+        ("sum(a_k x^k, k, 0, 2)", "a_k", "k"),
+        ("prod(x_j, j, 1, 3)", "x_j", "j"),
+        ("vector(x_k, k, 1, 3)", "x_k", "k"),
+        ("lim(a_n + 1/n, n, inf)", "a_n", "n"),
+        ("sum(x_k_max, k, 1, 3)", "x_k_max", "k"),
+        ("sum(a_mu, mu, 1, 3)", "a_mu", "mu"),
+        ("1 + sum(int(a_k x, x), k, 1, 3)", "a_k", "k"),
+        ("s(n) := sum(a_k, k, 1, n)", "a_k", "k"),
+    ] {
+        assert_eq!(
+            messages(input, &character()),
+            [same_for_every(name, index)],
+            "{input}"
+        );
+    }
+    assert_eq!(
+        messages("sum(a_k, k, 1, 3)", &word_ctx()),
+        [same_for_every("a_k", "k")]
+    );
+}
+
+#[test]
+fn each_indexed_name_is_told_once() {
+    assert_eq!(
+        messages("sum(a_k b_k + a_k, k, 0, 2)", &character()),
+        [same_for_every("a_k", "k"), same_for_every("b_k", "k")]
+    );
+}
+
+#[test]
+fn an_index_warning_is_given_in_another_base_too() {
+    let hex = ParseContext {
+        radix_in: 16,
+        ..Default::default()
+    };
+    assert_eq!(
+        messages("sum(x_k, k, 0, 2)", &hex),
+        [same_for_every("x_k", "k")]
+    );
+}
+
+#[test]
+fn a_subscript_that_is_no_index_is_silent() {
+    assert_silent(
+        &[
+            "sum(a_1 x^k, k, 0, 2)",
+            "sum(a_ik, k, 0, 2)",
+            "sum(k_1, k, 0, 2)",
+            "a_k x^k",
+            "a_k + sum(x^k, k, 0, 2)",
+            "sum(x^k, k, 0, a_k)",
+            "sum(i_k, i_k, 0, 2)",
+            "int(v_x, x)",
+            "diff(v_x x, x)",
+            "taylor(v_x, x, 0, 2)",
+            "solve(v_x = x, x)",
+            "iterate(v_x + x, x, 1, 2)",
+            "sum(a_k, k, 1,",
+        ],
+        &character(),
+    );
+    let user = user_names(&[("a_k", UserName::Variable)]);
+    assert_silent(&["sum(a_k, k, 1, 3)"], &with_user(&user));
 }

@@ -102,3 +102,14 @@ fn a_clean_line_shows_the_engine_message_alone() {
     answer(&mut state, &effects, None, Some("engine warning"));
     assert_eq!(status(&state), "engine warning");
 }
+
+const INDEX: &str = "`a_k` is one name, the same for every `k`";
+
+#[test]
+fn a_subscript_equal_to_the_index_warns_on_the_status_line() {
+    let mut state = AppState::new();
+    accept(&mut state, "author.accept", "sum(a_k x^k, k, 0, 2)");
+    assert_eq!(state.session.entries().len(), 1);
+    assert_eq!(status(&state), INDEX);
+    assert!(warns(&state));
+}
