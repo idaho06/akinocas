@@ -339,3 +339,65 @@ fn library_adds_nothing_on_a_clash() {
     );
     assert_eq!(state.session.entries().len(), 1);
 }
+
+/// The error of `plot` on `expr`, below the definition of `g` as the derivative of `x^3`.
+fn plot_error(expr: &str) -> String {
+    let mut state = AppState::new();
+    reply_to(
+        &mut state,
+        McpRequestKind::Define {
+            lhs: "g(x)".to_owned(),
+            rhs: "diff(x^3, x)".to_owned(),
+        },
+    );
+    let reply = reply_to(
+        &mut state,
+        McpRequestKind::PlotAdd {
+            exprs: vec![expr.to_owned()],
+            transient: true,
+            set_view: false,
+            xmin: None,
+            xmax: None,
+            ymin: None,
+            ymax: None,
+            width: None,
+            height: None,
+            t_min: None,
+            t_max: None,
+            points: None,
+        },
+    );
+    assert!(state.session.curves().is_empty(), "{expr}");
+    match reply {
+        McpReply::Plot(Err(error)) => error,
+        other => panic!("{expr}: expected an error reply, got {other:?}"),
+    }
+}
+
+#[test]
+fn plot_asks_to_simplify_what_the_engine_evaluates() {
+    for expr in [
+        "g(2x)",
+        "g(x) + 1",
+        "diff(x^3, x)",
+        "[g(2x), x, 1]",
+        "int(2x, x)",
+        "sum(x^k, k, 0, 3)",
+        "prod(x + k, k, 0, 3)",
+        "lim(x + h, h, 0)",
+        "taylor(sin(x), x, 0, 3)",
+        "iterate(2t, t, x, 3)",
+    ] {
+        assert_eq!(
+            plot_error(expr),
+            "cannot plot this as written; simplify it first and plot the result",
+            "{expr}"
+        );
+    }
+}
+
+#[test]
+fn plot_keeps_the_reason_for_what_simplify_cannot_change() {
+    assert_eq!(plot_error("erf(x)"), "cannot plot erf");
+    assert_eq!(plot_error("x /= 1"), "cannot plot an inequality");
+}
