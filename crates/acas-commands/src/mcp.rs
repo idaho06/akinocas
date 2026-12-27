@@ -504,10 +504,12 @@ fn run_warning(state: &AppState, expr: &str, op: &McpOp) -> Option<String> {
         _ => {}
     }
     merge_messages(
-        parse_warning_bounded(state, expr, bound),
-        arguments
-            .iter()
-            .filter_map(|text| parse_warning(state, text)),
+        None,
+        parse_warning_bounded(state, expr, bound).into_iter().chain(
+            arguments
+                .iter()
+                .filter_map(|text| parse_warning(state, text)),
+        ),
     )
 }
 

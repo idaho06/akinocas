@@ -459,9 +459,11 @@ pub(crate) fn apply_command(
     };
     // A built node can bind a variable given apart from the body (a form's variable field),
     // so it can hold a name subscripted with that variable which no typed text shows.
+    // Only a node that binds an index is checked: any other command around an entry would
+    // repeat the warnings of what that entry already holds.
     let parse_warning = match built.as_ref() {
-        Some(built) => merge_built_warnings(state, built, parse_warning),
-        None => parse_warning,
+        Some(built) if binds_index(built) => merge_built_warnings(state, built, parse_warning),
+        _ => parse_warning,
     };
     let job_target = run::JobTarget {
         source,
@@ -964,6 +966,14 @@ pub(crate) fn parse_warning_bounded(
     } else {
         Some(messages.join("; "))
     }
+}
+
+/// Whether `built` itself binds an index: a sum, product, limit or `vector` call.
+fn binds_index(built: &Expr) -> bool {
+    matches!(
+        built,
+        Expr::Node(Head::Sum | Head::Product | Head::Limit, _)
+    ) || matches!(built, Expr::Node(Head::Fn(name), _) if name.as_str() == "vector")
 }
 
 /// `warning` with the index warnings of `built` appended, each message once (see
