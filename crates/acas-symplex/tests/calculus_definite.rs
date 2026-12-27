@@ -206,16 +206,48 @@ fn a_bound_at_a_pole_or_at_infinity_stays_unevaluated() {
 
 #[test]
 fn a_numeric_integral_keeps_the_engine_verdict() {
-    // A proven divergence is never turned into a number by the fallback; the integral that
-    // stays says where the integrand is not defined.
-    if let Ok(output) = run_default(simplify_op("int(x^(-2), x, -1, 1)")) {
-        assert_eq!(
-            output.warning.as_deref(),
-            Some("the integrand is not defined at x = 0 inside the interval"),
-            "{output:?}"
-        );
-        assert_ne!(print_canonical(&output.results[0]), "-2", "{output:?}");
+    // A proven divergence is never turned into a number by the fallback.
+    let text = "int(x^(-2), x, -1, 1)";
+    assert_eq!(canonical(text), "inf");
+    assert_eq!(warning(text), None);
+}
+
+/// Asserts that `text` stays as typed, warned that it diverges at `points` unless its constant
+/// factor is zero.
+#[track_caller]
+fn assert_diverges_with_a_factor(text: &str, points: &str) {
+    let output = simplify_output(text);
+    assert_eq!(
+        print_canonical(&output.results[0]),
+        print_canonical(&typed(text)),
+        "{text}"
+    );
+    assert_eq!(
+        output.warning,
+        Some(format!(
+            "the integral diverges at x = {points} for a nonzero constant factor"
+        )),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_constant_factor_does_not_turn_a_divergent_integral_into_a_number() {
+    for text in [
+        "int(a/x^2, x, -1, 1)",
+        "int(c/x^2, x, -1, 1)",
+        "int(1/(a*x^2), x, -1, 1)",
+        "int(a*b/x, x, -1, 1)",
+    ] {
+        assert_diverges_with_a_factor(text, "0");
     }
+    assert_diverges_with_a_factor("int(a/x, x, 1, inf)", "inf");
+}
+
+#[test]
+fn a_constant_factor_of_a_convergent_integral_is_answered() {
+    assert_eq!(canonical("int(a/sqrt(abs(x)), x, -1, 1)"), "4*a");
+    assert_eq!(warning("int(a/sqrt(abs(x)), x, -1, 1)"), None);
 }
 
 // ---------------------------------------------------------------- no fallback, no warning

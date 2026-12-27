@@ -540,6 +540,21 @@ pub(crate) fn infinity(expr: &Expr) -> Option<Sign> {
     }
 }
 
+/// Whether `node` is an `inf`, `zoo` or `nan` symbol leaf.
+pub(crate) fn is_special_constant(node: &Expr) -> bool {
+    matches!(node, Expr::Sym(name) if matches!(name.as_str(), "inf" | "zoo" | "nan"))
+}
+
+/// Whether `node` is a `zoo` or `nan` symbol leaf.
+pub(crate) fn is_undefined_constant(node: &Expr) -> bool {
+    matches!(node, Expr::Sym(name) if matches!(name.as_str(), "zoo" | "nan"))
+}
+
+/// Whether `expr` holds a binder node anywhere in its tree (see [`Head::is_binder`]).
+pub(crate) fn holds_binder(expr: &Expr) -> bool {
+    expr.any(|node| matches!(node, Expr::Node(head, _) if head.is_binder()))
+}
+
 /// The final pass of [`present`]: `Neg(p/q)` becomes `Div(Neg(p), q)`, as the parser reads
 /// `-p/q`, everywhere except as a power's exponent and as a sum's later term (`first` is
 /// whether `expr` may be rewritten at this position).

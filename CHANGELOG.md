@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0 — 2026-12-26
+## 1.3.0 — 2026-12-27
 
 ### Added
 
@@ -16,8 +16,14 @@
 - A linear system with a parameter that has no solution in general says where it has one:
   `[x+y=1, x-y=1, 2x+y=a]` answers "No solutions found" with "check a = 2 separately". With several
   parameters the warning gives the condition.
+- A definite integral that diverges says so, and where: `int(1/x, x, -1, 1)` warns "the integral
+  diverges at x = 0 (inf - inf)".
 
 ### Changed
+
+- A divergent definite integral answers `inf` or `-inf` whenever every infinite part has the same
+  sign, also over poles inside the interval and over both tails: `int(1/x^2, x, -1, 1)` and
+  `int(x^2, x, -inf, inf)` are `inf`.
 
 - A function called with a value, such as `g(2)` or `s(x+1)`, no longer writes it over the variable
   of a `diff`, `sum`, `lim`, `solve` and the like inside the body. With `g(x) := diff(x^3, x)`,
@@ -30,6 +36,10 @@
 - `iterate`, `iterates` and `vector` keep the call as typed when a `diff`, `taylor` or indefinite
   `int` on their variable cannot be evaluated: `iterate(int(x^x, x), x, 3, 1)` answered
   `int(x^x, x)`, without the `3`.
+- A constant factor no longer turns a divergent integral into a number: `int(a/x^2, x, -1, 1)`
+  answered `-(2a)`. It stays unevaluated with a warning.
+- Approximate says that an integral diverges instead of giving an internal error text, and the
+  approximate and mixed precision modes keep such an integral with its warning.
 
 ## 1.2.1 — 2026-12-26
 

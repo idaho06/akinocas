@@ -94,18 +94,11 @@ fn a_value_that_was_already_there_is_silent() {
 }
 
 #[test]
-fn a_pole_inside_the_interval_is_named() {
-    for (text, point) in [
-        ("int(1/x^2, x, -1, 1)", "0"),
-        ("int(1/x, x, -1, 1)", "0"),
-        ("int(1/(x-1)^2, x, 0, 3)", "1"),
-        ("int(tan(x), x, 0, pi)", "pi/2"),
-        ("int(tan(x), x, 0, 10)", "pi/2"),
-    ] {
-        assert_warns(simplify(text), &format!("{POLE}{point}"));
-        assert_warns(simplify(text), "inside the interval");
-        assert_silent(simplify(text), "divergent");
-    }
+fn a_pole_inside_the_interval_is_named_when_divergence_is_not_proven() {
+    let op = simplify("int(x^x/sqrt(abs(x-1)), x, 1/2, 3/2)");
+    assert_warns(op.clone(), &format!("{POLE}1"));
+    assert_warns(op.clone(), "inside the interval");
+    assert_silent(op, "diverges");
 }
 
 #[test]

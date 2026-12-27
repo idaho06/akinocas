@@ -89,24 +89,28 @@ fn a_divergent_integral_of_a_negative_integrand_is_minus_inf() {
 fn the_sign_of_a_parameter_decides_the_infinity() {
     assert_eq!(answer_with("int(c/x, x, 1, inf)", &["c > 0"]), "inf");
     assert_eq!(answer_with("int(c/x, x, 1, inf)", &["c < 0"]), "-inf");
-    assert_eq!(answer("int(c/x, x, 1, inf)"), "int(c/x, x, 1, inf)");
+    let undeclared = output("int(c/x, x, 1, inf)", &[]);
+    assert_eq!(
+        print_canonical(&undeclared.results[0]),
+        "int(c/x, x, 1, inf)"
+    );
 }
 
 #[test]
 fn a_divergence_whose_sign_is_not_provable_stays_an_echo() {
-    // A pole inside the interval is named next to the integral that stays.
+    // Infinities of both signs: the integral stays, with the point named.
     let pole = output("int(1/x, x, -1, 1)", &[]);
     assert_eq!(print_canonical(&pole.results[0]), "int(1/x, x, -1, 1)");
     assert_eq!(
         pole.warning.as_deref(),
-        Some("the integrand is not defined at x = 0 inside the interval")
+        Some("the integral diverges at x = 0 (inf - inf)")
     );
     for text in [
         "int(x, x, -inf, inf)",
         "int(sin(x), x, 0, inf)",
         "int(x^n, x, 1, inf)",
     ] {
-        let result = answer(text);
+        let result = print_canonical(&output(text, &[]).results[0]);
         assert!(result.starts_with("int("), "{text}: {result}");
     }
 }

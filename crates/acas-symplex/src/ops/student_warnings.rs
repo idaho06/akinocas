@@ -8,14 +8,19 @@ use acas_engine::{Domain, EvalSettings, SPECIAL_VALUE_WARNINGS};
 use acas_expr::{Expr, print_canonical};
 use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
-use symplex::expr::Ex;
+use symplex::expr::{Ex, SetEx};
 
 use super::simplify::{numeric_root, real_value};
 use crate::context::from_ex;
 use crate::present::{contains_sym, present};
 
-/// The most poles a warning names; symplex lists them in ascending order.
-const MAX_POLES: usize = 3;
+/// The most points a warning names; symplex lists them in ascending order.
+pub(crate) const MAX_POLES: usize = 3;
+
+/// The form a point takes in a warning.
+pub(crate) fn print_point(point: &Ex) -> Option<String> {
+    Some(print_canonical(&present(from_ex(point).ok()?)))
+}
 
 /// The unbounded/undefined warnings for `results` that hold a special constant the
 /// expression as asked does not hold.
@@ -60,6 +65,16 @@ fn collect_real_roots(expr: &Expr, warnings: &mut Vec<String>) {
     }
 }
 
+/// The singular points of `integrand` in `var` inside `interval`, when symplex lists them as a
+/// decided finite set; `None` when the listing fails, is unevaluated or is not finite.
+pub(crate) fn singular_points(integrand: &Ex, var: &Ex, interval: &SetEx) -> Option<Vec<Ex>> {
+    let singular = integrand.singularities(var, Some(interval)).ok()?;
+    if singular.has_unevaluated() {
+        return None;
+    }
+    singular.as_finite_set()
+}
+
 /// The pole warning for a definite integral left unevaluated: the points inside the
 /// open interval `(lo, hi)` where the integrand is not defined, in ascending order.
 /// `None` when the singularities do not compute, are empty, or are not a decided
@@ -73,23 +88,15 @@ pub(crate) fn pole_warning(
     hi: &Ex,
 ) -> Option<String> {
     let interval = ctx.interval(lo, hi, IntervalKind::Open);
-    let singular = integrand.singularities(var, Some(&interval)).ok()?;
-    if singular.has_unevaluated() {
-        return None;
-    }
-    let points = singular.as_finite_set()?;
+    let points = singular_points(integrand, var, &interval)?;
     if points.is_empty() {
         return None;
     }
-    let named: Vec<Expr> = points
-        .iter()
-        .map(|point| from_ex(point).ok())
-        .collect::<Option<Vec<_>>>()?;
-    let named: Vec<String> = named
+    let named: Vec<String> = points
         .iter()
         .take(MAX_POLES)
-        .map(|point| print_canonical(&present(point.clone())))
-        .collect();
+        .map(print_point)
+        .collect::<Option<Vec<_>>>()?;
     Some(format!(
         "the integrand is not defined at {var_name} = {} inside the interval",
         named.join(", ")

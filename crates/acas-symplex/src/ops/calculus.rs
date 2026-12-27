@@ -1,14 +1,7 @@
 //! The calculus pass of Simplify's walk: `Diff`, `Integral`, `Limit`, `Taylor`, `Sum` and
 //! `Product` nodes. A node whose body is a vector or a matrix maps over the body's elements
 //! (a matrix through its row vectors), keeping the body's head and shape; every other node
-//! passes through unchanged. An integral still unevaluated after symplex's first attempt is
-//! retried once with its integrand simplified first (see [`simplified_integrand`]); a definite
-//! integral symplex proves divergent is `inf` or `-inf` when the integrand's sign is provable on
-//! bounds that do not cross 0 (see [`divergent_answer`]), one symplex refuses (it cannot
-//! decide where the integrand is singular) may be answered as the antiderivative at the
-//! bounds with a warning (see [`fallback`]), and one still unevaluated after that is retried
-//! once with a bound-declared parameter shifted by an end of its interval (see
-//! [`shifted_answer`]).
+//! passes through unchanged.
 
 use std::collections::BTreeSet;
 
@@ -23,15 +16,19 @@ use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use symplex::assumptions::Assumption;
 use symplex::context::Context;
-use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 
+use super::divergence::{
+    Outcome, classify, constant_factor_divergence, proven_divergent, simplified_integrand,
+};
 use super::matrix::is_matrix;
 use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
     all_names, declare_forced, declared_context, free_names, from_ex, new_context, to_ex, to_ex_in,
 };
-use crate::present::{contains_sym, infinity, is_zero};
+use crate::present::{
+    contains_sym, holds_binder, infinity, is_special_constant, is_undefined_constant, is_zero,
+};
 use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 
 /// Evaluates the calculus nodes of `expr` in a fresh symplex context (the children are
@@ -169,10 +166,11 @@ fn order_above_cap() -> EngineError {
 /// unchanged. An integral symplex leaves unevaluated is retried once with the integrand
 /// simplified first (see [`simplified_integrand`]); an indefinite answer whose `piecewise`
 /// has a `ln` in a value after the first is anchored at `x = 1` (see [`anchor_at_one`]). A
-/// definite integral symplex proves divergent may answer `inf` / `-inf` (see
-/// [`divergent_answer`]); one it cannot decide may get the `F(b) - F(a)` fallback answer with
-/// a warning (see [`fallback`]); one still unevaluated after that may be answered by shifting a
-/// bound-declared parameter by an end of its interval (see [`shifted_answer`]).
+/// definite integral still unevaluated after that is answered by the first of these that
+/// applies, each skipping the rest: the proven-divergence answers (see [`proven_divergent`],
+/// [`divergent_answer`], [`classify`]), the constant-factor divergence warning (see
+/// [`constant_factor_divergence`]), the `F(b) - F(a)` fallback (see [`fallback`]), and the
+/// shifted-parameter retry (see [`shifted_answer`]).
 fn eval_integral(
     node: &Expr,
     settings: &EvalSettings,
@@ -205,12 +203,32 @@ fn eval_integral(
                 integrand.integrate_definite(&sym, &parts[1], &parts[2])
             })?;
             if expr == *node {
-                let integrand = simplified_integrand(&parts[0]);
-                if let Err(SymplexError::Divergent { .. }) =
-                    integrand.try_integrate_definite(&sym, &parts[1], &parts[2])
-                    && let Some(answer) = divergent_answer(body, name.as_str(), lo, hi, settings)?
-                {
-                    return Ok(answer);
+                if proven_divergent(&parts[0], &sym, &parts[1], &parts[2]) {
+                    if let Some(answer) = divergent_answer(body, name.as_str(), lo, hi, settings)? {
+                        return Ok(answer);
+                    }
+                    let divergence = classify(body, name.as_str(), lo, hi, settings)?;
+                    return match divergence.outcome {
+                        Outcome::Value(answer) => Ok(answer),
+                        Outcome::Warning(warning) => {
+                            warnings.push(warning);
+                            Ok(expr)
+                        }
+                    };
+                }
+                // A constant factor symplex cannot sign hides a divergence the rest of the
+                // integrand has on its own.
+                if let Some(warning) = constant_factor_divergence(
+                    body,
+                    name.as_str(),
+                    (lo, hi),
+                    (&parts[1], &parts[2]),
+                    settings,
+                    &ctx,
+                    &sym,
+                )? {
+                    warnings.push(warning);
+                    return Ok(expr);
                 }
                 if let Some(answer) = fallback(body, var, lo, hi, settings)? {
                     warnings.push(FALLBACK_WARNING.to_owned());
@@ -257,14 +275,6 @@ fn integral_with_retry(
         }
     }
     Ok(expr)
-}
-
-/// The integrand of the one retry, `ex` simplified by symplex in the same context: `simplify()`
-/// normalizes the arithmetic, and the powers are denested because `simplify()`'s size heuristic
-/// keeps a quotient like `1/x^(t + 1)` — which arrives as `(x^(t + 1))^(-1)` — nested, while the
-/// integrator only recognizes the power form `x^(-t - 1)`.
-fn simplified_integrand(ex: &Ex) -> Ex {
-    ex.simplify().powdenest(false)
 }
 
 /// The `inf` / `-inf` answer for a definite integral `[body, var, lo, hi]` that symplex proved
@@ -359,8 +369,8 @@ fn fallback(
     };
     if contains_sym(lo, name.as_str())
         || contains_sym(hi, name.as_str())
-        || has_special_constant(lo)
-        || has_special_constant(hi)
+        || lo.any(is_special_constant)
+        || hi.any(is_special_constant)
     {
         return Ok(None);
     }
@@ -373,8 +383,7 @@ fn fallback(
     let indefinite = Expr::Node(Head::Integral, vec![body.clone(), var.clone()]);
     let mut sink = Vec::new();
     let antiderivative = eval_integral(&indefinite, settings, &mut sink)?;
-    if has_calculus_node(&antiderivative)
-        || piecewise_conditions_mention(&antiderivative, name.as_str())
+    if holds_binder(&antiderivative) || piecewise_conditions_mention(&antiderivative, name.as_str())
     {
         return Ok(None);
     }
@@ -461,7 +470,7 @@ fn shifted_answer(
     let shifted_node = substitute(node, &[(sym(param), shifted)]);
     let mut sink = Vec::new();
     let result = eval_integral(&shifted_node, &shifted_settings, &mut sink)?;
-    if result == shifted_node || !sink.is_empty() || has_calculus_node(&result) {
+    if result == shifted_node || !sink.is_empty() || holds_binder(&result) {
         return Ok(None);
     }
     if closed {
@@ -547,10 +556,7 @@ fn fresh_name(used: &BTreeSet<&str>) -> String {
 /// or a power of the literal zero — unlike an `inf`, which is a value (see [`refused`], which
 /// refuses `inf` as well).
 fn undefined(expr: &Expr) -> bool {
-    expr.any(|node| {
-        matches!(node, Expr::Sym(name) if matches!(name.as_str(), "zoo" | "nan"))
-            || zero_base_pow(node)
-    })
+    expr.any(|node| is_undefined_constant(node) || zero_base_pow(node))
 }
 
 /// Whether `node` is a `Pow` whose base is the literal integer zero — `0^(n + 1)` at a zero
@@ -619,16 +625,6 @@ fn map_piecewise_values(func: &Name, args: &[Expr], value: impl Fn(&Expr) -> Exp
             })
             .collect(),
     )
-}
-
-/// Whether `expr` has an `inf`, `zoo` or `nan` symbol leaf anywhere in its tree.
-fn has_special_constant(expr: &Expr) -> bool {
-    expr.any(is_special_constant)
-}
-
-/// Whether `node` is an `inf`, `zoo` or `nan` symbol leaf.
-fn is_special_constant(node: &Expr) -> bool {
-    matches!(node, Expr::Sym(name) if matches!(name.as_str(), "inf" | "zoo" | "nan"))
 }
 
 /// Whether any `piecewise` call in `expr` mentions `name` in one of its conditions (the
@@ -931,14 +927,9 @@ fn setup(
 /// instead.
 fn finish(node: &Expr, result: &Ex) -> Result<Expr, EngineError> {
     let expr = from_ex(result)?;
-    if has_calculus_node(&expr) {
+    if holds_binder(&expr) {
         Ok(node.clone())
     } else {
         Ok(expr)
     }
-}
-
-/// Whether `expr` contains a calculus node anywhere (a binder head, see [`Head::is_binder`]).
-fn has_calculus_node(expr: &Expr) -> bool {
-    expr.any(|node| matches!(node, Expr::Node(head, _) if head.is_binder()))
 }
