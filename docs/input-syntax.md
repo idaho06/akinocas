@@ -288,7 +288,11 @@ From lowest to highest:
   A name in an argument is not taken by the index of a `sum`, `prod` or `vector` of the body: the
   index is renamed with `_1`, `_2`, …, so with `h(p) := vector(r + p, r, 3)`, `h(r)` is
   `[r+1, r+2, r+3]`. An index that is itself a parameter and receives a name takes the argument.
-  Integrals, limits and the other binders keep the name.
+
+  The variable of any binder is renamed in the same way when it is a parameter that receives such
+  an argument and another argument uses its name: with `h(x, y) := diff(x*y, x)`, `h(3, x+1)` is
+  `x+1`. Any other variable of an integral, limit, derivative or the other binders is the one the
+  arguments are written in: with `d(u) := diff(u, t)`, `d(t^2)` is `2*t`.
 - **S5** Declarations:
   `x :∈ Real (0, ∞)`, also typed `x :epsilon Real (0, inf)`.
   Only the whole input. The left side is one name, read in word mode as for `:=`, and not a

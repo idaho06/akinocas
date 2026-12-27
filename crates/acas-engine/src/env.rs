@@ -68,16 +68,18 @@ impl Env {
     ///   the body: the index is renamed first, to the old name followed by `_1`, `_2`, …, the
     ///   first that the call does not use. With `h(p) := vector(r + p, r, 3)`, `h(r)` becomes
     ///   `vector(r_1 + r, r_1, 3)`. An index named by a parameter that takes its argument is
-    ///   excepted, and so is an index kept for a value unless another argument uses its name:
-    ///   with `w(x, p) := sum(x*p, x, 1, 3)`, `w(5, x)` becomes `sum(x_1*x, x_1, 1, 3)`. Every
-    ///   other binder captures the name.
+    ///   excepted.
+    /// - A parameter given a value is renamed the same way when another argument uses its name,
+    ///   whatever binds it: with `h(x, y) := diff(x*y, x)`, `h(3, x+1)` expands to
+    ///   `iterate(diff(x_1*(x+1), x_1), x_1, 3, 1)`. A variable of the body's own, other than
+    ///   the index of a `sum`, `prod` or `vector`, is the one the arguments are written in: with
+    ///   `d(u) := diff(u, t)`, `d(t^2)` expands to `diff(t^2, t)`.
     /// - The names of a function reached through another call stay its own. While the inner
     ///   calls receiving a value are expanded, every parameter of the caller goes by a fresh
     ///   name in the body, so a free name of an inner body is not taken for the caller's
     ///   parameter, and an index of an inner body is renamed rather than left to capture an
-    ///   argument's name. The fresh name gets the parameter's original name back when that name
-    ///   occurs nowhere in the expanded body, otherwise the first of `name_1`, `name_2`, …
-    ///   that the call does not use. With `p(t) := x*diff(t^2, t)` and `q(x) := p(x)`, `q(3)`
+    ///   argument's name. The fresh name then gets the parameter's original name back, or a
+    ///   numbered one where that name is taken. With `p(t) := x*diff(t^2, t)` and `q(x) := p(x)`, `q(3)`
     ///   expands to `x*iterate(diff(x_1^2, x_1), x_1, 3, 1)`.
     /// - A parameter that the body uses as a bound variable, itself or through another defined
     ///   function, keeps the name passed for it unexpanded in all of that call's arguments:
@@ -461,9 +463,10 @@ fn freshen(body: &Expr, params: &[Expr], values: &BTreeSet<Name>) -> Freshened {
 }
 
 /// The expanded `body`, `params` and `values` with each fresh name given back its parameter's
-/// original name: that name when it occurs nowhere in the body, otherwise the first of
-/// `name_1`, `name_2`, … that neither the call nor the body uses. A name of an inner function
-/// met while the inner calls were expanded thus keeps clear of the caller's parameters.
+/// original name: that name when it occurs nowhere in the body and, for a parameter given a
+/// value, in no other argument, otherwise the first of `name_1`, `name_2`, … that neither the
+/// call nor the body uses. The caller's parameters thus keep clear of the names of an inner
+/// function, and a binder of theirs does not capture another argument's name.
 fn restore(
     body: Expr,
     params: Vec<Expr>,
@@ -483,7 +486,15 @@ fn restore(
     let mut params = params;
     let mut values = values;
     for (fresh, original) in give_back {
-        let target = if !mentions(&body, original) {
+        // A parameter given a value is only a name inside its binder, so it also steps aside
+        // for the same name in another argument, which the binder would capture.
+        let position = params.iter().position(|p| *p == Expr::Sym(fresh.clone()));
+        let captures = values.contains(fresh)
+            && walked
+                .iter()
+                .enumerate()
+                .any(|(j, arg)| Some(j) != position && free_variable_names(arg).contains(original));
+        let target = if !captures && !mentions(&body, original) {
             original.clone()
         } else {
             let mut suffix = 1_usize;
