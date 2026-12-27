@@ -8,9 +8,10 @@
 //! negative according to the side of 0 the half lies on, and a sign is taken only when the
 //! integrand there is provably real and holds no imaginary unit. All infinite ends of one
 //! sign with no undecided end give that infinity; both signs, or any undecided end, give no
-//! value, only a warning that names the points. The bounds must be constants without free
-//! names and the singular points at most sixteen; any computation that fails means
-//! undecided, never an error.
+//! value, only a warning that names the points. The value and the warning alike carry the
+//! named points, so a caller wording its own warning reuses the list without parsing the
+//! text. The bounds must be constants without free names and the singular points at most
+//! sixteen; any computation that fails means undecided, never an error.
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -34,20 +35,51 @@ const PLAIN_WARNING: &str = "the integral diverges";
 /// The most singular points the analysis cuts the interval at.
 const MAX_SINGULAR: usize = 16;
 
-/// The answer of [`classify`].
+/// The answer of [`classify`]: the signed infinity or the finished warning, and in both cases
+/// the points where the integral diverges, so a caller wording its own warning reuses the list
+/// without parsing the text.
 pub(crate) enum Divergence {
     /// The integral is this signed infinity.
-    Value(Expr),
+    Value {
+        /// The signed infinity.
+        answer: Expr,
+        /// The printed points where the integral diverges.
+        points: Vec<String>,
+    },
     /// The integral stays unevaluated with this warning.
-    Warning(String),
+    Warning {
+        /// The finished warning text.
+        warning: String,
+        /// The printed points where the integral diverges.
+        points: Vec<String>,
+    },
+}
+
+impl Divergence {
+    /// The printed points where the integral diverges, in ascending order, at most [`MAX_POLES`];
+    /// empty when the analysis names no point.
+    pub(crate) fn points(&self) -> &[String] {
+        match self {
+            Divergence::Value { points, .. } | Divergence::Warning { points, .. } => points,
+        }
+    }
+}
+
+/// The plain divergence warning, which names no point.
+fn plain_warning() -> Divergence {
+    Divergence::Warning {
+        warning: PLAIN_WARNING.to_owned(),
+        points: Vec::new(),
+    }
 }
 
 /// The divergence analysis of the definite integral of `body` in `var_name` from `lo` to
 /// `hi`, which symplex proved divergent. Returns the signed infinity when every end of the
-/// interval allows one — negated when the bounds are reversed — and the warning otherwise.
-/// A bound with a free name, a bound or singular point that is not a number, and a singular
-/// set that is unevaluated, not finite or too large give the plain warning; the conversion
-/// errors of the request propagate.
+/// interval allows one — negated when the bounds are reversed — and the warning otherwise; both
+/// carry the printed points where the integral diverges (see [`Divergence::points`]), empty when
+/// no point is named. A bound with a free name, a bound or singular point that is not a number,
+/// and a singular set that is unevaluated, not finite or too large give the plain warning; the
+/// conversion errors of the request propagate.
 pub(crate) fn classify(
     body: &Expr,
     var_name: &str,
@@ -56,7 +88,7 @@ pub(crate) fn classify(
     settings: &EvalSettings,
 ) -> Result<Divergence, EngineError> {
     if !free_names(lo).is_empty() || !free_names(hi).is_empty() {
-        return Ok(Divergence::Warning(PLAIN_WARNING.to_owned()));
+        return Ok(plain_warning());
     }
     let ctx = new_context();
     declare(&ctx, body, settings)?;
@@ -65,11 +97,11 @@ pub(crate) fn classify(
     let lo_ex = to_ex(&ctx, lo)?;
     let hi_ex = to_ex(&ctx, hi)?;
     let (Some(lo_bound), Some(hi_bound)) = (bound(&lo_ex), bound(&hi_ex)) else {
-        return Ok(Divergence::Warning(PLAIN_WARNING.to_owned()));
+        return Ok(plain_warning());
     };
     let order = compare(lo_bound, hi_bound);
     if order == Ordering::Equal {
-        return Ok(Divergence::Warning(PLAIN_WARNING.to_owned()));
+        return Ok(plain_warning());
     }
     // Reversed bounds swap and negate the value.
     let swapped = order == Ordering::Greater;
@@ -91,20 +123,20 @@ pub(crate) fn classify(
     let var = ctx.symbol(var_name);
     let interval = ctx.interval(&lo_ex, &hi_ex, IntervalKind::Open);
     let Ok(singular) = integrand.singularities(&var, Some(&interval)) else {
-        return Ok(Divergence::Warning(PLAIN_WARNING.to_owned()));
+        return Ok(plain_warning());
     };
     if singular.has_unevaluated() {
-        return Ok(Divergence::Warning(PLAIN_WARNING.to_owned()));
+        return Ok(plain_warning());
     }
     let Some(points) = singular.as_finite_set() else {
-        return Ok(Divergence::Warning(PLAIN_WARNING.to_owned()));
+        return Ok(plain_warning());
     };
     if points.len() > MAX_SINGULAR {
-        return Ok(Divergence::Warning(PLAIN_WARNING.to_owned()));
+        return Ok(plain_warning());
     }
     for point in points {
         let (Ok(typed), Ok(value)) = (from_ex(&point), point.eval_f64()) else {
-            return Ok(Divergence::Warning(PLAIN_WARNING.to_owned()));
+            return Ok(plain_warning());
         };
         if !value.is_finite() || value <= lo_bound.value() || hi_bound.value() <= value {
             continue;
@@ -178,33 +210,42 @@ pub(crate) fn classify(
         }
     }
     // The named cuts, ascending, at most MAX_POLES.
-    let points = named
+    let points: Vec<String> = named
         .iter()
         .filter_map(|&index| print_cut(&cuts[index]))
         .take(MAX_POLES)
-        .collect::<Vec<_>>()
-        .join(", ");
+        .collect();
+    let joined = points.join(", ");
     if positive && negative {
-        return Ok(Divergence::Warning(if points.is_empty() {
-            PLAIN_WARNING.to_owned()
-        } else {
-            format!("the integral diverges at {var_name} = {points} (inf - inf)")
-        }));
+        return Ok(Divergence::Warning {
+            warning: if points.is_empty() {
+                PLAIN_WARNING.to_owned()
+            } else {
+                format!("the integral diverges at {var_name} = {joined} (inf - inf)")
+            },
+            points,
+        });
     }
     if (positive || negative) && !undecided {
         // The value is that infinity, negated when the bounds were swapped.
         let positive = positive != swapped;
-        return Ok(Divergence::Value(if positive {
-            sym("inf")
-        } else {
-            neg(sym("inf"))
-        }));
+        return Ok(Divergence::Value {
+            answer: if positive {
+                sym("inf")
+            } else {
+                neg(sym("inf"))
+            },
+            points,
+        });
     }
-    Ok(Divergence::Warning(if points.is_empty() {
-        PLAIN_WARNING.to_owned()
-    } else {
-        format!("the integral diverges at {var_name} = {points}")
-    }))
+    Ok(Divergence::Warning {
+        warning: if points.is_empty() {
+            PLAIN_WARNING.to_owned()
+        } else {
+            format!("the integral diverges at {var_name} = {joined}")
+        },
+        points,
+    })
 }
 
 /// A bound as an extended value: `-inf`, a finite number, or `inf`.
