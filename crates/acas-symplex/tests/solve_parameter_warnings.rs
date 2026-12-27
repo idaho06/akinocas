@@ -254,6 +254,11 @@ fn several_parameters_name_the_hidden_part_of_the_condition() {
             "[a x=0, b y=0]",
             "solve holds for general a, b; it can differ only where a*b = 0",
         ),
+        // A constant factor of the minor says nothing about where it vanishes.
+        (
+            "[a x=0, 3 b y=0]",
+            "solve holds for general a, b; it can differ only where a*b = 0",
+        ),
         // `a = 0` shows in `x = b/a`, `b = 0` does not.
         (
             "[a x=b, b y=0]",

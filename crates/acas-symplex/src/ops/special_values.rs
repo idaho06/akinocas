@@ -15,11 +15,16 @@
 //! cannot be solved completely, the condition itself is named. The analysis never fails the
 //! request: any error, and any matrix above the size caps, falls back to the general wording.
 //!
-//! A linear system `solve` answers with its generic solution carries the same kind of warning
-//! (see [`solve_warning`]): when `linsolve` answers Inconsistent for general parameter values,
+//! A linear system `solve` answers with its generic solution carries the same kind of warning.
+//! When `linsolve` answers Inconsistent for general parameter values (see [`solve_warning`]),
 //! the augmented matrix `[A|b]` takes the role of the matrix — a value where the system is
 //! solvable after all drops its rank, so the pivot minor's roots hold every solvable value,
-//! and each candidate is checked by solving the system substituted at the value.
+//! and each candidate is checked by solving the system substituted at the value. When it
+//! answers a solution (see [`solved_warning`]), the coefficient matrix takes the role instead:
+//! a value where it loses rank while every printed result stays defined is one the answer
+//! hides, and the factors a result's denominator already shows are removed from the minor
+//! first. That path stays silent where nothing exact can be said — any error, the size caps,
+//! no parameter in the coefficient matrix — rather than fall back to the general wording.
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::ast::BinderRole;
@@ -164,6 +169,7 @@ pub(crate) fn solve_warning(
     let reversed = input.reversed_var_exs();
     let inconsistent = match analysis.gate {
         Gate::Inconsistent => true,
+        Gate::Solved => false,
         Gate::Untried => matches!(
             linsolve(&input.equations, &reversed),
             Ok(LinearSolution::Inconsistent)
@@ -181,6 +187,53 @@ pub(crate) fn solve_warning(
         Ok(Some(kind)) => Some(warning(kind)),
         Ok(None) => None,
         Err(_) => Some(warning(Kind::General)),
+    }
+}
+
+/// The warning of a linear system that `linsolve` answered with a solution for general
+/// parameter values: the reply keeps the solution and adds what a special parameter value can
+/// change — the values where the coefficient matrix loses rank while every printed result
+/// stays defined, so the answer hides them, or the condition it can differ only under.
+/// `results` are the printed results as the engine reads them at the warning point, simplified
+/// relations `unknown = value` or vectors of them; a value already visible in a result's
+/// denominator is not warned about. `None` when there is nothing to warn about: no parameter,
+/// no parameter in the coefficient matrix, a system `linsolve` does not answer with a solution
+/// (a nonlinear equation), no candidate value that changes the answer. Unlike
+/// [`solve_warning`], this path never falls back to the general wording: any error, the size
+/// caps, and a condition too long to print all stay silent.
+pub(crate) fn solved_warning(
+    analysis: &SystemAnalysis,
+    results: &[Expr],
+    settings: &EvalSettings,
+) -> Option<CallWarning> {
+    let input = &analysis.input;
+    if input.parameters.is_empty() {
+        return None;
+    }
+    // The gate: only a system `linsolve` answered with a solution is analyzed, and the gate
+    // runs before [`augmented_matrix`], which assumes linearity. The operation hands over its
+    // own answer where it ran `linsolve`; a single equation runs none, so the gate runs here on
+    // the handed-over system, with the unknowns reversed as the operation passes them (see
+    // [`SystemInput::reversed_var_exs`]).
+    let solved = match analysis.gate {
+        Gate::Solved => true,
+        Gate::Inconsistent => false,
+        Gate::Untried => matches!(
+            linsolve(&input.equations, &input.reversed_var_exs()),
+            Ok(LinearSolution::Unique(_) | LinearSolution::Parametric { .. })
+        ),
+    };
+    if !solved {
+        return None;
+    }
+    let warning = |kind: Kind| CallWarning {
+        call: "solve".to_owned(),
+        parameters: input.parameters.clone(),
+        kind,
+    };
+    match analyze_solved_system(input, results, settings) {
+        Ok(Some(kind)) => Some(warning(kind)),
+        Ok(None) | Err(_) => None,
     }
 }
 
@@ -442,12 +495,200 @@ fn analyze_system(
     }
 }
 
+/// The analysis of one solved solve request on its built system: the coefficient matrix, the
+/// size caps, the pivot-minor candidate with the results' denominator factors removed, then
+/// the values or the condition — the same shape as the inconsistent path's [`analyze_system`].
+/// Every fallback here is silence, not the general wording: the answer hides nothing where
+/// nothing exact can be said.
+fn analyze_solved_system(
+    input: &SystemInput,
+    results: &[Expr],
+    settings: &EvalSettings,
+) -> Result<Option<Kind>, EngineError> {
+    // The coefficient matrix: the augmented one without its last column. The rank that a
+    // special value can drop is the coefficient matrix's — the augmented matrix loses rank
+    // only where the system turns inconsistent, which an answered system is not.
+    let augmented = augmented_matrix(input)?;
+    let m = coefficient_matrix(&augmented)?;
+    if over_caps(&m, input.parameters.len()) {
+        return Ok(None);
+    }
+    // No parameter in the coefficient matrix: no value of one can change its rank.
+    if m.iter()
+        .all(|entry| !holds_parameter(entry, &input.parameters))
+    {
+        return Ok(None);
+    }
+    let (_, pivots) = m.rref();
+    let rank = pivots.len();
+    if rank == 0 {
+        // The zero matrix has nowhere to drop.
+        return Ok(None);
+    }
+    // The printed results' values, for the denominator factors and the definedness check.
+    let values = result_values(input, results)?;
+    // The pivot minor's numerator, with every factor removed that a result's denominator
+    // already shows or that no parameter value can make vanish.
+    let minor = pivot_minor_at(&m, &pivots)?;
+    let (numerator, _) = minor.as_numer_denom();
+    let denominators: Vec<Ex> = values
+        .iter()
+        .map(|value| value.simplify().as_numer_denom().1)
+        .collect();
+    let reduced = remove_shared_factors(
+        &drop_fixed_factors(&numerator, &input.parameters),
+        &denominators,
+        &input.parameters,
+    );
+    if !holds_parameter(&reduced, &input.parameters) {
+        // Every special value shows in a denominator or is kept away by the declarations.
+        return Ok(None);
+    }
+    let mut candidates: Vec<Candidate> = Vec::new();
+    push_candidate(&mut candidates, &reduced)?;
+    if input.parameters.len() == 1 {
+        let keep = |parameter_ex: &Ex, value_ex: &Ex, substituted: &Matrix| {
+            keep_solved_value(rank, &values, parameter_ex, value_ex, substituted)
+        };
+        one_parameter(
+            "solve",
+            &m,
+            rank,
+            &input.parameters[0],
+            settings,
+            &candidates,
+            keep,
+        )
+    } else {
+        condition_form("solve", &m, rank, &candidates)
+    }
+}
+
+/// The coefficient matrix of a system: the augmented matrix without its last column.
+fn coefficient_matrix(augmented: &Matrix) -> Result<Matrix, EngineError> {
+    let (nrows, ncols) = augmented.shape();
+    augmented.submatrix(0..nrows, 0..ncols - 1).map_err(math)
+}
+
+/// The values of the printed results as symplex expressions in the system's context: the right
+/// side of every relation, relations inside a vector result included. A result of any other
+/// shape is an internal error — the operation answers solution entries only.
+fn result_values(input: &SystemInput, results: &[Expr]) -> Result<Vec<Ex>, EngineError> {
+    fn collect<'a>(expr: &'a Expr, values: &mut Vec<&'a Expr>) -> Result<(), EngineError> {
+        match expr {
+            Expr::Node(Head::Eq, sides) => match sides.as_slice() {
+                [_, value] => {
+                    values.push(value);
+                    Ok(())
+                }
+                _ => Err(EngineError::Internal(
+                    "solve: a result relation has odd sides".to_owned(),
+                )),
+            },
+            Expr::Node(Head::Vector, items) => {
+                for item in items {
+                    collect(item, values)?;
+                }
+                Ok(())
+            }
+            _ => Err(EngineError::Internal(
+                "solve: a result is no solution entry".to_owned(),
+            )),
+        }
+    }
+    let mut values = Vec::new();
+    for result in results {
+        collect(result, &mut values)?;
+    }
+    values
+        .into_iter()
+        .map(|value| to_ex(&input.ctx, value))
+        .collect()
+}
+
+/// Whether `ex` holds one of the parameters: a free symbol of theirs, so a constant like `pi`
+/// or `2` does not count.
+fn holds_parameter(ex: &Ex, parameters: &[String]) -> bool {
+    ex.free_symbols().iter().any(|symbol| {
+        from_ex(symbol).is_ok_and(|expr| {
+            matches!(expr, Expr::Sym(name) if parameters.iter().any(|parameter| parameter == name.as_str()))
+        })
+    })
+}
+
+/// `ex` with every factor removed that no parameter value can make vanish: a factor holding no
+/// parameter (a constant like `pi` or `2` never vanishes), and one the request's declarations
+/// keep from zero — `is_zero() == Some(false)` in the system's context, which carries them.
+/// What remains is the part of `ex` a special value can still zero.
+fn drop_fixed_factors(ex: &Ex, parameters: &[String]) -> Ex {
+    // The constant in front of the factors never vanishes and only clutters the condition.
+    let (_, factors) = ex.factor_list_all();
+    let mut kept = ex.context().int(1);
+    for (factor, multiplicity) in factors {
+        if !holds_parameter(&factor, parameters) || factor.is_zero() == Some(false) {
+            continue;
+        }
+        kept = &kept * &factor.powi(i64::from(multiplicity));
+    }
+    kept
+}
+
+/// The minor with every factor it shares with a denominator removed, repeatedly so
+/// multiplicities go: a value already visible in a printed result's denominator is not warned
+/// about. Each denominator reads through [`drop_fixed_factors`] first — a factor no value can
+/// make vanish shows nothing. A gcd that is no polynomial gives no removal.
+fn remove_shared_factors(minor: &Ex, denominators: &[Ex], parameters: &[String]) -> Ex {
+    let mut reduced = minor.clone();
+    for denominator in denominators {
+        let denominator = drop_fixed_factors(denominator, parameters);
+        loop {
+            let Some(common) = reduced.gcd_all(&denominator) else {
+                break;
+            };
+            if !holds_parameter(&common, parameters) {
+                break;
+            }
+            // The gcd reads sign-normalised, so the quotient can come out negated — the roots
+            // are the same. ratsimp cancels the factor; simplify alone distributes the quotient
+            // over a sum instead.
+            let divided = (&reduced / &common).ratsimp();
+            if divided == reduced {
+                break;
+            }
+            reduced = divided;
+        }
+    }
+    reduced
+}
+
+/// Whether the value stays for a solved system: the coefficient matrix loses rank there — the
+/// minor check says AllZero or Undecided, never a guess either way — and every printed result
+/// is still defined, so the answer hides the value. A result undefined there already shows it;
+/// a value is named only when every result is certainly defined.
+fn keep_solved_value(
+    rank: usize,
+    values: &[Ex],
+    parameter_ex: &Ex,
+    value_ex: &Ex,
+    substituted: &Matrix,
+) -> Result<bool, EngineError> {
+    match minors_check(substituted, rank)? {
+        Minors::AnyNonzero => return Ok(false),
+        Minors::AllZero | Minors::Undecided => {}
+    }
+    for value in values {
+        if undefined(&value.subs(parameter_ex, value_ex)) != Some(false) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// The augmented matrix `[A|b]` of the system: one row per equation — the coefficients of
 /// the unknowns and the negated constant part, so an equation `Σ Aⱼ·xⱼ + c = 0` is the row
-/// `[A₁ … Aₙ | −c]`. The system is linear in the unknowns (the analysis runs only when
-/// `linsolve` answered Inconsistent, which refuses a nonlinear system), so each coefficient
-/// is the equation's coefficient of the unknown and the constant part is the equation with
-/// every unknown substituted by zero.
+/// `[A₁ … Aₙ | −c]`. The system is linear in the unknowns (both analyses gate on a `linsolve`
+/// answer, which refuses a nonlinear system), so each coefficient is the equation's coefficient
+/// of the unknown and the constant part is the equation with every unknown substituted by zero.
 fn augmented_matrix(input: &SystemInput) -> Result<Matrix, EngineError> {
     let zero = input.ctx.int(0);
     // Every unknown at zero at once, one pass per equation.
@@ -779,14 +1020,19 @@ fn pivot_minor(m: &Matrix, rows: &[usize], cols: &[usize]) -> Result<Ex, EngineE
     Ok(minor_at(m, rows, cols)?.simplify())
 }
 
+/// The `r`×`r` minor of `m` at its independent rows and the given columns, simplified.
+fn pivot_minor_at(m: &Matrix, cols: &[usize]) -> Result<Ex, EngineError> {
+    let (_, rows) = m.transpose().rref();
+    pivot_minor(m, &rows, cols)
+}
+
 /// Push the candidate of the pivot minor of `m` at its independent rows and the given columns.
 fn push_pivot_minor(
     candidates: &mut Vec<Candidate>,
     m: &Matrix,
     cols: &[usize],
 ) -> Result<(), EngineError> {
-    let (_, rows) = m.transpose().rref();
-    push_candidate(candidates, &pivot_minor(m, &rows, cols)?)
+    push_candidate(candidates, &pivot_minor_at(m, cols)?)
 }
 
 /// Push the candidate of `ex` (an expression that must vanish) onto `candidates`, deduplicated
