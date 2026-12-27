@@ -320,11 +320,14 @@ fn derivative_of_cube(var: &str) -> Expr {
 
 #[test]
 fn an_argument_replaces_the_parameter_that_is_also_a_binders_variable() {
-    // g(x) := diff(x^3, x): g(2) → diff(2^3, 2); g(y) → diff(y^3, y).
+    // g(x) := diff(x^3, x): g(2) is the derivative evaluated at 2; g(y) → diff(y^3, y).
     let defs = [(call("g", vec![sym("x")]), derivative_of_cube("x"))];
     assert_eq!(
         expand(&defs, &call("g", vec![int(2)])),
-        Ok(node(Head::Diff, vec![pow(int(2), int(3)), int(2), int(1)]))
+        Ok(func(
+            "iterate",
+            vec![derivative_of_cube("x"), sym("x"), int(2), int(1)]
+        ))
     );
     assert_eq!(
         expand(&defs, &call("g", vec![sym("y")])),
@@ -337,11 +340,11 @@ fn an_argument_replaces_the_parameter_that_is_also_a_binders_variable() {
 }
 
 #[test]
-fn an_argument_replaces_a_parameter_used_as_the_index_of_a_sum() {
-    // h(k) := sum(k^2, k, 1, 3): h(5) → sum(5^2, 5, 1, 3).
+fn a_value_passed_for_the_index_of_a_sum_leaves_the_index() {
+    // h(k) := sum(k^2, k, 1, 3): h(5) has no index to replace; h(y) renames it.
     let sum = |k: Expr| node(Head::Sum, vec![pow(k.clone(), int(2)), k, int(1), int(3)]);
     let defs = [(call("h", vec![sym("k")]), sum(sym("k")))];
-    assert_eq!(expand(&defs, &call("h", vec![int(5)])), Ok(sum(int(5))));
+    assert_eq!(expand(&defs, &call("h", vec![int(5)])), Ok(sum(sym("k"))));
     assert_eq!(expand(&defs, &call("h", vec![sym("y")])), Ok(sum(sym("y"))));
 }
 
@@ -495,7 +498,7 @@ fn two_bound_variables_are_both_kept() {
 #[test]
 fn a_number_passed_for_the_bound_variable_is_substituted() {
     let defs = [("x", "3"), ("g(v)", "diff(v^3, v)")];
-    assert_expands(&defs, "g(2)", "diff(2^3, 2)");
+    assert_expands(&defs, "g(2)", "iterate(diff(v^3, v), v, 2, 1)");
     assert_expands(&defs, "g(x)", "diff(x^3, x)");
 }
 
@@ -616,4 +619,294 @@ fn a_renamed_index_reads_back_from_canonical_text() {
     let defs = [(canon("s(u)"), canon("sum(u, k, 1, n)"))];
     let expanded = expand(&defs, &canon("s(k)")).expect("expands");
     assert_eq!(canon(&acas_expr::print_canonical(&expanded)), expanded);
+}
+
+// ---------------------------------------------------------------- values for bound parameters
+// An argument that is no variable name cannot be a binder's variable: the variable stays, and
+// the argument goes to the bounds, the points and the free occurrences.
+
+/// The arguments that are not variable names.
+const VALUES: [&str; 5] = ["3", "-1/2", "2*t", "x + 1", "pi"];
+
+#[test]
+fn every_binder_keeps_its_variable_for_a_value() {
+    // For each binder: a definition body with `@` for the parameter outside the binding, and
+    // what a value at `@` expands to.
+    let case_of = |name: &str| {
+        let closed = |body: &'static str| (body, body.to_owned());
+        match name {
+            "sum" => closed("@ + sum(x^2, x, 1, @)"),
+            "prod" => closed("@ + prod(x^2, x, 1, @)"),
+            "lim" => closed("@ + lim(x^2, x, @)"),
+            "vector" => closed("@ + vector(x^2, x, 1, @)"),
+            "iterate" => closed("@ + iterate(x^2, x, @, 2)"),
+            "iterates" => closed("@ + iterates(x^2, x, @, 2)"),
+            "solve" => closed("@ + solve(x^2 = 4, x)"),
+            // A definite integral keeps its variable, an indefinite one is evaluated at the
+            // value.
+            "int" => (
+                "@ + int(x^2, x, 0, @) + int(x^3, x)",
+                "@ + int(x^2, x, 0, @) + iterate(int(x^3, x), x, @, 1)".to_owned(),
+            ),
+            "diff" => (
+                "@ + diff(x^2, x)",
+                "@ + iterate(diff(x^2, x), x, @, 1)".to_owned(),
+            ),
+            "taylor" => (
+                "@ + taylor(x^3, x, @, 2)",
+                "@ + iterate(taylor(x^3, x, @, 2), x, @, 1)".to_owned(),
+            ),
+            other => panic!("{other} is a binder with no case here"),
+        }
+    };
+    let names = acas_expr::names::CALCULUS_FUNCTIONS
+        .iter()
+        .chain(acas_expr::names::LIST_GENERATORS);
+    for name in names {
+        let (definition, expected) = case_of(name);
+        let definition = definition.replace('@', "x");
+        for value in VALUES {
+            assert_expands(
+                &[("f(x)", &definition)],
+                &format!("f({value})"),
+                &expected.replace('@', &format!("({value})")),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_value_reaches_the_other_parameters_of_a_body_with_a_bound_one() {
+    let w = ("w(x, p)", "x + sum(x*p, x, 1, 3)");
+    assert_expands(&[w], "w(5, 2)", "5 + sum(x*2, x, 1, 3)");
+    // The index gives way to another argument's name.
+    assert_expands(&[w], "w(5, x)", "5 + sum(x_1*x, x_1, 1, 3)");
+    assert_expands(&[w], "w(5, x*x_1)", "5 + sum(x_2*(x*x_1), x_2, 1, 3)");
+    // So does the variable of a limit.
+    assert_expands(
+        &[("m(x, p)", "lim(x*p, x, 1)")],
+        "m(5, x)",
+        "lim(x_1*x, x_1, 1)",
+    );
+    // Two parameters bound, one inside the other.
+    assert_expands(
+        &[("n(i, j)", "sum(sum(i*j, i, 1, j), j, 1, i)")],
+        "n(2, 3)",
+        "sum(sum(i*j, i, 1, j), j, 1, 2)",
+    );
+}
+
+#[test]
+fn a_value_passed_through_another_function_keeps_the_variable() {
+    let inner = ("inner(k)", "sum(k^2, k, 1, 3)");
+    assert_expands(
+        &[inner, ("outer(x)", "inner(x)")],
+        "outer(5)",
+        "sum(x^2, x, 1, 3)",
+    );
+    assert_expands(
+        &[inner, ("outer(x)", "x + inner(x)")],
+        "outer(5)",
+        "5 + sum(x^2, x, 1, 3)",
+    );
+    assert_expands(
+        &[
+            inner,
+            ("middle(y)", "inner(y)"),
+            ("outer(x)", "middle(x) + x"),
+        ],
+        "outer(2*t)",
+        "sum(x^2, x, 1, 3) + 2*t",
+    );
+}
+
+#[test]
+fn a_defined_variable_in_the_body_of_such_a_function_expands_as_ever() {
+    assert_expands(
+        &[("a", "x + 1"), ("f(x)", "a*sum(x, x, 1, 3)")],
+        "f(5)",
+        "(x + 1)*sum(x, x, 1, 3)",
+    );
+    // Expansion does not flatten, so the body stays a node of its own inside the sum that
+    // holds the call.
+    let sum = node(Head::Sum, vec![sym("x"), sym("x"), int(1), int(3)]);
+    assert_eq!(
+        expand(
+            &[(call("g", vec![sym("x")]), canon("x + sum(x, x, 1, 3)"))],
+            &add(vec![call("g", vec![int(7)]), sym("y")]),
+        ),
+        Ok(add(vec![add(vec![int(7), sum]), sym("y")]))
+    );
+}
+
+#[test]
+fn a_variable_slot_takes_the_value_as_text() {
+    // The binder's own body never mentions its variable: the parameter only names it.
+    assert_expands(
+        &[("total(u, k)", "sum(u, k, 1, 3)")],
+        "total(x, 5)",
+        "sum(x, 5, 1, 3)",
+    );
+}
+
+#[test]
+fn only_the_outermost_open_binder_is_evaluated_at_the_value() {
+    assert_expands(
+        &[("f(x)", "diff(x*diff(x^2, x), x)")],
+        "f(3)",
+        "iterate(diff(x*diff(x^2, x), x), x, 3, 1)",
+    );
+    // Inside a sum over the same name the derivative belongs to the sum.
+    assert_expands(
+        &[("f(x)", "sum(diff(x^2, x), x, 1, x)")],
+        "f(3)",
+        "sum(diff(x^2, x), x, 1, 3)",
+    );
+}
+
+#[test]
+fn an_open_binder_reached_through_another_function_is_evaluated_at_the_value() {
+    let slope = ("slope(u, t)", "diff(u, t)");
+    assert_expands(
+        &[slope, ("d(x)", "slope(x^2, x)")],
+        "d(3)",
+        "iterate(diff(x^2, x), x, 3, 1)",
+    );
+    assert_expands(
+        &[("g(t)", "diff(t^2, t)"), ("d(x)", "g(x) + x")],
+        "d(3)",
+        "iterate(diff(x^2, x), x, 3, 1) + 3",
+    );
+    // A function of the body that binds nothing expands inside the binder.
+    assert_expands(
+        &[("c(t)", "t^3"), ("dc(x)", "diff(c(x), x)")],
+        "dc(2)",
+        "iterate(diff(x^3, x), x, 2, 1)",
+    );
+}
+
+#[test]
+fn the_other_parameters_of_an_open_binder_are_pasted() {
+    let h = ("h(x, y)", "diff(x*y, x)");
+    assert_expands(&[h], "h(3, 2)", "iterate(diff(x*2, x), x, 3, 1)");
+    assert_expands(&[h], "h(3, y)", "iterate(diff(x*y, x), x, 3, 1)");
+    // The derivative's variable steps aside for the name another argument uses.
+    assert_expands(
+        &[h],
+        "h(3, x + 1)",
+        "iterate(diff(x_1*(x + 1), x_1), x_1, 3, 1)",
+    );
+    assert_expands(&[h], "h(x + 1, 2)", "iterate(diff(x*2, x), x, x + 1, 1)");
+    assert_expands(
+        &[("k(x, y)", "diff(x^2*y, x) + diff(y^2, y)")],
+        "k(3, 4)",
+        "iterate(diff(x^2*4, x), x, 3, 1) + iterate(diff(y^2, y), y, 4, 1)",
+    );
+    assert_expands(
+        &[("n(x, y)", "diff(diff(x^2*y^2, x), y)")],
+        "n(3, 4)",
+        "iterate(diff(iterate(diff(x^2*y^2, x), x, 3, 1), y), y, 4, 1)",
+    );
+}
+
+#[test]
+fn a_variable_slot_of_a_derivative_stays_textual() {
+    // `slope` only names its variable: a value there is no point to evaluate at.
+    assert_expands(
+        &[("slope(u, t)", "diff(u, t)")],
+        "slope(x^2, 3)",
+        "diff(x^2, 3)",
+    );
+}
+
+// ---------------------------------------------------------------- names of an inner function
+// The names of a function reached through another stay its own: they are neither taken for the
+// caller's parameter nor bound over the caller's arguments.
+
+#[test]
+fn a_free_name_of_an_inner_function_is_not_the_outer_parameter() {
+    let p = ("p(t)", "x*diff(t^2, t)");
+    assert_expands(&[p, ("q(x)", "p(x)")], "q(y)", "x*diff(y^2, y)");
+    assert_expands(
+        &[p, ("q(x)", "p(x)")],
+        "q(3)",
+        "x*iterate(diff(x_1^2, x_1), x_1, 3, 1)",
+    );
+    assert_expands(
+        &[p, ("q(x)", "p(x) + x")],
+        "q(3)",
+        "x*iterate(diff(x_1^2, x_1), x_1, 3, 1) + 3",
+    );
+    // Two calls deep, under another parameter name on the way.
+    assert_expands(
+        &[p, ("m(u)", "p(u)"), ("q(x)", "m(x)")],
+        "q(3)",
+        "x*iterate(diff(x_1^2, x_1), x_1, 3, 1)",
+    );
+}
+
+#[test]
+fn an_index_of_an_inner_function_does_not_take_the_callers_argument() {
+    let h = ("h(k, p)", "sum(sum(k*p, j, 1, 2), k, 1, 3)");
+    let o = ("o(x)", "h(x, j)");
+    assert_expands(&[h, o], "o(y)", "sum(sum(y*j, j_1, 1, 2), y, 1, 3)");
+    assert_expands(&[h, o], "o(5)", "sum(sum(x*j, j_1, 1, 2), x, 1, 3)");
+}
+
+// ------------------------------------------------------- another argument uses the variable
+// A parameter given a value is only a name inside its binder, so it is renamed rather than
+// left to capture the same name in another argument. A variable of the body's own is the one
+// the arguments are written in.
+
+#[test]
+fn every_binder_of_a_parameter_steps_aside_for_another_arguments_name() {
+    for (body, expected) in [
+        ("sum(x*p, x, 1, 3)", "sum(x_1*x, x_1, 1, 3)"),
+        ("prod(x*p, x, 1, 3)", "prod(x_1*x, x_1, 1, 3)"),
+        ("vector(x*p, x, 1, 3)", "vector(x_1*x, x_1, 1, 3)"),
+        ("lim(x*p, x, 1)", "lim(x_1*x, x_1, 1)"),
+        ("int(x*p, x, 0, 1)", "int(x_1*x, x_1, 0, 1)"),
+        ("solve(x = p, x)", "solve(x_1 = x, x_1)"),
+        ("iterate(x*p, x, x, 2)", "iterate(x_1*x, x_1, 5, 2)"),
+        ("iterates(x*p, x, x, 2)", "iterates(x_1*x, x_1, 5, 2)"),
+        ("diff(x*p, x)", "iterate(diff(x_1*x, x_1), x_1, 5, 1)"),
+        ("int(x*p, x)", "iterate(int(x_1*x, x_1), x_1, 5, 1)"),
+        (
+            "taylor(x*p, x, 0, 2)",
+            "iterate(taylor(x_1*x, x_1, 0, 2), x_1, 5, 1)",
+        ),
+    ] {
+        assert_expands(&[("f(x, p)", body)], "f(5, x)", expected);
+    }
+}
+
+#[test]
+fn a_renamed_variable_is_one_the_call_does_not_use() {
+    let h = ("h(x, y)", "diff(x*y, x)");
+    assert_expands(
+        &[h],
+        "h(y + 1, x)",
+        "iterate(diff(x_1*x, x_1), x_1, y + 1, 1)",
+    );
+    assert_expands(
+        &[h],
+        "h(3, x + x_1)",
+        "iterate(diff(x_2*(x + x_1), x_2), x_2, 3, 1)",
+    );
+    // Through another function.
+    assert_expands(
+        &[h, ("o(x, y)", "h(x, y)")],
+        "o(3, x)",
+        "iterate(diff(x_1*x, x_1), x_1, 3, 1)",
+    );
+}
+
+#[test]
+fn a_variable_of_the_bodys_own_is_the_one_the_argument_is_written_in() {
+    assert_expands(&[("d(u)", "diff(u, t)")], "d(t^2)", "diff(t^2, t)");
+    assert_expands(
+        &[("area(u)", "int(u, t, 0, 1)")],
+        "area(t^2)",
+        "int(t^2, t, 0, 1)",
+    );
 }

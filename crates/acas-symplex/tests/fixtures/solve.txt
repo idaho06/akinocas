@@ -54,6 +54,6 @@ x | 3*x + 1 = 3*x + 1  ==>  x = @1
 - | 3*x + 1 = 3*x + 1  ==>  x = @1
 
 # Inconsistent, also when only the parameters make them so
-x, y | [x + y = a, x + y = b]  ==>  (none)
-x | [a*x = b, c*x = d]  ==>  (none)
+x, y | [x + y = a, x + y = b]  ==>  (none) ! solve holds for general a, b; it can differ only where b - a = 0
+x | [a*x = b, c*x = d]  ==>  (none) ! solve holds for general a, b, c, d; it can differ only where a*d - b*c = 0
 - | 3*x + 1 = 3*x + 2  ==>  (none)

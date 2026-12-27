@@ -460,7 +460,7 @@ fn one_equation(expr: &Expr) -> Result<Equation<'_>, EngineError> {
 /// operation's own periodic text (see [`PRINCIPAL_ONLY_WARNING`]) in place of Solve's. The
 /// input is one equation, so [`solve::solve_equation`] answers what [`solve::run`] would.
 fn solve_answer(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
-    solve::solve_equation(expr, vars, settings, PRINCIPAL_ONLY_WARNING)
+    solve::solve_equation(expr, vars, settings, PRINCIPAL_ONLY_WARNING, &mut None)
 }
 
 /// The cleaned family values of a general solution and the integer parameter they are

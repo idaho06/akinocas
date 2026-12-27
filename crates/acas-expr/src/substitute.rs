@@ -36,9 +36,8 @@ pub fn substitute(expr: &Expr, pairs: &[(Expr, Expr)]) -> Expr {
 /// limit's direction are words, never replaced — except that a binder protects nothing: the
 /// bound variable (child 1) and the body (child 0) are substituted like any other child.
 ///
-/// This is the replacement a function call performs: the argument is pasted into the body as
-/// text. With `g(x) := diff(x^3, x, 1)`, the call `g(2)` becomes
-/// `diff(2^3, 2, 1)` and `g(y)` becomes `diff(y^3, y, 1)`.
+/// A function call uses it to paste a variable name into a body: with
+/// `g(x) := diff(x^3, x, 1)`, the call `g(y)` becomes `diff(y^3, y, 1)`.
 pub fn substitute_text(expr: &Expr, pairs: &[(Expr, Expr)]) -> Expr {
     let refs: Vec<&(Expr, Expr)> = pairs.iter().collect();
     subst(expr, &refs, Mode::Textual)
