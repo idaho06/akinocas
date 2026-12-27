@@ -13,6 +13,23 @@
   reserved.
 - Plot shades the region of an inequality, a chain or a list of them, with strict boundaries dashed.
   A list with one equation and some inequalities draws the part of the curve where they hold.
+- A linear system with a parameter that has no solution in general says where it has one:
+  `[x+y=1, x-y=1, 2x+y=a]` answers "No solutions found" with "check a = 2 separately". With several
+  parameters the warning gives the condition.
+
+### Changed
+
+- A function called with a value, such as `g(2)` or `s(x+1)`, no longer writes it over the variable
+  of a `diff`, `sum`, `lim`, `solve` and the like inside the body. With `g(x) := diff(x^3, x)`,
+  `g(2)` is `12`, not `diff(8, 2)`; with `s(x) := sum(x^2, x, 1, 3)`, `s(5)` is `14`. A name as the
+  argument works as before.
+- `solve` and `check` evaluate `iterate`.
+
+### Fixed
+
+- `iterate`, `iterates` and `vector` keep the call as typed when a `diff`, `taylor` or indefinite
+  `int` on their variable cannot be evaluated: `iterate(int(x^x, x), x, 3, 1)` answered
+  `int(x^x, x)`, without the `3`.
 
 ## 1.2.1 — 2026-12-26
 

@@ -40,8 +40,11 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Identities in a variable**: the unknown coefficients that make an equation hold for every
   `x`, as in `a*sin(x) + b*cos(x) = 0` or two polynomials compared coefficient by coefficient.
 - **Systems of trigonometric equations**.
-- **Systems with a parameter**: an overdetermined one such as `[x+y=1, x-y=1, 2x+y=a]` answers
-  "No solutions found", with no warning that `a = 2` has a solution.
+- **Special values of a parameter in solutions**: `[a x+y=1, x+a y=1]` answers for general `a`
+  with no warning that `a = 1` and `a = -1` differ, and nonlinear systems with a parameter are not
+  analyzed.
+- **Plotting a derivative in a function**: `g(2x)`, with `g(x) := diff(x^3, x)`, is evaluated by
+  the other commands and refused by Plot.
 - **Row operations and LU**: swap, scale and add rows to follow Gaussian elimination by hand.
 - **Solving by cases**: a parameter inside `rank`, `nullspace`, `row_reduce` or `eigenvectors`
   solved for the special values where a pivot vanishes, instead of refused.
