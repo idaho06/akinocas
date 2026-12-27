@@ -1369,3 +1369,15 @@ fn a_form_building_a_sum_over_a_subscript_warns() {
         assert!(line.warning, "{submit}");
     }
 }
+
+#[test]
+fn a_command_around_a_sum_does_not_repeat_its_warning() {
+    let mut state = with_entries(&["sum(a_k, k, 1, 3)"]);
+    run(&mut state, "calculus.integrate");
+    let var = field_index(&state, "var");
+    edit(&mut state, var, "x");
+    run(&mut state, "form.submit");
+    assert_eq!(state.session.entries().len(), 2);
+    let line = state.status_line(&Registry::builtin());
+    assert!(!line.text.contains("is one name"), "{}", line.text);
+}

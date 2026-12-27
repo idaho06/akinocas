@@ -256,3 +256,17 @@ fn a_typed_binder_warns_once() {
         Some(INDEX.to_owned())
     );
 }
+
+#[test]
+fn arguments_with_the_same_warnings_carry_them_once() {
+    let text = "x0 + f(t)";
+    let op = McpOp::Limit {
+        var: "x".to_owned(),
+        at: text.to_owned(),
+        side: None,
+        branch: Branch::Principal,
+    };
+    let warning = engine_warning(answered(binder_tool(text, op), output(None))).expect("a warning");
+    assert_eq!(warning.matches(SUBSCRIPT).count(), 1, "{warning}");
+    assert_eq!(warning.matches("is not a function").count(), 1, "{warning}");
+}
