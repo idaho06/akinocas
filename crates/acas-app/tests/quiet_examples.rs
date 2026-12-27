@@ -12,8 +12,10 @@ use acas_engine::Engine;
 use acas_symplex::SymplexEngine;
 
 /// A part of each warning a student is shown.
-const WARNINGS: [&str; 5] = [
+const WARNINGS: [&str; 7] = [
     "did you mean",
+    "is one name",
+    "is not a function",
     "(`zoo`)",
     "(`nan`)",
     "the integrand is not defined",
