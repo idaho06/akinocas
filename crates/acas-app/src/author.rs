@@ -342,22 +342,16 @@ impl Preview {
                 let ctx = session.parse_context();
                 // The warnings are diagnosed only for a line that parses: a parse error shows
                 // its own message instead. The hint about the unknown calls shows either way.
+                let calls = acas_commands::library::call_warnings(&ctx, author, None);
                 let diagnostics: Vec<String> = match &parsed {
-                    Ok(_) => {
-                        let mut messages: Vec<String> = diagnose(author, &ctx)
-                            .iter()
-                            .map(|d| d.to_string())
-                            .collect();
-                        if let Some(warning) =
-                            acas_commands::library::call_warning(&ctx, author, None)
-                        {
-                            messages.push(warning);
-                        }
-                        messages
-                    }
+                    Ok(_) => diagnose(author, &ctx)
+                        .iter()
+                        .map(|d| d.to_string())
+                        .chain(calls.product)
+                        .collect(),
                     Err(_) => Vec::new(),
                 };
-                let hint = acas_commands::library::call_hint(&ctx, author);
+                let hint = calls.hint;
                 PreviewContent::Expr {
                     parsed,
                     list,

@@ -43,6 +43,8 @@ use acas_expr::{
 use acas_session::{Body, EntryId, Session};
 use serde::Deserialize;
 
+use crate::update::join_messages;
+
 use crate::state::AppState;
 use crate::{files, select};
 
@@ -730,7 +732,7 @@ fn function_topics() -> &'static BTreeMap<String, Vec<&'static Topic>> {
 /// the context does not know: one sentence per name, in the order the calls appear, joined
 /// by `; `. A sentence names every topic that defines the function, in catalog order, as its
 /// path in the Library menu. `None` when no call names a library function.
-pub fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
+fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
     let calls = unknown_calls(text, ctx);
     if calls.is_empty() {
         return None;
@@ -757,62 +759,32 @@ pub fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
     (!sentences.is_empty()).then(|| sentences.join("; "))
 }
 
-/// The sentences for the calls of `text` that warn, selected by `several`: the definition
-/// offer for the calls of several arguments when true, the product warning when false. One
-/// sentence per distinct name, in order of appearance, joined by `; `. Library names keep
-/// their [`hint`] instead. `bound` is a variable given apart from the text that counts as the
-/// variable of an enclosing `diff`/`int`/`lim` call (see [`product_calls`]).
-fn call_sentences(
-    ctx: &ParseContext,
-    text: &str,
-    bound: Option<&str>,
-    several: bool,
-) -> Option<String> {
+/// The warnings about the calls of names that are no function in a text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CallWarnings {
+    /// The calls read as a product, for a line that parses; joined by `; `.
+    pub product: Option<String>,
+    /// What shows whether or not the line parses: the topics that define a called name, then
+    /// the definition offered for a call of several arguments; joined by `; `.
+    pub hint: Option<String>,
+}
+
+/// The warnings about the unknown calls of `text`, one sentence per distinct name in order of
+/// appearance. `bound` is a variable given apart from the text (an MCP calculus tool's) that
+/// counts as the variable of an enclosing `diff`/`int`/`lim` call (see [`product_calls`]). A
+/// name a library topic defines is only told where to load it from.
+pub fn call_warnings(ctx: &ParseContext, text: &str, bound: Option<&str>) -> CallWarnings {
     let topics = function_topics();
-    let mut sentences: Vec<String> = Vec::new();
-    for call in product_calls(text, ctx, bound) {
-        if call.several != several || topics.contains_key(&call.name) {
-            continue;
-        }
-        let sentence = if call.several {
-            format!(
-                "`{}` is not a function; define it with `{}({}) := …`",
-                call.name, call.name, call.args
-            )
-        } else {
-            format!(
-                "`{}` is not a function, so `{}` is a product",
-                call.name, call.call
-            )
-        };
-        sentences.push(sentence);
-    }
-    (!sentences.is_empty()).then(|| sentences.join("; "))
-}
-
-/// The warning for the calls of `text` that read as a product the writer may not have meant:
-/// one sentence per distinct name, in order of appearance, joined by `; ` — for a line that
-/// parses. `bound` is a variable given apart from the text (an MCP calculus tool's) that
-/// counts as the variable of an enclosing `diff`/`int`/`lim` call. `None` when no call warns;
-/// library names keep their [`hint`] instead.
-pub fn call_warning(ctx: &ParseContext, text: &str, bound: Option<&str>) -> Option<String> {
-    call_sentences(ctx, text, bound, false)
-}
-
-/// The definition offer for the calls of `text` of several arguments whose name is no
-/// function: one sentence per distinct name, in order of appearance, joined by `; ` — for a
-/// line that does not parse. `None` when no call warns; library names keep their [`hint`]
-/// instead.
-pub fn call_definition(ctx: &ParseContext, text: &str) -> Option<String> {
-    call_sentences(ctx, text, None, true)
-}
-
-/// The warning about the unknown calls of `text` that shows whether or not the line parses:
-/// the library [`hint`] with the definition offer of the several-argument calls
-/// ([`call_definition`]) appended, joined by `; `; `None` when there is none.
-pub fn call_hint(ctx: &ParseContext, text: &str) -> Option<String> {
-    match (hint(ctx, text), call_definition(ctx, text)) {
-        (Some(hint), Some(definition)) => Some(format!("{hint}; {definition}")),
-        (hint, definition) => hint.or(definition),
+    let (definitions, products): (Vec<_>, Vec<_>) = product_calls(text, ctx, bound)
+        .into_iter()
+        .filter(|call| !topics.contains_key(&call.name))
+        .partition(|call| call.several);
+    CallWarnings {
+        product: join_messages(products.iter().map(ToString::to_string)),
+        hint: join_messages(
+            hint(ctx, text)
+                .into_iter()
+                .chain(definitions.iter().map(ToString::to_string)),
+        ),
     }
 }

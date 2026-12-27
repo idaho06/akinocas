@@ -42,7 +42,7 @@ use crate::prefs::{ANGLE_UNITS, DOMAINS, IMPLICIT_MULS, INPUT_MODES, PRECISIONS,
 use crate::run::Scope;
 use crate::settings::MCP_DEFAULT_DIGITS;
 use crate::update::{
-    BUSY_MESSAGE, merge_built_warnings, merge_messages, parse_warning, parse_warning_bounded,
+    BUSY_MESSAGE, join_messages, merge_built_warnings, parse_warning, parse_warning_bounded,
 };
 use crate::{AppState, Effect, Registry, plot_angle, run};
 
@@ -503,8 +503,7 @@ fn run_warning(state: &AppState, expr: &str, op: &McpOp) -> Option<String> {
         McpOp::Limit { at, .. } | McpOp::Taylor { at, .. } => arguments.push(at.as_str()),
         _ => {}
     }
-    merge_messages(
-        None,
+    join_messages(
         parse_warning_bounded(state, expr, bound).into_iter().chain(
             arguments
                 .iter()
@@ -541,8 +540,7 @@ fn arguments_warning<'a>(
     state: &AppState,
     texts: impl IntoIterator<Item = &'a str>,
 ) -> Option<String> {
-    merge_messages(
-        None,
+    join_messages(
         texts
             .into_iter()
             .filter_map(|text| parse_warning(state, text)),
@@ -1855,7 +1853,12 @@ fn parse_expr(state: &AppState, text: &str) -> Result<Expr, String> {
         let message = describe_parse_error(text, &error);
         // A call of a library function that is not loaded, or of several arguments whose name
         // is no function, may be why the text does not parse.
-        with_warning(message, crate::library::call_hint(&ctx, text).as_deref())
+        with_warning(
+            message,
+            crate::library::call_warnings(&ctx, text, None)
+                .hint
+                .as_deref(),
+        )
     })
 }
 

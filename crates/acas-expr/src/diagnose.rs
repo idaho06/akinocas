@@ -12,7 +12,7 @@
 use std::fmt;
 use std::ops::Range;
 
-use crate::ast::{Expr, Head, Name};
+use crate::ast::{BinderRole, Expr, Head, Name};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
     CHARACTER_MODE_GREEK, CONSTANTS, UserName, UserNames, canonical_constant, canonical_function,
@@ -100,13 +100,12 @@ impl fmt::Display for DiagnosticKind {
 /// is not in it.
 pub fn diagnose(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
     let mut found: Vec<Diagnostic> = subscript_or_log(input, ctx).into_iter().collect();
-    // The index warnings read the parsed tree, so no base or input mode check gates them.
-    if let Ok(parsed) = parse_input(input, ctx) {
-        let expr = match parsed {
-            Input::Expr(expr) | Input::Guess(expr) => expr,
-        };
+    if let Ok(Input::Expr(expr) | Input::Guess(expr)) = parse_input(input, ctx) {
         for kind in index_subscripts(&expr, ctx.user_names) {
-            let span = index_span(input, &kind);
+            let span = match &kind {
+                DiagnosticKind::IndexSubscript { name, .. } => name_span(input, name),
+                _ => 0..input.len(),
+            };
             found.push(Diagnostic { span, kind });
         }
     }
@@ -193,13 +192,9 @@ fn subscript_or_log(input: &str, ctx: &ParseContext) -> Option<Diagnostic> {
     })
 }
 
-/// The byte span of an index warning in `input`: the first occurrence of the name, or the
-/// whole input when the name is not in it — a name an entry reference brought into the tree.
-fn index_span(input: &str, kind: &DiagnosticKind) -> Range<usize> {
-    let name = match kind {
-        DiagnosticKind::IndexSubscript { name, .. } => name.as_str(),
-        _ => return 0..input.len(),
-    };
+/// The byte span of the first occurrence of `name` in `input`, or the whole input when the
+/// name is not in it — a name an entry reference brought into the tree.
+fn name_span(input: &str, name: &str) -> Range<usize> {
     input
         .find(name)
         .map_or(0..input.len(), |at| at..at + name.len())
@@ -225,24 +220,21 @@ pub fn index_subscripts(expr: &Expr, user: &UserNames) -> Vec<DiagnosticKind> {
     ) {
         match expr {
             Expr::Sym(name) => {
-                // The bound variable itself and a user-defined name stay silent.
                 if bound.contains(&name) || user.get(name.as_str()).is_some() {
                     return;
                 }
                 // The first `_`-separated segment is the name's own stem; only the later ones
                 // can be an index.
                 for segment in name.as_str().split('_').skip(1) {
-                    for index in indices.iter() {
-                        if segment == index.as_str() {
-                            let kind = DiagnosticKind::IndexSubscript {
-                                name: name.as_str().to_owned(),
-                                index: index.as_str().to_owned(),
-                            };
-                            // One warning per distinct (name, index): the first occurrence stands.
-                            if !found.contains(&kind) {
-                                found.push(kind);
-                            }
-                        }
+                    if !indices.iter().any(|index| index.as_str() == segment) {
+                        continue;
+                    }
+                    let kind = DiagnosticKind::IndexSubscript {
+                        name: name.as_str().to_owned(),
+                        index: segment.to_owned(),
+                    };
+                    if !found.contains(&kind) {
+                        found.push(kind);
                     }
                 }
             }
@@ -253,17 +245,13 @@ pub fn index_subscripts(expr: &Expr, user: &UserNames) -> Vec<DiagnosticKind> {
                     }
                     return;
                 };
-                // Only a sum, product, limit or `vector` call binds an index; another binder
-                // (`int`, `diff`, `taylor`, `solve`, `iterate`, `iterates`) binds a variable
-                // that warns about nothing.
                 let index_binder = matches!(head, Head::Sum | Head::Product | Head::Limit)
                     || matches!(head, Head::Fn(name) if name.as_str() == "vector");
-                // The bound variable joins `bound` for every child, so the variable itself
-                // stays silent wherever it appears; only in the body (child 0) does an index
-                // binder's variable join `indices`.
+                // The variable is silent in every child, and is an index only in the body.
                 bound.push(variable);
                 for (position, child) in children.iter().enumerate() {
-                    let in_body = position == 0 && index_binder;
+                    let in_body =
+                        index_binder && expr.binder_role(position) == Some(BinderRole::Body);
                     if in_body {
                         indices.push(variable);
                     }
@@ -326,16 +314,11 @@ fn is_variable_part(part: &str, known: &UserNames) -> bool {
         Some(UserName::Function { .. }) => return false,
         None => {}
     }
-    // A constant is no variable, even one that is also a Greek name (`pi`) or a single
-    // letter (`e`, `i`); a Greek letter standing for a constant (`π`) is none either.
-    if CONSTANTS.contains(&part)
-        || canonical_constant(part).is_some()
+    // Neither is a constant or a function, not even one that is also a Greek name (`pi`,
+    // `gamma`) or a single letter (`e`, `i`), nor a Greek letter standing for a constant.
+    if is_function_or_constant(part)
         || greek_letter_name(part).is_some_and(|name| CONSTANTS.contains(&name))
     {
-        return false;
-    }
-    // A function name is no variable, not even one that is also a Greek name (`gamma`).
-    if is_function_name(part) {
         return false;
     }
     // A Greek name or a single letter (a Greek letter included) is a variable.
@@ -367,24 +350,34 @@ pub fn unknown_calls(input: &str, ctx: &ParseContext) -> Vec<UnknownCall> {
     let mut known = ctx.user_names.clone();
     let scan = definition_scan(tokens, &mut known);
     let mut calls: Vec<UnknownCall> = Vec::new();
-    for pair in scan.windows(2) {
-        let (name_tok, next) = (&pair[0], &pair[1]);
-        let TokenKind::Name(name) = &name_tok.kind else {
-            continue;
-        };
-        if next.kind != TokenKind::LParen || is_known_call_name(name, &known) {
-            continue;
-        }
+    for (at, name) in unknown_sites(&scan, &known) {
         // Without repeats: the first occurrence stands.
-        if calls.iter().any(|call| call.name == *name) {
+        if calls.iter().any(|call| call.name == name) {
             continue;
         }
         calls.push(UnknownCall {
-            name: name.clone(),
-            span: name_tok.span.clone(),
+            name: name.to_owned(),
+            span: scan[at].span.clone(),
         });
     }
     calls
+}
+
+/// The index and name of every token of `scan` that calls a name the context does not know.
+fn unknown_sites<'a>(
+    scan: &'a [Token],
+    known: &'a UserNames,
+) -> impl Iterator<Item = (usize, &'a str)> {
+    scan.windows(2)
+        .enumerate()
+        .filter_map(move |(at, pair)| match &pair[0].kind {
+            TokenKind::Name(name)
+                if pair[1].kind == TokenKind::LParen && !is_known_call_name(name, known) =>
+            {
+                Some((at, name.as_str()))
+            }
+            _ => None,
+        })
 }
 
 /// Whether `name` is a known call name, so no hint is offered for it: a built-in or
@@ -425,8 +418,7 @@ fn is_function_name(name: &str) -> bool {
 
 // ---------------------------------------------------------------- the product warning
 
-/// What the warning for a call `name(` of an unknown name says about it: the name, the call
-/// text and the arguments, as typed.
+/// A call `name(` of an unknown name that warns. Its `Display` is the warning.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProductCall {
     /// The called name, as typed.
@@ -438,6 +430,22 @@ pub struct ProductCall {
     /// Whether a top-level comma inside the parentheses makes the arguments several, so the
     /// call does not parse and the warning offers the definition instead of the product.
     pub several: bool,
+}
+
+impl fmt::Display for ProductCall {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            name, call, args, ..
+        } = self;
+        if self.several {
+            write!(
+                f,
+                "`{name}` is not a function; define it with `{name}({args}) := …`"
+            )
+        } else {
+            write!(f, "`{name}` is not a function, so `{call}` is a product")
+        }
+    }
 }
 
 /// What the parentheses of a call hold when they read as one factor.
@@ -472,70 +480,45 @@ pub fn product_calls(input: &str, ctx: &ParseContext, bound: Option<&str>) -> Ve
     let scan = definition_scan(tokens, &mut known);
     let matching = matching_brackets(&scan);
     let mut calls: Vec<ProductCall> = Vec::new();
-    for i in 0..scan.len().saturating_sub(1) {
-        let TokenKind::Name(name) = &scan[i].kind else {
-            continue;
-        };
-        if scan[i + 1].kind != TokenKind::LParen {
-            continue;
-        }
-        // A known name — a function, alias, constant or user definition — and `log10`/`log2`,
-        // which have their own hints, stay silent.
-        if is_known_call_name(name, &known)
-            || CONSTANTS.contains(&name.as_str())
-            || matches!(name.as_str(), "log10" | "log2")
+    for (i, name) in unknown_sites(&scan, &known) {
+        // One sentence per distinct name; `log10` and `log2` have their own hints.
+        if calls.iter().any(|call| call.name == name)
+            || CONSTANTS.contains(&name)
+            || matches!(name, "log10" | "log2")
         {
             continue;
         }
-        let Some(&close) = matching[i + 1].as_ref() else {
+        let Some(close) = matching[i + 1] else {
             continue;
         };
-        // In character mode a name run whose last part is a function or constant reads as a
-        // product ending in a real call, so it stays silent.
         if ctx.input_mode == InputMode::Character
             && splits_into_call(&scan[i], &scan[i + 1], &known)
         {
             continue;
         }
         let inner = &scan[i + 2..close];
-        let args = input[scan[i + 1].span.end..scan[close].span.start].to_string();
-        let call = input[scan[i].span.start..scan[close].span.end].to_string();
-        let several = top_level_comma(inner);
-        // Several arguments warn on the name rules alone; any other call needs its
-        // parentheses to read as one factor or to lie in a diff/int/lim call of a variable
-        // that occurs inside them, and the name is never that variable.
-        let warns = if several {
-            true
-        } else {
-            let single = single_factor(inner, &known, ctx.input_mode);
-            let variable = enclosing_variable(&scan, &matching, i, close, &known, ctx.input_mode)
-                .or_else(|| match bound {
-                    Some(b) if occurs_as_variable(inner, b, &known, ctx.input_mode) => {
-                        Some(b.to_string())
-                    }
-                    _ => None,
-                });
-            let one_factor = match &single {
+        let several = !top_level_commas(inner).is_empty();
+        let warns = several
+            || match single_factor(inner, &known, ctx.input_mode) {
                 Some(Factor::Number) => true,
-                Some(Factor::Variable(v)) => v != name,
+                Some(Factor::Variable(variable)) => variable != name,
                 None => false,
-            };
-            let in_binder = variable.as_ref().is_some_and(|v| v != name);
-            one_factor || in_binder
-        };
-        if !warns {
-            continue;
+            }
+            || enclosing_variable(&scan, &matching, i, close, &known, ctx.input_mode)
+                .or_else(|| {
+                    bound
+                        .filter(|var| occurs_as_variable(inner, var, &known, ctx.input_mode))
+                        .map(str::to_owned)
+                })
+                .is_some_and(|variable| variable != name);
+        if warns {
+            calls.push(ProductCall {
+                name: name.to_owned(),
+                call: input[scan[i].span.start..scan[close].span.end].to_owned(),
+                args: input[scan[i + 1].span.end..scan[close].span.start].to_owned(),
+                several,
+            });
         }
-        // One sentence per distinct name: the first occurrence stands.
-        if calls.iter().any(|call| call.name == name.as_str()) {
-            continue;
-        }
-        calls.push(ProductCall {
-            name: name.clone(),
-            call,
-            args,
-            several,
-        });
     }
     calls
 }
@@ -582,19 +565,32 @@ fn is_function_or_constant(name: &str) -> bool {
     is_function_name(name) || CONSTANTS.contains(&name) || canonical_constant(name).is_some()
 }
 
-/// Whether `inner` holds a comma at the top level (outside any bracket), so the parentheses
-/// hold several arguments.
-fn top_level_comma(inner: &[Token]) -> bool {
+/// The positions of the commas of `inner` outside any bracket.
+fn top_level_commas(inner: &[Token]) -> Vec<usize> {
     let mut depth = 0i64;
-    for tok in inner {
+    let mut commas = Vec::new();
+    for (index, tok) in inner.iter().enumerate() {
         match tok.kind {
             TokenKind::LParen | TokenKind::LBracket => depth += 1,
             TokenKind::RParen | TokenKind::RBracket => depth -= 1,
-            TokenKind::Comma if depth == 0 => return true,
+            TokenKind::Comma if depth == 0 => commas.push(index),
             _ => {}
         }
     }
-    false
+    commas
+}
+
+/// The names the run `word` reads as in `mode`: its split parts in character mode, else the
+/// whole word.
+fn name_parts<'a>(word: &'a str, known: &UserNames, mode: InputMode) -> Vec<&'a str> {
+    if mode == InputMode::Character {
+        split_character_mode(word, known)
+            .into_iter()
+            .map(|range| &word[range])
+            .collect()
+    } else {
+        vec![word]
+    }
 }
 
 /// What the `inner` tokens hold when they read as one factor: the variable's name or a
@@ -610,20 +606,10 @@ fn single_factor(inner: &[Token], known: &UserNames, mode: InputMode) -> Option<
     };
     match &only.kind {
         TokenKind::Int(_) | TokenKind::Decimal(_) => Some(Factor::Number),
-        TokenKind::Name(word) => {
-            // In character mode the name reads as its split parts; one part that is a
-            // variable is one variable (`x_0`), several are a product (`ab`).
-            let part = if mode == InputMode::Character {
-                let ranges = split_character_mode(word, known);
-                if ranges.len() != 1 {
-                    return None;
-                }
-                &word[ranges[0].clone()]
-            } else {
-                word.as_str()
-            };
-            reads_as_variable(part, known).then(|| Factor::Variable(part.to_string()))
-        }
+        TokenKind::Name(word) => match name_parts(word, known, mode)[..] {
+            [part] if reads_as_variable(part, known) => Some(Factor::Variable(part.to_owned())),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -636,7 +622,7 @@ fn reads_as_variable(name: &str, known: &UserNames) -> bool {
         Some(UserName::Function { .. }) => return false,
         None => {}
     }
-    !is_function_name(name) && !CONSTANTS.contains(&name) && canonical_constant(name).is_none()
+    !is_function_or_constant(name)
 }
 
 /// Whether the name `var` occurs as a variable among the `inner` tokens, read in `mode`.
@@ -645,16 +631,7 @@ fn occurs_as_variable(inner: &[Token], var: &str, known: &UserNames, mode: Input
         return false;
     }
     inner.iter().any(|tok| {
-        let TokenKind::Name(word) = &tok.kind else {
-            return false;
-        };
-        if mode == InputMode::Character {
-            split_character_mode(word, known)
-                .iter()
-                .any(|range| &word[range.clone()] == var)
-        } else {
-            word == var
-        }
+        matches!(&tok.kind, TokenKind::Name(word) if name_parts(word, known, mode).contains(&var))
     })
 }
 
@@ -701,16 +678,7 @@ fn enclosing_variable(
 /// The second argument of a call whose inner tokens are `inner`, when it is one variable:
 /// the tokens between the first and second top-level commas (or the closing bracket).
 fn second_argument(inner: &[Token], known: &UserNames, mode: InputMode) -> Option<String> {
-    let mut depth = 0i64;
-    let mut commas: Vec<usize> = Vec::new();
-    for (index, tok) in inner.iter().enumerate() {
-        match tok.kind {
-            TokenKind::LParen | TokenKind::LBracket => depth += 1,
-            TokenKind::RParen | TokenKind::RBracket => depth -= 1,
-            TokenKind::Comma if depth == 0 => commas.push(index),
-            _ => {}
-        }
-    }
+    let commas = top_level_commas(inner);
     let first = *commas.first()?;
     let second = commas.get(1).copied().unwrap_or(inner.len());
     match single_factor(&inner[first + 1..second], known, mode) {
