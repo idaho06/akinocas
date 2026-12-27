@@ -71,6 +71,14 @@ impl Env {
     ///   excepted, and so is an index kept for a value unless another argument uses its name:
     ///   with `w(x, p) := sum(x*p, x, 1, 3)`, `w(5, x)` becomes `sum(x_1*x, x_1, 1, 3)`. Every
     ///   other binder captures the name.
+    /// - The names of a function reached through another call stay its own. While the inner
+    ///   calls receiving a value are expanded, every parameter of the caller goes by a fresh
+    ///   name in the body, so a free name of an inner body is not taken for the caller's
+    ///   parameter, and an index of an inner body is renamed rather than left to capture an
+    ///   argument's name. The fresh name gets the parameter's original name back when that name
+    ///   occurs nowhere in the expanded body, otherwise the first of `name_1`, `name_2`, …
+    ///   that the call does not use. With `p(t) := x*diff(t^2, t)` and `q(x) := p(x)`, `q(3)`
+    ///   expands to `x*iterate(diff(x_1^2, x_1), x_1, 3, 1)`.
     /// - A parameter that the body uses as a bound variable, itself or through another defined
     ///   function, keeps the name passed for it unexpanded in all of that call's arguments:
     ///   with `x := 3` and `slope(u, t) := diff(u, t)`, `slope(x^2, x)` becomes `diff(x^2, x)`.
@@ -195,10 +203,20 @@ impl Env {
                                 _ => None,
                             })
                             .collect();
-                        let value = if values.is_empty() {
-                            Cow::Borrowed(value)
+                        // While the inner calls are expanded, every parameter goes by a fresh
+                        // name in the body and the parameter list: pasted as text into an inner
+                        // body, its own name would be taken for a free name of the inner
+                        // function. The fresh names get the original names back as soon as the
+                        // inner calls are expanded.
+                        let (value, params, values) = if values.is_empty() {
+                            (Cow::Borrowed(value), Cow::Borrowed(params), values)
                         } else {
-                            Cow::Owned(expand_received(value, &values, lookup, stack, steps)?)
+                            let (body, params, values, give_back) = freshen(value, params, &values);
+                            let expanded = expand_received(&body, &values, lookup, stack, steps)?;
+                            let (body, params, values) = restore(
+                                expanded, params, values, &give_back, &walked, children, name,
+                            );
+                            (Cow::Owned(body), Cow::Owned(params), values)
                         };
                         // The kept parameters: a value whose binder keeps its variable stays
                         // bound, and the value goes to the bounds and the free occurrences.
@@ -214,7 +232,7 @@ impl Env {
                             .filter(|name| has_binder(value.as_ref(), name, is_open_binder))
                             .cloned()
                             .collect();
-                        let body = free_the_arguments(value.as_ref(), params, &walked, &kept);
+                        let body = free_the_arguments(value.as_ref(), &params, &walked, &kept);
                         let pairs: Vec<(Expr, Expr)> = params.iter().cloned().zip(walked).collect();
                         let substituted = subst_call(body.as_ref(), &pairs, &kept, &opened);
                         let expanded = self.walk(&substituted, lookup, stack, shadowed, steps)?;
@@ -395,6 +413,106 @@ fn free_the_arguments<'a>(
     Cow::Owned(renamed)
 }
 
+/// The body and parameters with every parameter renamed to a fresh name, the fresh names of the
+/// value-receiving parameters, and the pairs giving each fresh name back its parameter's
+/// original name.
+type Freshened = (Expr, Vec<Expr>, BTreeSet<Name>, Vec<(Name, Name)>);
+
+/// `body` and `params` with every parameter renamed to a fresh name, the fresh names of
+/// `values`, and the pairs giving each fresh name back its parameter's original name. A fresh
+/// name is one the parser cannot produce, so it occurs in no definition: neither in the body,
+/// the arguments nor any function body an inner call can inline. A call gives its fresh names
+/// back before another call is expanded, so the position in the parameter list tells them
+/// apart.
+fn freshen(body: &Expr, params: &[Expr], values: &BTreeSet<Name>) -> Freshened {
+    let mut give_back: Vec<(Name, Name)> = Vec::new();
+    for (position, param) in params.iter().enumerate() {
+        let Expr::Sym(name) = param else {
+            continue;
+        };
+        if give_back.iter().any(|(_, original)| original == name) {
+            continue;
+        }
+        give_back.push((Name::new(format!("\u{0}{position}")), name.clone()));
+    }
+    let fresh_of = |name: &Name| {
+        give_back
+            .iter()
+            .find(|(_, original)| original == name)
+            .map(|(fresh, _)| fresh.clone())
+    };
+    let renames: Vec<(Expr, Expr)> = give_back
+        .iter()
+        .map(|(fresh, original)| (Expr::Sym(original.clone()), Expr::Sym(fresh.clone())))
+        .collect();
+    let body = acas_expr::substitute_text(body, &renames);
+    let params = params
+        .iter()
+        .map(|param| match param {
+            Expr::Sym(name) => Expr::Sym(fresh_of(name).expect("every parameter is renamed")),
+            _ => param.clone(),
+        })
+        .collect();
+    let values = values
+        .iter()
+        .map(|name| fresh_of(name).expect("a value-receiving parameter is renamed"))
+        .collect();
+    (body, params, values, give_back)
+}
+
+/// The expanded `body`, `params` and `values` with each fresh name given back its parameter's
+/// original name: that name when it occurs nowhere in the body, otherwise the first of
+/// `name_1`, `name_2`, … that neither the call nor the body uses. A name of an inner function
+/// met while the inner calls were expanded thus keeps clear of the caller's parameters.
+fn restore(
+    body: Expr,
+    params: Vec<Expr>,
+    values: BTreeSet<Name>,
+    give_back: &[(Name, Name)],
+    walked: &[Expr],
+    children: &[Expr],
+    call: &Name,
+) -> (Expr, Vec<Expr>, BTreeSet<Name>) {
+    let mut taken: BTreeSet<Name> = BTreeSet::new();
+    collect_names(&body, &mut taken);
+    for arg in walked.iter().chain(children.iter()) {
+        collect_names(arg, &mut taken);
+    }
+    taken.insert(call.clone());
+    let mut body = body;
+    let mut params = params;
+    let mut values = values;
+    for (fresh, original) in give_back {
+        let target = if !mentions(&body, original) {
+            original.clone()
+        } else {
+            let mut suffix = 1_usize;
+            loop {
+                let candidate = Name::new(format!("{}_{suffix}", original.as_str()));
+                if !taken.contains(&candidate) {
+                    break candidate;
+                }
+                suffix += 1;
+            }
+        };
+        if mentions(&body, fresh) {
+            body = acas_expr::substitute_text(
+                &body,
+                &[(Expr::Sym(fresh.clone()), Expr::Sym(target.clone()))],
+            );
+        }
+        for param in &mut params {
+            if *param == Expr::Sym(fresh.clone()) {
+                *param = Expr::Sym(target.clone());
+            }
+        }
+        values.remove(fresh);
+        values.insert(target.clone());
+        taken.insert(target);
+    }
+    (body, params, values)
+}
+
 /// Whether `arg` is a variable name, or a vector of them: it is pasted as text, also as a
 /// binder's variable. The constants (`pi`, `e`, `i`, `inf`, …) are not variable names, so they
 /// count as values, as does any other expression.
@@ -464,9 +582,11 @@ fn has_binder(body: &Expr, name: &Name, kind: fn(&Head, usize) -> bool) -> bool 
 
 /// Expands, in `body`, every call that receives one of `names` at a position its function
 /// binds, pasting the call's arguments as text, so a parameter bound through a call becomes
-/// bound directly and the value substituted for it can keep the binder's variable. Defined
-/// variables are not expanded: they keep expanding after the substitution, as ever. The
-/// recursion guard and the work cap are the ones of [`Env::expand`].
+/// bound directly and the value substituted for it can keep the binder's variable. An index of
+/// an inner body that would capture a free name of the pasted arguments is renamed first, as
+/// at a call site ([`free_the_arguments`]). Defined variables are not expanded: they keep
+/// expanding after the substitution, as ever. The recursion guard and the work cap are the
+/// ones of [`Env::expand`].
 fn expand_received(
     body: &Expr,
     names: &BTreeSet<Name>,
@@ -486,12 +606,13 @@ fn expand_received(
             .any(|passed| names.contains(passed))
     {
         enter(stack, name)?;
+        let value = free_the_arguments(value, params, children, &BTreeSet::new());
         let pairs: Vec<(Expr, Expr)> = params
             .iter()
             .cloned()
             .zip(children.iter().cloned())
             .collect();
-        let received = acas_expr::substitute_text(value, &pairs);
+        let received = acas_expr::substitute_text(value.as_ref(), &pairs);
         let expanded = expand_received(&received, names, lookup, stack, steps)?;
         stack.pop();
         return Ok(expanded);
