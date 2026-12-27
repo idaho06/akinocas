@@ -1,6 +1,8 @@
-//! Warnings for linear systems with a parameter that have no solution in general: the reply
-//! names the parameter values where the system is solvable, or the condition it can be solvable
-//! under, and says nothing where no value changes the answer.
+//! Warnings for linear systems with a parameter. With no solution in general, the reply names
+//! the parameter values where the system is solvable, or the condition it can be solvable
+//! under. With a solution in general, it names the values where the coefficient matrix loses
+//! rank while the printed answer stays defined. It says nothing where no value changes the
+//! answer, or where the answer's denominators already show it.
 
 mod common;
 use common::*;
@@ -174,10 +176,6 @@ fn no_warning_where_no_value_changes_the_answer() {
     ] {
         assert_eq!(warning_of_or_none(text, vars), None, "{text}");
     }
-    // A system with solutions in general is left alone.
-    for (text, vars) in [("a x = 1", &["x"][..]), ("[a x+y=1, x+a y=1]", &["x", "y"])] {
-        assert_eq!(solve(text, vars).1, None, "{text}");
-    }
 }
 
 /// The warning, if any, of a system with no general solution.
@@ -185,4 +183,158 @@ fn warning_of_or_none(text: &str, vars: &[&str]) -> Option<String> {
     let (results, warning) = solve(text, vars);
     assert!(results.is_empty(), "{text}: {results:?}");
     warning
+}
+
+/// The warning, if any, of a system with a solution in general.
+fn solved_warning(text: &str, vars: &[&str], settings: EvalSettings) -> Option<String> {
+    let (results, warning) = solve_with(text, vars, settings);
+    assert!(!results.is_empty(), "{text}: no solution");
+    warning
+}
+
+fn assuming(conditions: &[&str]) -> EvalSettings {
+    EvalSettings {
+        assumptions: conditions
+            .iter()
+            .map(|condition| Assumption::parse(condition).expect("assumption"))
+            .collect(),
+        ..EvalSettings::default()
+    }
+}
+
+#[test]
+fn a_value_the_answer_hides_is_named() {
+    for (text, vars, value) in [
+        // At `a = -1` the denominator of the answer vanishes; at `a = 1` nothing shows.
+        ("[a x+y=1, x+a y=1]", &["x", "y"][..], "1"),
+        ("[a x=0, y=1]", &["x", "y"], "0"),
+        ("[a x+a y=a]", &["x", "y"], "0"),
+        ("(a-1) x = a^2-1", &["x"], "1"),
+        ("a x = a", &["x"], "0"),
+        ("[a x+y+z=1, x+a y+z=1, x+y+a z=1]", &["x", "y", "z"], "1"),
+    ] {
+        let warning = solved_warning(text, vars, EvalSettings::default())
+            .unwrap_or_else(|| panic!("{text}: no warning"));
+        assert_eq!(named_values(&warning), [value], "{text}");
+    }
+}
+
+#[test]
+fn an_answer_that_shows_its_special_values_does_not_warn() {
+    for (text, vars) in [
+        ("a x = 1", &["x"][..]),
+        ("a x + b = c", &["x"]),
+        ("v = u + a t", &["t"]),
+        ("x/a = 1", &["x"]),
+        ("[a x+y=1, x+a y=b]", &["x", "y"]),
+        // No parameter in the coefficient matrix.
+        ("[x+y=a, x-y=b]", &["x", "y"]),
+        ("x + a = 1", &["x"]),
+        // Not linear in the unknown.
+        ("x^2 = a", &["x"]),
+        ("a x^2 = a", &["x"]),
+        // Above the size caps.
+        (
+            "[a p=0, q=0, r=0, s=0, t=0, u=0, w=0]",
+            &["p", "q", "r", "s", "t", "u", "w"],
+        ),
+    ] {
+        assert_eq!(
+            solved_warning(text, vars, EvalSettings::default()),
+            None,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn several_parameters_name_the_hidden_part_of_the_condition() {
+    for (text, expected) in [
+        (
+            "[a x=0, b y=0]",
+            "solve holds for general a, b; it can differ only where a*b = 0",
+        ),
+        // `a = 0` shows in `x = b/a`, `b = 0` does not.
+        (
+            "[a x=b, b y=0]",
+            "solve holds for general a, b; it can differ only where b = 0",
+        ),
+    ] {
+        assert_eq!(
+            solved_warning(text, &["x", "y"], EvalSettings::default()).as_deref(),
+            Some(expected),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_declaration_silences_a_value_it_excludes() {
+    assert_eq!(
+        solved_warning("[a x=0, y=1]", &["x", "y"], assuming(&["a > 0"])),
+        None
+    );
+    assert_eq!(
+        solved_warning("[m x=0, n y=0]", &["x", "y"], assuming(&["m > 0"])).as_deref(),
+        Some("solve holds for general m, n; it can differ only where n = 0")
+    );
+}
+
+#[test]
+fn a_hidden_condition_in_degrees_speaks_of_the_typed_angle() {
+    let degrees = EvalSettings {
+        angle_unit: AngleUnit::Degree,
+        ..EvalSettings::default()
+    };
+    let warning = solved_warning("sin(a) x = sin(a)", &["x"], degrees).expect("a warning");
+    assert!(warning.contains("sin(a) = 0"), "{warning}");
+    assert!(!warning.contains("pi"), "{warning}");
+}
+
+/// Every expression of `results` with `a` put in, simplified; `None` where one is undefined.
+fn at(results: &[String], value: &str) -> Option<Vec<String>> {
+    results
+        .iter()
+        .map(|result| {
+            let text = result.replace('a', &format!("({value})"));
+            let op = EngineOp::Simplify {
+                expr: typed(&text),
+                options: Default::default(),
+            };
+            let output = run(op, EvalSettings::default()).ok()?;
+            let printed = print_canonical(output.results.first()?);
+            (!printed.contains("zoo") && !printed.contains("nan")).then_some(printed)
+        })
+        .collect()
+}
+
+#[test]
+fn every_value_of_a_solved_sweep_agrees_with_the_warning() {
+    // Each system has one parameter, written `{a}`, and rational special values.
+    let systems: [(&str, &[&str]); 7] = [
+        ("[{a} x+y=1, x+{a} y=1]", &["x", "y"]),
+        ("[{a} x=0, y=1]", &["x", "y"]),
+        ("({a}-1) x = {a}^2-1", &["x"]),
+        ("{a} x = 1", &["x"]),
+        ("[{a} x+y={a}, y=0]", &["x", "y"]),
+        ("[x+{a} y=2, x+y=2]", &["x", "y"]),
+        ("[{a} x+y+z=1, x+{a} y+z=1, x+y+{a} z=1]", &["x", "y", "z"]),
+    ];
+    let values = ["-2", "-1", "-1/2", "0", "1/2", "1", "2", "3"];
+    for (system, vars) in systems {
+        let text = system.replace("{a}", "a");
+        let (results, warning) = solve(&text, vars);
+        assert!(!results.is_empty(), "{text}: no solution");
+        let named = warning.map(|w| named_values(&w)).unwrap_or_default();
+        let hidden: Vec<&str> = values
+            .iter()
+            .copied()
+            .filter(|value| {
+                at(&results, value).is_some_and(|general| {
+                    solve(&system.replace("{a}", &format!("({value})")), vars).0 != general
+                })
+            })
+            .collect();
+        assert_eq!(named, hidden, "{text}");
+    }
 }
