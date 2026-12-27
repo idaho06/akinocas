@@ -106,7 +106,7 @@ fn a_divergence_whose_sign_is_not_provable_stays_an_echo() {
         "int(sin(x), x, 0, inf)",
         "int(x^n, x, 1, inf)",
     ] {
-        let result = answer(text);
+        let result = print_canonical(&output(text, &[]).results[0]);
         assert!(result.starts_with("int("), "{text}: {result}");
     }
 }
