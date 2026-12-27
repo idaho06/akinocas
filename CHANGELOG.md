@@ -16,6 +16,9 @@
 - A linear system with a parameter that has no solution in general says where it has one:
   `[x+y=1, x-y=1, 2x+y=a]` answers "No solutions found" with "check a = 2 separately". With several
   parameters the warning gives the condition.
+- A linear system with a solution warns about a parameter value the answer does not show:
+  `[a x+y=1, x+a y=1]` answers `x = y = 1/(a+1)` with "check a = 1 separately", where the
+  solutions are a whole line.
 - A definite integral that diverges says so, and where: `int(1/x, x, -1, 1)` warns "the integral
   diverges at x = 0 (inf - inf)".
 - A name subscripted with the index of a `sum`, `prod`, `vector` or `lim` is warned about:
@@ -35,6 +38,8 @@
   `g(2)` is `12`, not `diff(8, 2)`; with `s(x) := sum(x^2, x, 1, 3)`, `s(5)` is `14`. A name as the
   argument works as before.
 - `solve` and `check` evaluate `iterate`.
+- The MCP `plot` asks to `simplify` a derivative, integral, sum or the like first, instead of
+  naming the part it cannot draw.
 
 ### Fixed
 
