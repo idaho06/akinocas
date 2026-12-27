@@ -915,7 +915,7 @@ fn a_divergent_improper_integral_answers_inf_and_an_undecided_one_echoes() {
     );
     assert_eq!(
         text,
-        "int(1/x, x, -1, 1)\nwarning: the integrand is not defined at x = 0 inside the interval"
+        "int(1/x, x, -1, 1)\nwarning: the integral diverges at x = 0 (inf - inf)"
     );
     chat.ok("declare", json!({"name": "t", "domain": "positive"}));
     let text = chat.ok(
