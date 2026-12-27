@@ -351,7 +351,7 @@ impl Preview {
                         .collect(),
                     Err(_) => Vec::new(),
                 };
-                let hint = calls.hint;
+                let hint = (!calls.hint.is_empty()).then(|| calls.hint.join("; "));
                 PreviewContent::Expr {
                     parsed,
                     list,

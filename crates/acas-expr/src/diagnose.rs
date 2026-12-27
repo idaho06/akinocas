@@ -101,7 +101,15 @@ impl fmt::Display for DiagnosticKind {
 pub fn diagnose(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
     let mut found: Vec<Diagnostic> = subscript_or_log(input, ctx).into_iter().collect();
     if let Ok(Input::Expr(expr) | Input::Guess(expr)) = parse_input(input, ctx) {
+        let referenced = referenced_subscripts(input, ctx);
         for kind in index_subscripts(&expr, ctx.user_names) {
+            // A warning an entry reference brought in belongs to that entry.
+            if let DiagnosticKind::IndexSubscript { name, .. } = &kind
+                && !input.contains(name.as_str())
+                && referenced.contains(&kind)
+            {
+                continue;
+            }
             let span = match &kind {
                 DiagnosticKind::IndexSubscript { name, .. } => name_span(input, name),
                 _ => 0..input.len(),
@@ -190,6 +198,21 @@ fn subscript_or_log(input: &str, ctx: &ParseContext) -> Option<Diagnostic> {
         span,
         kind: DiagnosticKind::Subscript { names },
     })
+}
+
+/// The index warnings of the entries `input` refers to.
+fn referenced_subscripts(input: &str, ctx: &ParseContext) -> Vec<DiagnosticKind> {
+    let Ok(tokens) = lex(input, ctx.radix_in) else {
+        return Vec::new();
+    };
+    tokens
+        .iter()
+        .filter(|tok| matches!(tok.kind, TokenKind::EntryRef(_)))
+        .filter_map(|tok| parse_input(&input[tok.span.clone()], ctx).ok())
+        .flat_map(|(Input::Expr(expr) | Input::Guess(expr))| {
+            index_subscripts(&expr, ctx.user_names)
+        })
+        .collect()
 }
 
 /// The byte span of the first occurrence of `name` in `input`, or the whole input when the
@@ -427,6 +450,8 @@ pub struct ProductCall {
     pub call: String,
     /// The text inside the parentheses, as typed.
     pub args: String,
+    /// Whether the arguments are parameters a definition accepts.
+    pub definable: bool,
     /// Whether a top-level comma inside the parentheses makes the arguments several, so the
     /// call does not parse and the warning offers the definition instead of the product.
     pub several: bool,
@@ -437,7 +462,9 @@ impl fmt::Display for ProductCall {
         let Self {
             name, call, args, ..
         } = self;
-        if self.several {
+        if self.several && !self.definable {
+            write!(f, "`{name}` is not a function; define it first")
+        } else if self.several {
             write!(
                 f,
                 "`{name}` is not a function; define it with `{name}({args}) := …`"
@@ -517,6 +544,8 @@ pub fn product_calls(input: &str, ctx: &ParseContext, bound: Option<&str>) -> Ve
                 call: input[scan[i].span.start..scan[close].span.end].to_owned(),
                 args: input[scan[i + 1].span.end..scan[close].span.start].to_owned(),
                 several,
+                definable: target_shape(&scan[i..=close].iter().collect::<Vec<_>>())
+                    .is_some_and(|target| check_target_names(&target).is_ok()),
             });
         }
     }

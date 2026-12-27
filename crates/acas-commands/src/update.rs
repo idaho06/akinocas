@@ -944,25 +944,20 @@ fn expression_line(state: &mut AppState) -> Option<String> {
 /// Computed before anything is appended, which changes the parse context — the author line's
 /// accept and the MCP requests' handlers both diagnose their texts this way.
 pub(crate) fn parse_warning(state: &AppState, text: &str) -> Option<String> {
-    parse_warning_bounded(state, text, None)
+    join_messages(parse_messages(state, text, None))
 }
 
-/// [`parse_warning`] with `bound` counting as the variable of an enclosing `diff`/`int`/`lim`
+/// The messages of [`parse_warning`], one by one, with `bound` counting as the variable of an enclosing `diff`/`int`/`lim`
 /// call for the product warning — an MCP calculus tool's variable, given apart from the body.
-pub(crate) fn parse_warning_bounded(
-    state: &AppState,
-    text: &str,
-    bound: Option<&str>,
-) -> Option<String> {
+pub(crate) fn parse_messages(state: &AppState, text: &str, bound: Option<&str>) -> Vec<String> {
     let ctx = state.session.parse_context();
     let calls = call_warnings(&ctx, text, bound);
-    join_messages(
-        diagnose(text, &ctx)
-            .iter()
-            .map(ToString::to_string)
-            .chain(calls.hint)
-            .chain(calls.product),
-    )
+    diagnose(text, &ctx)
+        .iter()
+        .map(ToString::to_string)
+        .chain(calls.hint)
+        .chain(calls.product)
+        .collect()
 }
 
 /// Whether `built` itself binds an index: a sum, product, limit or `vector` call.
@@ -1009,7 +1004,8 @@ pub(crate) fn join_messages(messages: impl IntoIterator<Item = String>) -> Optio
 /// Shows the hint about the unknown calls of `text` as a status-line warning — the one warning
 /// a line that does not parse still shows (see [`accept_author`], [`accept_simplify`]).
 fn warn_call_hint(state: &mut AppState, text: &str) {
-    if let Some(hint) = call_warnings(&state.session.parse_context(), text, None).hint {
+    let hints = call_warnings(&state.session.parse_context(), text, None).hint;
+    if let Some(hint) = join_messages(hints) {
         state.warn(hint);
     }
 }

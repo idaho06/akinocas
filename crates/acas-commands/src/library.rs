@@ -43,8 +43,6 @@ use acas_expr::{
 use acas_session::{Body, EntryId, Session};
 use serde::Deserialize;
 
-use crate::update::join_messages;
-
 use crate::state::AppState;
 use crate::{files, select};
 
@@ -762,11 +760,11 @@ fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
 /// The warnings about the calls of names that are no function in a text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CallWarnings {
-    /// The calls read as a product, for a line that parses; joined by `; `.
-    pub product: Option<String>,
+    /// The calls read as a product, for a line that parses.
+    pub product: Vec<String>,
     /// What shows whether or not the line parses: the topics that define a called name, then
-    /// the definition offered for a call of several arguments; joined by `; `.
-    pub hint: Option<String>,
+    /// the definition offered for a call of several arguments.
+    pub hint: Vec<String>,
 }
 
 /// The warnings about the unknown calls of `text`, one sentence per distinct name in order of
@@ -780,11 +778,10 @@ pub fn call_warnings(ctx: &ParseContext, text: &str, bound: Option<&str>) -> Cal
         .filter(|call| !topics.contains_key(&call.name))
         .partition(|call| call.several);
     CallWarnings {
-        product: join_messages(products.iter().map(ToString::to_string)),
-        hint: join_messages(
-            hint(ctx, text)
-                .into_iter()
-                .chain(definitions.iter().map(ToString::to_string)),
-        ),
+        product: products.iter().map(ToString::to_string).collect(),
+        hint: hint(ctx, text)
+            .into_iter()
+            .chain(definitions.iter().map(ToString::to_string))
+            .collect(),
     }
 }

@@ -42,7 +42,7 @@ use crate::prefs::{ANGLE_UNITS, DOMAINS, IMPLICIT_MULS, INPUT_MODES, PRECISIONS,
 use crate::run::Scope;
 use crate::settings::MCP_DEFAULT_DIGITS;
 use crate::update::{
-    BUSY_MESSAGE, join_messages, merge_built_warnings, parse_warning, parse_warning_bounded,
+    BUSY_MESSAGE, join_messages, merge_built_warnings, parse_messages, parse_warning,
 };
 use crate::{AppState, Effect, Registry, plot_angle, run};
 
@@ -483,7 +483,7 @@ pub(crate) fn apply(state: &mut AppState, registry: &Registry, request: McpReque
 /// `; `; `None` when there are none. The variable arguments are names, not expressions, so they
 /// are not diagnosed. The calculus tools give the variable apart from the body, so their `var`
 /// counts as the variable of an enclosing `diff`/`int`/`lim` call for the expression argument
-/// (see [`parse_warning_bounded`]).
+/// (see [`parse_messages`]).
 fn run_warning(state: &AppState, expr: &str, op: &McpOp) -> Option<String> {
     let bound = match op {
         McpOp::Diff { var, .. } | McpOp::Integrate { var, .. } | McpOp::Limit { var, .. } => {
@@ -504,10 +504,10 @@ fn run_warning(state: &AppState, expr: &str, op: &McpOp) -> Option<String> {
         _ => {}
     }
     join_messages(
-        parse_warning_bounded(state, expr, bound).into_iter().chain(
+        parse_messages(state, expr, bound).into_iter().chain(
             arguments
                 .iter()
-                .filter_map(|text| parse_warning(state, text)),
+                .flat_map(|text| parse_messages(state, text, None)),
         ),
     )
 }
@@ -543,7 +543,7 @@ fn arguments_warning<'a>(
     join_messages(
         texts
             .into_iter()
-            .filter_map(|text| parse_warning(state, text)),
+            .flat_map(|text| parse_messages(state, text, None)),
     )
 }
 
@@ -1855,9 +1855,7 @@ fn parse_expr(state: &AppState, text: &str) -> Result<Expr, String> {
         // is no function, may be why the text does not parse.
         with_warning(
             message,
-            crate::library::call_warnings(&ctx, text, None)
-                .hint
-                .as_deref(),
+            join_messages(crate::library::call_warnings(&ctx, text, None).hint).as_deref(),
         )
     })
 }
