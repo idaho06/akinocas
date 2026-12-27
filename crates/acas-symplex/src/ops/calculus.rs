@@ -4,11 +4,13 @@
 //! passes through unchanged. An integral still unevaluated after symplex's first attempt is
 //! retried once with its integrand simplified first (see [`simplified_integrand`]); a definite
 //! integral symplex proves divergent is `inf` or `-inf` when the integrand's sign is provable on
-//! bounds that do not cross 0 (see [`divergent_answer`]), one symplex refuses (it cannot
-//! decide where the integrand is singular) may be answered as the antiderivative at the
-//! bounds with a warning (see [`fallback`]), and one still unevaluated after that is retried
-//! once with a bound-declared parameter shifted by an end of its interval (see
-//! [`shifted_answer`]).
+//! bounds that do not cross 0 (see [`divergent_answer`]) and otherwise when every end of the
+//! interval allows one sign (see [`super::divergence`]), and stays unevaluated with a warning
+//! that it diverges when the ends do not agree — either answer skips the paths below; one
+//! symplex does not prove divergent (it cannot decide where the integrand is singular) may be
+//! answered as the antiderivative at the bounds with a warning (see [`fallback`]), and one
+//! still unevaluated after that is retried once with a bound-declared parameter shifted by an
+//! end of its interval (see [`shifted_answer`]).
 
 use std::collections::BTreeSet;
 
@@ -26,6 +28,7 @@ use symplex::context::Context;
 use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 
+use super::divergence::Divergence;
 use super::matrix::is_matrix;
 use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
@@ -169,10 +172,13 @@ fn order_above_cap() -> EngineError {
 /// unchanged. An integral symplex leaves unevaluated is retried once with the integrand
 /// simplified first (see [`simplified_integrand`]); an indefinite answer whose `piecewise`
 /// has a `ln` in a value after the first is anchored at `x = 1` (see [`anchor_at_one`]). A
-/// definite integral symplex proves divergent may answer `inf` / `-inf` (see
-/// [`divergent_answer`]); one it cannot decide may get the `F(b) - F(a)` fallback answer with
-/// a warning (see [`fallback`]); one still unevaluated after that may be answered by shifting a
-/// bound-declared parameter by an end of its interval (see [`shifted_answer`]).
+/// definite integral symplex proves divergent answers `inf` / `-inf` when the sign is provable
+/// on bounds that do not cross 0 (see [`divergent_answer`]) or when every end of the interval
+/// allows one sign (see [`super::divergence`]), and otherwise stays unevaluated with a warning
+/// that it diverges, skipping the paths below; one symplex does not prove divergent may get the
+/// `F(b) - F(a)` fallback answer with a warning (see [`fallback`]); one still unevaluated
+/// after that may be answered by shifting a bound-declared parameter by an end of its interval
+/// (see [`shifted_answer`]).
 fn eval_integral(
     node: &Expr,
     settings: &EvalSettings,
@@ -206,11 +212,25 @@ fn eval_integral(
             })?;
             if expr == *node {
                 let integrand = simplified_integrand(&parts[0]);
-                if let Err(SymplexError::Divergent { .. }) =
-                    integrand.try_integrate_definite(&sym, &parts[1], &parts[2])
-                    && let Some(answer) = divergent_answer(body, name.as_str(), lo, hi, settings)?
-                {
-                    return Ok(answer);
+                let divergent = matches!(
+                    parts[0].try_integrate_definite(&sym, &parts[1], &parts[2]),
+                    Err(SymplexError::Divergent { .. })
+                ) || matches!(
+                    integrand.try_integrate_definite(&sym, &parts[1], &parts[2]),
+                    Err(SymplexError::Divergent { .. })
+                );
+                if divergent {
+                    if let Some(answer) = divergent_answer(body, name.as_str(), lo, hi, settings)? {
+                        return Ok(answer);
+                    }
+                    return match super::divergence::classify(body, name.as_str(), lo, hi, settings)?
+                    {
+                        Divergence::Value(answer) => Ok(answer),
+                        Divergence::Warning(warning) => {
+                            warnings.push(warning);
+                            Ok(expr)
+                        }
+                    };
                 }
                 if let Some(answer) = fallback(body, var, lo, hi, settings)? {
                     warnings.push(FALLBACK_WARNING.to_owned());

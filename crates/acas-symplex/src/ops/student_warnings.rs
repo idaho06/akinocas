@@ -14,8 +14,13 @@ use super::simplify::{numeric_root, real_value};
 use crate::context::from_ex;
 use crate::present::{contains_sym, present};
 
-/// The most poles a warning names; symplex lists them in ascending order.
-const MAX_POLES: usize = 3;
+/// The most points a warning names; symplex lists them in ascending order.
+pub(crate) const MAX_POLES: usize = 3;
+
+/// The printed form of a point: `print_canonical(&present(from_ex(point)))`.
+pub(crate) fn print_point(point: &Ex) -> Option<String> {
+    Some(print_canonical(&present(from_ex(point).ok()?)))
+}
 
 /// The unbounded/undefined warnings for `results` that hold a special constant the
 /// expression as asked does not hold.
@@ -81,15 +86,11 @@ pub(crate) fn pole_warning(
     if points.is_empty() {
         return None;
     }
-    let named: Vec<Expr> = points
-        .iter()
-        .map(|point| from_ex(point).ok())
-        .collect::<Option<Vec<_>>>()?;
-    let named: Vec<String> = named
+    let named: Vec<String> = points
         .iter()
         .take(MAX_POLES)
-        .map(|point| print_canonical(&present(point.clone())))
-        .collect();
+        .map(print_point)
+        .collect::<Option<Vec<_>>>()?;
     Some(format!(
         "the integrand is not defined at {var_name} = {} inside the interval",
         named.join(", ")

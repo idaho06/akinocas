@@ -25,6 +25,7 @@ pub(crate) mod commands;
 pub(crate) mod complex;
 pub(crate) mod complex_args;
 pub(crate) mod declared;
+pub(crate) mod divergence;
 pub(crate) mod expand;
 pub(crate) mod factor;
 pub(crate) mod families;
