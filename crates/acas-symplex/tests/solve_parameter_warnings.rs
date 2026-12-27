@@ -233,6 +233,12 @@ fn an_answer_that_shows_its_special_values_does_not_warn() {
         // Not linear in the unknown.
         ("x^2 = a", &["x"]),
         ("a x^2 = a", &["x"]),
+        // More unknowns than the rank: the minor is taken in the columns the answer solves for.
+        ("[y = m x + b]", &["x", "y"]),
+        ("[a x + b y = c]", &["x", "y"]),
+        ("[x + a y + z = b, y + z = c]", &["x", "y", "z"]),
+        // A row without parameters keeps the rank up for every value.
+        ("[a x = a b, x = b]", &["x"]),
         // Above the size caps.
         (
             "[a p=0, q=0, r=0, s=0, t=0, u=0, w=0]",
