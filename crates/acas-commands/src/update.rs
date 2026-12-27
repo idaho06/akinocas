@@ -436,9 +436,9 @@ pub(crate) fn highlighted_comment_ref(state: &AppState) -> Option<(EntryId, &str
 /// `parse_warning` is the warning of the author line whose accept runs the command, carried on
 /// the job's target so the answer does not lose it; `None` for runs no author accept started.
 /// A built node that binds a variable given apart from the body is also checked for a name
-/// subscripted with that variable (see [`built_index_warnings`]): in a chained run the warning
-/// merges into the job target's `parse_warning`, and after a plain append it is shown on the
-/// status line with any `parse_warning` there.
+/// subscripted with that variable: its index warnings merge into `parse_warning` (see
+/// [`merge_built_warnings`]), which a chained run carries to its answer and a plain append
+/// shows on the status line.
 /// Returns `None` when `spec` is neither, so the caller can say `<Name>: not available yet`.
 pub(crate) fn apply_command(
     state: &mut AppState,
@@ -459,10 +459,10 @@ pub(crate) fn apply_command(
     };
     // A built node can bind a variable given apart from the body (a form's variable field),
     // so it can hold a name subscripted with that variable which no typed text shows.
-    let built_warnings = built
-        .as_ref()
-        .map(|built| built_index_warnings(state, built))
-        .unwrap_or_default();
+    let parse_warning = match built.as_ref() {
+        Some(built) => merge_built_warnings(state, built, parse_warning),
+        None => parse_warning,
+    };
     let job_target = run::JobTarget {
         source,
         selection,
@@ -470,11 +470,7 @@ pub(crate) fn apply_command(
         refs: Vec::new(),
         settings: state.session.settings().clone(),
         scope: run::Scope::of(&state.session, source),
-        parse_warning: if then {
-            merge_messages(parse_warning, built_warnings.iter().cloned())
-        } else {
-            parse_warning
-        },
+        parse_warning,
     };
     let effects = if let Some(op) = op {
         Some(run::run_op(state, spec, op, job_target, then))
@@ -491,9 +487,7 @@ pub(crate) fn apply_command(
         } else {
             match run::append_result(state, &spec.id, &job_target, built) {
                 Ok(_) => {
-                    if let Some(warning) =
-                        merge_messages(job_target.parse_warning.clone(), built_warnings)
-                    {
+                    if let Some(warning) = job_target.parse_warning.clone() {
                         state.warn(warning);
                     }
                 }
@@ -959,16 +953,19 @@ pub(crate) fn parse_warning(state: &AppState, text: &str) -> Option<String> {
     }
 }
 
-/// The index warnings of a tree built outside the parser — a form's built node, an MCP tool's
-/// built operation — which binds a variable given apart from the body, so the typed texts
-/// alone show no binder: the messages of [`index_subscripts`] in the session's current parse
-/// context.
-pub(crate) fn built_index_warnings(state: &AppState, built: &Expr) -> Vec<String> {
+/// `warning` with the index warnings of `built` appended, each message once (see
+/// [`merge_messages`]); `warning` unchanged when there are none. A tree built outside the
+/// parser — a form's built node, an MCP tool's built operation — can bind a variable given
+/// apart from the body, so the typed texts alone show no binder: the messages are
+/// [`index_subscripts`]'s in the session's current parse context.
+pub(crate) fn merge_built_warnings(
+    state: &AppState,
+    built: &Expr,
+    warning: Option<String>,
+) -> Option<String> {
     let ctx = state.session.parse_context();
-    index_subscripts(built, ctx.user_names)
-        .iter()
-        .map(ToString::to_string)
-        .collect()
+    let kinds = index_subscripts(built, ctx.user_names);
+    merge_messages(warning, kinds.iter().map(ToString::to_string))
 }
 
 /// `warning` with `messages` appended, each message once, joined by `; `; `None` when there is

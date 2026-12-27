@@ -88,10 +88,32 @@ impl fmt::Display for DiagnosticKind {
     }
 }
 
-/// The warnings for `input` read in `ctx`: the subscript or log warning of decimal input,
-/// then one [`Diagnostic`] per index warning. An input that does not lex gives no subscript or
-/// log warning, and one that does not parse gives no index warning; the warnings never change
+/// The warnings for `input` read in `ctx`: the subscript or log warning of decimal input
+/// (`x0` offers `x_0` in character mode, `log10(u)` offers `log(u, 10)` in word mode), then
+/// one [`Diagnostic`] per index warning (see [`index_subscripts`]). The warnings never change
 /// how the input parses.
+///
+/// The index warnings read the parsed tree, so they fire in every base and both input modes;
+/// each spans the first occurrence of the name in the input, or the whole input when the name
+/// is not in it.
+pub fn diagnose(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
+    let mut found: Vec<Diagnostic> = subscript_or_log(input, ctx).into_iter().collect();
+    // The index warnings read the parsed tree, so no base or input mode check gates them.
+    if let Ok(parsed) = parse_input(input, ctx) {
+        let expr = match parsed {
+            Input::Expr(expr) | Input::Guess(expr) => expr,
+        };
+        for kind in index_subscripts(&expr, ctx.user_names) {
+            let span = index_span(input, &kind);
+            found.push(Diagnostic { span, kind });
+        }
+    }
+    found
+}
+
+/// The subscript or log warning of `input` read in `ctx`, at most one. Only decimal input is
+/// warned about, and an input that does not lex gives no warning; the input does not have to
+/// parse otherwise.
 ///
 /// In character mode, where the parser splits a name run into parts (see
 /// [`crate::names::split_character_mode`]), an all-digit part directly after a variable part
@@ -105,110 +127,92 @@ impl fmt::Display for DiagnosticKind {
 ///
 /// In word mode the first `log10(u)` or `log2(u)` offers `log(u, 10)` or `log(u, 2)`, unless
 /// the name is user-defined.
-///
-/// The index warnings (see [`index_subscripts`]) read the parsed tree, so they fire in every
-/// base and both input modes; each spans the first occurrence of the name in the input, or
-/// the whole input when the name is not in it.
-pub fn diagnose(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
-    let mut found: Vec<Diagnostic> = Vec::new();
+fn subscript_or_log(input: &str, ctx: &ParseContext) -> Option<Diagnostic> {
     // In another base the digits of a name or of a log base are other numbers.
-    if ctx.radix_in == RADIX_TEN
-        && let Ok(tokens) = lex(input, ctx.radix_in)
-    {
-        // Read the input the way the parser does: a `:∈` makes it a declaration, whose name is
-        // read in word mode; else a top-level `:=` makes it a definition, whose left side is
-        // read in word mode while its defined name and parameters stay known on the right side.
-        let declare = tokens.iter().position(|tok| tok.kind == TokenKind::Declare);
-        let mut known = ctx.user_names.clone();
-        let scan = if let Some(d) = declare {
-            let mut scan = tokens;
-            // The declared name is the one name token before the `:∈`.
-            if d == 1 && matches!(&scan[0].kind, TokenKind::Name(_)) {
-                scan.remove(0);
-            }
-            scan
-        } else {
-            definition_scan(tokens, &mut known)
-        };
-        if ctx.input_mode == InputMode::Word {
-            found.extend(log_base(input, &scan, &known));
-        } else {
-            // Split the name runs exactly as the parser does, and collect every digit part
-            // directly after a variable part.
-            let split = split_name_tokens(scan, &known);
-            let mut offered: Vec<(String, Range<usize>)> = Vec::new();
-            for pair in split.windows(2) {
-                let (var_tok, digits_tok) = (&pair[0], &pair[1]);
-                // An integer token touching a name token on its left is a digit part of that name
-                // run: a name run absorbs its digits, so raw tokens never touch (the single-char
-                // constants `∞` and `°` excepted, refused by their names below), and a superscript
-                // power keeps its `^` token in between.
-                let TokenKind::Name(variable) = &var_tok.kind else {
-                    continue;
-                };
-                if !matches!(&digits_tok.kind, TokenKind::Int(_))
-                    || var_tok.span.end != digits_tok.span.start
-                {
-                    continue;
-                }
-                let digits = &input[digits_tok.span.clone()];
-                if !digits.bytes().all(|b| b.is_ascii_digit())
-                    || !is_variable_part(variable, &known)
-                {
-                    continue;
-                }
-                let name = format!("{variable}_{digits}");
-                // Without repeats: the first occurrence stands.
-                if offered.iter().any(|(seen, _)| seen == &name) {
-                    continue;
-                }
-                offered.push((name, var_tok.span.start..digits_tok.span.end));
-            }
-            if let Some((_, first_span)) = offered.first() {
-                let span = first_span.clone();
-                let names = offered.into_iter().map(|(name, _)| name).collect();
-                found.push(Diagnostic {
-                    span,
-                    kind: DiagnosticKind::Subscript { names },
-                });
-            }
-        }
+    if ctx.radix_in != RADIX_TEN {
+        return None;
     }
-    // The index warnings read the parsed tree, so they are not behind the decimal check above.
-    if let Ok(parsed) = parse_input(input, ctx) {
-        let expr = match parsed {
-            Input::Expr(expr) | Input::Guess(expr) => expr,
-        };
-        for kind in index_subscripts(&expr, ctx.user_names) {
-            let span = index_span(input, &kind);
-            found.push(Diagnostic { span, kind });
+    let Ok(tokens) = lex(input, ctx.radix_in) else {
+        return None;
+    };
+    // Read the input the way the parser does: a `:∈` makes it a declaration, whose name is
+    // read in word mode; else a top-level `:=` makes it a definition, whose left side is
+    // read in word mode while its defined name and parameters stay known on the right side.
+    let declare = tokens.iter().position(|tok| tok.kind == TokenKind::Declare);
+    let mut known = ctx.user_names.clone();
+    let scan = if let Some(d) = declare {
+        let mut scan = tokens;
+        // The declared name is the one name token before the `:∈`.
+        if d == 1 && matches!(&scan[0].kind, TokenKind::Name(_)) {
+            scan.remove(0);
         }
+        scan
+    } else {
+        definition_scan(tokens, &mut known)
+    };
+    if ctx.input_mode == InputMode::Word {
+        return log_base(input, &scan, &known);
     }
-    found
+    // Split the name runs exactly as the parser does, and collect every digit part directly
+    // after a variable part.
+    let split = split_name_tokens(scan, &known);
+    let mut offered: Vec<(String, Range<usize>)> = Vec::new();
+    for pair in split.windows(2) {
+        let (var_tok, digits_tok) = (&pair[0], &pair[1]);
+        // An integer token touching a name token on its left is a digit part of that name
+        // run: a name run absorbs its digits, so raw tokens never touch (the single-char
+        // constants `∞` and `°` excepted, refused by their names below), and a superscript
+        // power keeps its `^` token in between.
+        let TokenKind::Name(variable) = &var_tok.kind else {
+            continue;
+        };
+        if !matches!(&digits_tok.kind, TokenKind::Int(_))
+            || var_tok.span.end != digits_tok.span.start
+        {
+            continue;
+        }
+        let digits = &input[digits_tok.span.clone()];
+        if !digits.bytes().all(|b| b.is_ascii_digit()) || !is_variable_part(variable, &known) {
+            continue;
+        }
+        let name = format!("{variable}_{digits}");
+        // Without repeats: the first occurrence stands.
+        if offered.iter().any(|(seen, _)| seen == &name) {
+            continue;
+        }
+        offered.push((name, var_tok.span.start..digits_tok.span.end));
+    }
+    let (_, first_span) = offered.first()?;
+    let span = first_span.clone();
+    let names = offered.into_iter().map(|(name, _)| name).collect();
+    Some(Diagnostic {
+        span,
+        kind: DiagnosticKind::Subscript { names },
+    })
 }
 
 /// The byte span of an index warning in `input`: the first occurrence of the name, or the
 /// whole input when the name is not in it — a name an entry reference brought into the tree.
 fn index_span(input: &str, kind: &DiagnosticKind) -> Range<usize> {
-    let DiagnosticKind::IndexSubscript { name, .. } = kind else {
-        return 0..input.len();
+    let name = match kind {
+        DiagnosticKind::IndexSubscript { name, .. } => name.as_str(),
+        _ => return 0..input.len(),
     };
     input
-        .find(name.as_str())
+        .find(name)
         .map_or(0..input.len(), |at| at..at + name.len())
 }
 
 /// The index warnings of a parsed expression: one [`DiagnosticKind::IndexSubscript`] per
 /// distinct (name, index) pair, in order of their first occurrence.
 ///
-/// A symbol warns when it lies in the body (child 0) of a binder — a [`Head::Sum`],
+/// A symbol warns when it lies in the body (child 0) of an index binder — a [`Head::Sum`],
 /// [`Head::Product`] or [`Head::Limit`] node, or a `vector` call — and one of its
 /// `_`-separated segments after the first equals the binder's bound variable (see
-/// [`Expr::bound_variable`]): `a_k` in `sum(a_k x^k, k, 0, 2)` is one name, the same for every
-/// `k`. Every enclosing index binder counts, through any nodes — an integral inside a sum
-/// included — while `int`, `diff`, `taylor`, `solve`, `iterate` and `iterates` bind no index.
-/// Silent too: a name the user defined, the bound variable itself, and symbols outside the
-/// body (in bounds or points). The walk only reads the tree.
+/// [`Expr::bound_variable`]): `a_k` in `sum(a_k x^k, k, 0, 2)` is one name, the same for
+/// every `k`. Every enclosing index binder counts, through any nodes, while `int`, `diff`,
+/// `taylor`, `solve`, `iterate` and `iterates` bind no index. Silent too: a user-defined
+/// name, the bound variable itself, and symbols outside the body.
 pub fn index_subscripts(expr: &Expr, user: &UserNames) -> Vec<DiagnosticKind> {
     fn go<'a>(
         expr: &'a Expr,
@@ -223,10 +227,9 @@ pub fn index_subscripts(expr: &Expr, user: &UserNames) -> Vec<DiagnosticKind> {
                 if bound.contains(&name) || user.get(name.as_str()).is_some() {
                     return;
                 }
-                let mut segments = name.as_str().split('_');
-                // The first segment is the name's own stem; only the later ones can be an index.
-                segments.next();
-                for segment in segments {
+                // The first `_`-separated segment is the name's own stem; only the later ones
+                // can be an index.
+                for segment in name.as_str().split('_').skip(1) {
                     for index in indices.iter() {
                         if segment == index.as_str() {
                             let kind = DiagnosticKind::IndexSubscript {
@@ -242,31 +245,32 @@ pub fn index_subscripts(expr: &Expr, user: &UserNames) -> Vec<DiagnosticKind> {
                 }
             }
             Expr::Node(head, children) => {
-                let variable = expr.bound_variable();
+                let Some(variable) = expr.bound_variable() else {
+                    for child in children {
+                        go(child, user, indices, bound, found);
+                    }
+                    return;
+                };
                 // Only a sum, product, limit or `vector` call binds an index; another binder
                 // (`int`, `diff`, `taylor`, `solve`, `iterate`, `iterates`) binds a variable
                 // that warns about nothing.
                 let index_binder = matches!(head, Head::Sum | Head::Product | Head::Limit)
                     || matches!(head, Head::Fn(name) if name.as_str() == "vector");
+                // The bound variable joins `bound` for every child, so the variable itself
+                // stays silent wherever it appears; only in the body (child 0) does an index
+                // binder's variable join `indices`.
+                bound.push(variable);
                 for (position, child) in children.iter().enumerate() {
-                    // The bound variable joins `bound` for every child, so the variable itself
-                    // stays silent wherever it appears; only in the body (child 0) does an index
-                    // binder's variable join `indices`.
-                    let in_body = position == 0 && index_binder && variable.is_some();
-                    if let Some(v) = variable {
-                        bound.push(v);
-                        if in_body {
-                            indices.push(v);
-                        }
+                    let in_body = position == 0 && index_binder;
+                    if in_body {
+                        indices.push(variable);
                     }
                     go(child, user, indices, bound, found);
                     if in_body {
                         indices.pop();
                     }
-                    if variable.is_some() {
-                        bound.pop();
-                    }
                 }
+                bound.pop();
             }
             _ => {}
         }

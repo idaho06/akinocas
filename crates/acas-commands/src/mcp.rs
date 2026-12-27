@@ -41,7 +41,7 @@ use crate::plot::{compile_session_curve, domain_of, drawable_range, parse_bound,
 use crate::prefs::{ANGLE_UNITS, DOMAINS, IMPLICIT_MULS, INPUT_MODES, PRECISIONS, name_of};
 use crate::run::Scope;
 use crate::settings::MCP_DEFAULT_DIGITS;
-use crate::update::{BUSY_MESSAGE, built_index_warnings, merge_messages, parse_warning};
+use crate::update::{BUSY_MESSAGE, merge_built_warnings, merge_messages, parse_warning};
 use crate::{AppState, Effect, Registry, plot_angle, run};
 
 /// The reply channel of an [`McpRequest`]. The `Arc` keeps the request `Clone`; two requests are
@@ -513,7 +513,7 @@ fn built_op_warning(
     ) {
         return warning;
     }
-    merge_messages(warning, built_index_warnings(state, built))
+    merge_built_warnings(state, built, warning)
 }
 
 /// The warning of several expression arguments: each text's [`parse_warning`], diagnosed in the
@@ -524,15 +524,12 @@ fn arguments_warning<'a>(
     state: &AppState,
     texts: impl IntoIterator<Item = &'a str>,
 ) -> Option<String> {
-    let mut messages: Vec<String> = Vec::new();
-    for text in texts {
-        if let Some(message) = parse_warning(state, text)
-            && !messages.contains(&message)
-        {
-            messages.push(message);
-        }
-    }
-    (!messages.is_empty()).then(|| messages.join("; "))
+    merge_messages(
+        None,
+        texts
+            .into_iter()
+            .filter_map(|text| parse_warning(state, text)),
+    )
 }
 
 /// Builds the [`EngineOp`] of an MCP run request from the input-syntax `expr` and `op`, both
