@@ -166,3 +166,66 @@ fn a_value_in_an_unused_branch_is_silent() {
         assert_silent(simplify(text), "(`nan`)");
     }
 }
+
+// ---- arguments of the wrong kind ----
+
+#[test]
+fn a_function_of_a_number_left_holding_a_list_is_named() {
+    for (text, name) in [
+        ("abs([3, 4])", "abs"),
+        ("abs([[1,2],[3,4]])", "abs"),
+        ("sqrt([4, 9])", "sqrt"),
+        ("sin([0, pi])", "sin"),
+        ("ln([1, e])", "ln"),
+        ("exp([[1,0],[0,1]])", "exp"),
+        ("floor([3/2, 2])", "floor"),
+        ("sign([-1, 1])", "sign"),
+        ("re([1+i, 2])", "re"),
+        ("mod([5, 7], 2)", "mod"),
+        ("comb([4, 5], 2)", "comb"),
+        ("[1, 2]!", "!"),
+    ] {
+        let part = format!("`{name}` takes a number, not a ");
+        assert_warns(simplify(text), &part);
+        assert_warns(approximate(text), &part);
+    }
+}
+
+#[test]
+fn the_absolute_value_of_a_vector_points_to_its_length() {
+    assert_warns(simplify("abs([3, 4])"), "the length of a vector is `norm`");
+    assert_silent(simplify("sqrt([4, 9])"), "`norm`");
+}
+
+#[test]
+fn a_list_command_that_can_never_build_its_list_is_named() {
+    for (text, name) in [
+        ("vector(p^2, p, [x^4+3])", "vector"),
+        ("vector(k, k, 1/2)", "vector"),
+        ("iterate(x^2, x, 2, -1)", "iterate"),
+        ("iterate(x^2, x, 2, 3/2)", "iterate"),
+        ("iterates(x^2, x, 2, [3])", "iterates"),
+    ] {
+        assert_warns(simplify(text), &format!("`{name}` needs "));
+    }
+}
+
+#[test]
+fn an_argument_that_may_still_get_a_value_stays_silent() {
+    for text in [
+        "vector(k, k, n)",
+        "vector(k, k, 1, n)",
+        "iterate(x^2, x, 2, n)",
+        "iterates(x^2, x, 2, n)",
+        "vector(k, k, 1, 5/2)",
+        "abs(x)",
+        "[sin(x), abs(-3), mod(5, 2)]",
+        "2 [1, 2] + [3, 4]",
+        "det([[1,2],[3,4]])",
+        "element([1, 2], 1)",
+        "dimension([1, 2])",
+    ] {
+        assert_silent(simplify(text), "takes a number");
+        assert_silent(simplify(text), " needs ");
+    }
+}
