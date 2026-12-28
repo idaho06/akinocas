@@ -326,6 +326,8 @@ fn a_condition_the_answer_does_not_show_is_warned_about() {
     assert_holds_only_where("(a x - a)/a^2 = 0", &["x"], &["x = 1"], "a /= 0");
     // Nor does a constant factor move where a value vanishes.
     assert_holds_only_where("x/(2a) = 1", &["x"], &["x = 2*a"], "a /= 0");
+    // Nothing is left to check at a value where the equation is undefined.
+    assert_holds_only_where("a x + 1/a = 1/a", &["x"], &["x = 0"], "a /= 0");
 }
 
 #[test]
