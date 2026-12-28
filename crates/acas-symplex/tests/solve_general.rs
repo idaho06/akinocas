@@ -504,3 +504,21 @@ fn a_real_equation_with_only_complex_roots_has_no_solution() {
         assert_eq!(out.warning, None, "{text}");
     }
 }
+
+#[test]
+fn an_equation_with_no_readable_families_is_echoed() {
+    let out = output(general("sin(x)^3 + cos(x) = 1/3"));
+    let results: Vec<String> = out.results.iter().map(print_canonical).collect();
+    assert_eq!(results, ["sin(x)^3 + cos(x) - 1/3 = 0"]);
+}
+
+#[test]
+fn an_interval_with_no_readable_solutions_is_refused() {
+    let response = between("sin(x)^3 + cos(x) = 1/3", "0", "2*pi");
+    assert_eq!(
+        response,
+        Err(EngineError::Unsupported(
+            "the solutions in this interval are not known".into()
+        ))
+    );
+}

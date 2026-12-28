@@ -703,3 +703,11 @@ fn a_trigonometric_quartic_gives_readable_solutions() {
         assert!(warning.contains("periodic equation"), "{text}: {warning}");
     }
 }
+
+#[test]
+fn an_equation_with_no_readable_roots_is_echoed() {
+    assert_eq!(
+        solve("sin(x)^3 + cos(x) = 1/3", &["x"]),
+        "sin(x)^3 + cos(x) - 1/3 = 0"
+    );
+}
