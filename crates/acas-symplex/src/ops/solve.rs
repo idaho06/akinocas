@@ -31,7 +31,7 @@ use super::declared::{Declared, check_solutions, could_not_check_domain, declare
 use super::inequality::{condition_sets, intersect_all, pieces_answer, relation_context};
 use crate::context::{
     declare, declare_except, declare_forced, free_names, from_ex, has_free_variable, math,
-    new_context, single_var, target_vars, to_ex,
+    new_context, single_var, target_vars, to_ex, zero_set_decided_empty,
 };
 use crate::present::{contains_sym, present};
 
@@ -521,6 +521,7 @@ fn identity_exclusions(
     defined: &[&Condition],
     warning: Option<String>,
 ) -> EngineResponse {
+    let constant = sym("@1");
     let mut arguments: Vec<&Expr> = Vec::new();
     for condition in defined {
         let argument = &condition.argument;
@@ -534,12 +535,11 @@ fn identity_exclusions(
     }
     if arguments.is_empty() {
         return Ok(EngineOutput {
-            results: vec![eq(sym(unknown), sym("@1"))],
+            results: vec![presented_entry(unknown, constant)],
             note: None,
             warning,
         });
     }
-    let constant = sym("@1");
     let factors: Vec<Expr> = arguments
         .iter()
         .map(|argument| substitute(argument, &[(sym(unknown), constant.clone())]))
@@ -550,8 +550,8 @@ fn identity_exclusions(
     };
     let condition = node(Head::Ne, vec![excluded, int(0)]);
     Ok(EngineOutput {
-        results: vec![eq(
-            sym(unknown),
+        results: vec![presented_entry(
+            unknown,
             func(PIECEWISE_FUNCTION, vec![constant, condition]),
         )],
         note: None,
@@ -575,13 +575,7 @@ fn never_vanishes(argument: &Expr, unknown: &str, settings: &EvalSettings) -> bo
     let Ok(argument_ex) = to_ex(&ctx, argument) else {
         return false;
     };
-    let zeros = argument_ex.solve_as_set(&ctx.symbol(unknown)).simplify();
-    let over = if settings.domain == Domain::Real {
-        ctx.reals().intersection(&zeros).simplify()
-    } else {
-        zeros
-    };
-    over.is_empty() == Some(true)
+    zero_set_decided_empty(&ctx, &argument_ex, &ctx.symbol(unknown), settings.domain)
 }
 
 /// The roots of `equation_ex = 0`, empty when there is no solution. `None` when symplex

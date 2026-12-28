@@ -16,7 +16,7 @@ use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
 use symplex::expr::{Ex, ExprType, SetEx};
 
-use crate::context::{free_names, from_ex, to_ex};
+use crate::context::{free_names, from_ex, to_ex, zero_set_decided_empty};
 use crate::present::present;
 
 use super::conditions::{self, Condition, Kind};
@@ -597,8 +597,8 @@ pub(crate) fn check_solutions(
                             // A defined condition the arbitrary constants leave undecided and
                             // that can vanish names where the answer holds.
                             if defined_class
-                                && can_vanish(&value, settings)
                                 && !held.contains(&value)
+                                && can_vanish(&value, settings)
                             {
                                 held.push(value);
                             }
@@ -647,19 +647,17 @@ pub(crate) fn check_solutions(
     if domain_undecided {
         warnings.push(could_not_check_domain());
     }
-    if !held_conditions.is_empty() {
-        let printed = held_conditions
-            .iter()
-            .filter_map(|value| {
-                from_ex(value)
-                    .ok()
-                    .map(|expr| format!("{} /= 0", print_canonical(&present(expr))))
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        if !printed.is_empty() {
-            warnings.push(format!("holds only where {printed}"));
-        }
+    let printed = held_conditions
+        .iter()
+        .filter_map(|value| {
+            from_ex(value)
+                .ok()
+                .map(|expr| format!("{} /= 0", print_canonical(&present(expr))))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    if !printed.is_empty() {
+        warnings.push(format!("holds only where {printed}"));
     }
     Checked {
         keep,
@@ -814,13 +812,7 @@ fn can_vanish(value: &Ex, settings: &EvalSettings) -> bool {
         if !acas_expr::lexer::is_arbitrary_constant(name.as_str()) {
             return false;
         }
-        let zeros = value.solve_as_set(symbol).simplify();
-        let over = if settings.domain == Domain::Real {
-            ctx.reals().intersection(&zeros).simplify()
-        } else {
-            zeros
-        };
-        over.is_empty() == Some(true)
+        zero_set_decided_empty(&ctx, value, symbol, settings.domain)
     });
     !proven
 }
