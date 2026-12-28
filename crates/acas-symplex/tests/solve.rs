@@ -682,3 +682,24 @@ fn two_solves_that_leave_the_same_out_give_one_note() {
         Some("No solutions with x > 10 (2 left out)")
     );
 }
+
+/// Equations whose roots, solved as written, are bound by one of the solver's own symbols.
+const HALF_ANGLE_EQUATIONS: [&str; 2] = [
+    "4*cos(x)^4 - 4*cos(x)^2 + 2*sin(x)^2 + 2*cos(x)^2 + 1 = 0",
+    "(cos(x) + sin(x))^2 + (-cos(x) + sin(x))^2 + (1 - 2*cos(x)^2)^2 = 0",
+];
+
+#[test]
+fn a_trigonometric_quartic_gives_readable_solutions() {
+    for text in HALF_ANGLE_EQUATIONS {
+        let out = run_in(EvalSettings::default(), text, &["x"])
+            .unwrap_or_else(|e| panic!("{text}: {e:?}"));
+        assert_eq!(out.results.len(), 8, "{text}: {out:?}");
+        for result in &out.results {
+            let printed = print_canonical(result);
+            assert!(printed.contains("asin("), "{text}: {printed}");
+        }
+        let warning = out.warning.unwrap_or_default();
+        assert!(warning.contains("periodic equation"), "{text}: {warning}");
+    }
+}
