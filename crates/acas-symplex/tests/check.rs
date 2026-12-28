@@ -510,3 +510,23 @@ fn a_piecewise_condition_selects_its_branch_by_the_same_proof() {
     let relation = "piecewise(1, 1/x + 1/y = (x + y)/(x*y), 2) = 1";
     assert_eq!(check("-", relation), "true | -");
 }
+
+#[test]
+fn sides_without_variables_agree_for_every_relation() {
+    let identity = "1/(1 + e) + 1/(1 + e^(-1)) = 1";
+    assert_eq!(check("-", identity), "true | -");
+    for (head, verdict) in [
+        (">=", "true"),
+        ("<=", "true"),
+        (">", "false"),
+        ("<", "false"),
+        ("/=", "false"),
+    ] {
+        let relation = identity.replacen(" = ", &format!(" {head} "), 1);
+        assert_eq!(
+            check("-", &relation),
+            format!("{verdict} | -"),
+            "{relation}"
+        );
+    }
+}
