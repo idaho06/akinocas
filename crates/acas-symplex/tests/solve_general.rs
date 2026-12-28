@@ -491,3 +491,16 @@ fn every_member_of_a_family_solves_its_equation() {
         }
     }
 }
+
+#[test]
+fn a_real_equation_with_only_complex_roots_has_no_solution() {
+    for text in [
+        "cos(x)^2 + 1 = 0",
+        "4*cos(x)^4 - 4*cos(x)^2 + 2*sin(x)^2 + 2*cos(x)^2 + 1 = 0",
+    ] {
+        let out = output(general(text));
+        assert!(out.results.is_empty(), "{text}: {out:?}");
+        assert_eq!(out.note.as_deref(), Some("No solutions found"), "{text}");
+        assert_eq!(out.warning, None, "{text}");
+    }
+}
