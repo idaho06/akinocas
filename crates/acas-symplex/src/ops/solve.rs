@@ -1071,12 +1071,7 @@ fn echo_entry(equation_ast: &Equation, equation_ex: &Ex, var: &Ex) -> Result<Exp
 
 /// The echo of an unsolvable equation as the only result, not an error (see [`echo_entry`]).
 fn echo_response(equation_ast: &Equation, equation_ex: &Ex, var: &Ex) -> EngineResponse {
-    let entry = echo_entry(equation_ast, equation_ex, var)?;
-    Ok(EngineOutput {
-        results: vec![entry],
-        note: None,
-        warning: None,
-    })
+    super::inequality::echo(&echo_entry(equation_ast, equation_ex, var)?)
 }
 
 /// The polynomial echo of `equation_ex = 0` in `var` (see [`echo_entry`]): `Some` of the entry

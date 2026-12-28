@@ -221,18 +221,22 @@ fn end(e: &Ex) -> Result<Expr, EngineError> {
     Ok(present(from_ex(e)?))
 }
 
-/// The relation echoed as typed: one result, no rewriting, no note.
+/// The warning of what is shown back unsolved, so it does not read as an answer.
+const UNSOLVED_WARNING: &str =
+    "could not solve this; it is shown unsolved, which does not mean there are no solutions";
+
+/// What Solve could not solve, shown back as the one result with [`UNSOLVED_WARNING`].
 pub(crate) fn echo(expr: &Expr) -> EngineResponse {
     Ok(EngineOutput {
         results: vec![expr.clone()],
         note: None,
-        warning: None,
+        warning: Some(UNSOLVED_WARNING.into()),
     })
 }
 
 /// The symbolic linear attempt where symplex left the inequality unevaluated, else the echo:
 /// `f rel 0` linear in the unknown answers one relation (see [`linear_entry`]) with the
-/// warning, anything else echoes as typed (see [`echo`]) — an echo carries no warning.
+/// warning, anything else echoes as typed (see [`echo`]), which has a warning of its own.
 fn linear_or_echo(
     expr: &Expr,
     f: &Ex,

@@ -52,7 +52,7 @@ pub(crate) fn solve_chain(
 /// domain condition sets of the items (see [`super::conditions::domain_sets`]), intersected
 /// and cut by the declared range of the unknown, give one result entry per piece; in several
 /// unknowns, the corner points of the region (see [`super::region`]). A relation symplex
-/// leaves unevaluated echoes `asked` as the single result, with no note or warning.
+/// leaves unevaluated echoes `asked` as the single result (see [`echo`]).
 pub(crate) fn solve_relations(
     whole: &Expr,
     asked: &Expr,
