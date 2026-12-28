@@ -7,7 +7,9 @@
 //! the parser reads a product, and they never change how the input parses. A name subscripted
 //! with the index of a binder around it (`a_k` in a `sum` over `k`) is one name whatever the
 //! index, and [`index_subscripts`] says so. A call `name(` of a name that is no function reads
-//! as a product too, and [`product_calls`] finds the ones the writer may not have meant.
+//! as a product too, and [`product_calls`] finds the ones the writer may not have meant. The
+//! words `and`, `or`, `xor` and `not` read as products of letters between operands — there are
+//! no boolean operators — and [`diagnose`] warns about them in both input modes.
 
 use std::fmt;
 use std::ops::Range;
@@ -63,6 +65,12 @@ pub enum DiagnosticKind {
         /// The bound variable of the enclosing binder.
         index: String,
     },
+    /// A boolean word (`and`, `or`, `xor`, `not`) between operands reads as a product of
+    /// letters: there are no boolean operators.
+    BooleanWord {
+        /// The word, as typed.
+        word: String,
+    },
 }
 
 impl fmt::Display for DiagnosticKind {
@@ -86,20 +94,24 @@ impl fmt::Display for DiagnosticKind {
             Self::IndexSubscript { name, index } => {
                 write!(f, "`{name}` is one name, the same for every `{index}`")
             }
+            Self::BooleanWord { word } => {
+                write!(f, "there are no boolean operators: `{word}` is a product")
+            }
         }
     }
 }
 
 /// The warnings for `input` read in `ctx`: the subscript or log warning of decimal input
 /// (`x0` offers `x_0` in character mode, `log10(u)` offers `log(u, 10)` in word mode), then
-/// one [`Diagnostic`] per index warning (see [`index_subscripts`]). The warnings never change
-/// how the input parses.
+/// the boolean warnings, then one [`Diagnostic`] per index warning (see
+/// [`index_subscripts`]). The warnings never change how the input parses.
 ///
 /// The index warnings read the parsed tree, so they fire in every base and both input modes;
 /// each spans the first occurrence of the name in the input, or the whole input when the name
 /// is not in it.
 pub fn diagnose(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
     let mut found: Vec<Diagnostic> = subscript_or_log(input, ctx).into_iter().collect();
+    found.extend(boolean_words(input, ctx));
     if let Ok(Input::Expr(expr) | Input::Guess(expr)) = parse_input(input, ctx) {
         let referenced = referenced_subscripts(input, ctx);
         for kind in index_subscripts(&expr, ctx.user_names) {
@@ -198,6 +210,88 @@ fn subscript_or_log(input: &str, ctx: &ParseContext) -> Option<Diagnostic> {
         span,
         kind: DiagnosticKind::Subscript { names },
     })
+}
+
+/// The boolean warnings of `input` read in `ctx`: one per distinct word `and`, `or`, `xor`
+/// or `not` that reads as a product of letters between operands, in both input modes and
+/// every base. `and`, `or` and `xor` warn with an operand before and after them, `not` with
+/// an operand after it and none before, each operand separated from the word by whitespace;
+/// an operator next to the word (`a*or`, `or + 1`) is no operand, so there is no warning. An
+/// operand is a number, a name or a bracket — a closing one before the word, an opening one
+/// after it. A user-defined word stays silent, and so does one the input itself defines; an
+/// input that does not lex gives nothing, and the input does not have to parse.
+fn boolean_words(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
+    let Ok(tokens) = lex(input, ctx.radix_in) else {
+        return Vec::new();
+    };
+    // Read the input the way the parser does: the left side of a top-level `:=` stays
+    // silent, and its defined name and parameters stay known on the right side.
+    let mut known = ctx.user_names.clone();
+    let scan = definition_scan(tokens, &mut known);
+    let mut found: Vec<Diagnostic> = Vec::new();
+    for (i, tok) in scan.iter().enumerate() {
+        let TokenKind::Name(word) = &tok.kind else {
+            continue;
+        };
+        let infix = match word.as_str() {
+            "and" | "or" | "xor" => true,
+            "not" => false,
+            _ => continue,
+        };
+        // One warning per distinct word, and none for a word the context knows.
+        if known.get(word).is_some()
+            || found.iter().any(
+                |d| matches!(&d.kind, DiagnosticKind::BooleanWord { word: seen } if seen == word),
+            )
+        {
+            continue;
+        }
+        let before_operand = i
+            .checked_sub(1)
+            .is_some_and(|b| is_operand_before(&scan[b].kind));
+        let after_operand = scan
+            .get(i + 1)
+            .is_some_and(|a| a.space_before && is_operand_after(&a.kind));
+        // `and`, `or` and `xor` sit between their operands, `not` in front of its own.
+        let warns = if infix {
+            tok.space_before && before_operand && after_operand
+        } else {
+            after_operand && !before_operand
+        };
+        if warns {
+            found.push(Diagnostic {
+                span: tok.span.clone(),
+                kind: DiagnosticKind::BooleanWord { word: word.clone() },
+            });
+        }
+    }
+    found
+}
+
+/// Whether the token kind reads as an operand before a word: a number, a name or a closing
+/// bracket.
+fn is_operand_before(kind: &TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::Int(_)
+            | TokenKind::Decimal(_)
+            | TokenKind::Name(_)
+            | TokenKind::RParen
+            | TokenKind::RBracket
+    )
+}
+
+/// Whether the token kind reads as an operand after a word: a number, a name or an opening
+/// bracket.
+fn is_operand_after(kind: &TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::Int(_)
+            | TokenKind::Decimal(_)
+            | TokenKind::Name(_)
+            | TokenKind::LParen
+            | TokenKind::LBracket
+    )
 }
 
 /// The index warnings of the entries `input` refers to.
@@ -488,14 +582,19 @@ enum Factor {
 ///
 /// A call warns when its name is unknown — no user definition, built-in or unimplemented
 /// function, alias or constant, so [`unknown_calls`] reads the same names plus the constants
-/// — when it is not `log10`/`log2`, and when character mode does not split the name run into
-/// a last part that is a function or constant (`xsin(x)` reads `x·sin(x)` and stays silent).
-/// A call of several arguments (a top-level comma inside the parentheses) warns on these name
-/// rules alone; any other call warns only when its parentheses hold exactly one variable or
-/// number with an optional leading `-`, or when it lies inside a `diff`, `int` or `lim` call
-/// (an alias spelling included) whose variable — the second argument, or `bound` given apart
+/// — and when it is not `log10`/`log2`. Two kinds of name warn for any argument their
+/// parentheses hold: `ilog`, `nsolve` and `rsolve`, although character mode reads them as a
+/// product ending in a real function (`ilog(x)` reads `i·log(x)`), and in character mode a
+/// run of four or more letters that splits into single-letter parts only, constants like `e`
+/// and `i` included (`range(x)` reads `r·a·n·g·e·x`) — which overrides the silence of a run
+/// ending in a constant. Any other call stays silent when character mode splits the name run
+/// into a last part that is a function or constant (`xsin(x)` reads `x·sin(x)`). A call of
+/// several arguments (a top-level comma inside the parentheses) warns on these name rules
+/// alone; any other call warns only when its parentheses hold exactly one variable or number
+/// with an optional leading `-`, or when it lies inside a `diff`, `int` or `lim` call (an
+/// alias spelling included) whose variable — the second argument, or `bound` given apart
 /// from the text — occurs as a variable inside the parentheses, and the name is never that
-/// variable.
+/// variable. Empty parentheses hold no argument and warn for no name.
 ///
 /// The left side of a top-level `:=` is excluded, and so is the name the input itself
 /// defines; an input that does not lex gives nothing, and the input does not have to parse.
@@ -518,14 +617,22 @@ pub fn product_calls(input: &str, ctx: &ParseContext, bound: Option<&str>) -> Ve
         let Some(close) = matching[i + 1] else {
             continue;
         };
-        if ctx.input_mode == InputMode::Character
+        let inner = &scan[i + 2..close];
+        // A name that warns for any argument: the command names ending in a real function,
+        // and in character mode a run of single letters only.
+        let any_argument = !inner.is_empty()
+            && (matches!(name, "ilog" | "nsolve" | "rsolve")
+                || (ctx.input_mode == InputMode::Character
+                    && splits_into_letters(&scan[i], &scan[i + 1], &known)));
+        if !any_argument
+            && ctx.input_mode == InputMode::Character
             && splits_into_call(&scan[i], &scan[i + 1], &known)
         {
             continue;
         }
-        let inner = &scan[i + 2..close];
         let several = !top_level_commas(inner).is_empty();
-        let warns = several
+        let warns = any_argument
+            || several
             || match single_factor(inner, &known, ctx.input_mode) {
                 Some(Factor::Number) => true,
                 Some(Factor::Variable(variable)) => variable != name,
@@ -574,7 +681,7 @@ fn matching_brackets(tokens: &[Token]) -> Vec<Option<usize>> {
 
 /// Whether the name run of `name_tok`, read directly before `(` as the parser reads it,
 /// splits into parts whose last is a function or constant — so the call reads as a product
-/// ending in a real call and stays silent.
+/// ending in a real call and stays silent unless its name warns for any argument.
 fn splits_into_call(name_tok: &Token, lparen_tok: &Token, known: &UserNames) -> bool {
     let pair = split_name_tokens(vec![name_tok.clone(), lparen_tok.clone()], known);
     // The `(` passes through as the last token; the name's parts come before it.
@@ -587,6 +694,26 @@ fn splits_into_call(name_tok: &Token, lparen_tok: &Token, known: &UserNames) -> 
         // A digit part is a number factor, no function or constant.
         _ => false,
     }
+}
+
+/// Whether the name run of `name_tok`, read directly before `(` as the parser reads it,
+/// splits into four or more parts of one letter each, constants like `e` and `i` included —
+/// so the call reads as a product of single-letter factors (`range(x)` reads `r·a·n·g·e·x`)
+/// and warns for any argument. A shorter run (`ab(x)`) or one ending in a function or a
+/// digit part (`xsin(x)`, `abc2(x)`) does not.
+fn splits_into_letters(name_tok: &Token, lparen_tok: &Token, known: &UserNames) -> bool {
+    let pair = split_name_tokens(vec![name_tok.clone(), lparen_tok.clone()], known);
+    // The `(` passes through as the last token; the name's parts come before it.
+    let parts = &pair[..pair.len() - 1];
+    parts.len() >= 4
+        && parts.iter().all(|part| match &part.kind {
+            TokenKind::Name(part) => {
+                let mut chars = part.chars();
+                chars.next().is_some_and(|c| c.is_alphabetic()) && chars.next().is_none()
+            }
+            // A digit part is a number factor, not a letter.
+            _ => false,
+        })
 }
 
 /// Whether `name` reads as a function or a constant.
