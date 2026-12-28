@@ -1,11 +1,11 @@
 //! Check: decides whether a relation holds. The verdict is `true`, `false`, or undecided with a
 //! note — "undefined" when a side is undefined, "depends on …" when it fails at some value of its
 //! variables, "could not decide" otherwise; the engine echoes the relation as asked for an
-//! undecided verdict. A relation with a free variable is decided from what the request's
-//! declarations prove — the sign of the sides' difference, then the declared range of the one
-//! variable (see [`decide_declared`], [`check_eq`]) — and stays undecided when they prove neither
-//! it nor its negation. A vector or matrix has no symplex tree, so list relations are decided from
-//! the shapes.
+//! undecided verdict. A relation with a free variable is decided by a proof that the sides are
+//! equal (see [`proves_zero`]) or by what the request's declarations prove — the sign of the
+//! sides' difference, then the declared range of the one variable (see [`decide_declared`],
+//! [`check_eq`]) — and stays undecided when neither proves it or its negation. A vector or
+//! matrix has no symplex tree, so list relations are decided from the shapes.
 
 use acas_engine::{Capability, EngineError, EvalSettings, OpKind};
 use acas_expr::build::eq;
@@ -147,7 +147,7 @@ fn check_equality(
 /// `=`: a NaN side is undecided with [`UNDEFINED`] — symplex's equality holds on structurally
 /// identical values, NaN included, which would call `0/0 = 0/0` true. `Ex::equals` and
 /// `Equation::is_identity` decide; an identity that fails at a sample point is undecided with
-/// "depends on …", one they leave open is true when [`expands_to_zero`]. Undecided by the
+/// "depends on …", one they leave open is true when [`proves_zero`]. Undecided by the
 /// sides, the range may still prove the sides different throughout it (see [`by_range`]) —
 /// `=` is then false; the note stays otherwise.
 fn check_eq(
@@ -172,7 +172,7 @@ fn check_eq(
     if equal == Some(false) {
         return Ok(Verdict::False);
     }
-    if identity != Some(false) && expands_to_zero(expr, &difference, ctx) {
+    if identity != Some(false) && proves_zero(expr, &difference, ctx) {
         return Ok(Verdict::True);
     }
     if matches!(by_range(expr, settings), Some(Verdict::False)) {
@@ -217,26 +217,43 @@ fn check_cells(
     }
 }
 
-/// Whether `difference`, the left side of the trigonometric relation `expr` minus its right
-/// side, is `0` once its angle functions are expanded (see [`super::trig::expand`]). Symplex's
-/// equality test leaves open identities such as `sin(4x) = (4 sin(x) - 8 sin(x)^3) cos(x)`.
-/// Only a proof of equality counts: a difference that stays says nothing.
-fn expands_to_zero(expr: &Expr, difference: &Ex, ctx: &symplex::context::Context) -> bool {
-    let has_angle_function = expr.any(|node| {
-        matches!(node, Expr::Node(Head::Fn(name), _)
-            if ANGLE_FUNCTIONS.contains(&name.as_str()))
-    });
-    has_angle_function
-        && super::trig::expand(ctx, difference)
-            .expand()
-            .equals(&ctx.int(0))
-            == Some(true)
+/// Whether `difference`, the left side of the relation `expr` minus its right side, is proven
+/// `0`: as it stands or, with an angle function in the relation, once those are expanded (see
+/// [`super::trig::expand`]). Symplex's equality test leaves open identities of fractions such
+/// as `1/x + 1/y = (x + y)/(x y)` and of angles such as
+/// `sin(4x) = (4 sin(x) - 8 sin(x)^3) cos(x)`. Only a proof counts: a difference that stays
+/// says nothing.
+fn proves_zero(expr: &Expr, difference: &Ex, ctx: &symplex::context::Context) -> bool {
+    // Put over one denominator, the numerator vanishes and the denominator does not.
+    let vanishes = |value: &Ex| {
+        let (numerator, denominator) = value.together().as_numer_denom();
+        if numerator.simplify().expand().equals(&ctx.int(0)) != Some(true) {
+            return false;
+        }
+        let denominator = denominator.simplify();
+        denominator.is_zero() != Some(true)
+            && !matches!(
+                denominator.to_tree(),
+                ExprTree::NaN | ExprTree::ComplexInfinity
+            )
+    };
+    let has_angle_function = || {
+        expr.any(|node| {
+            matches!(node, Expr::Node(Head::Fn(name), _)
+                if ANGLE_FUNCTIONS.contains(&name.as_str()))
+        })
+    };
+    vanishes(difference)
+        || (has_angle_function() && {
+            let expanded = super::trig::expand(ctx, difference);
+            expanded != *difference && vanishes(&expanded)
+        })
 }
 
-/// `≠`: with a list on either side, the negation of [`check_equality`]; an undecided `=` keeps
-/// its note. Between numbers: a NaN side is undecided with [`UNDEFINED`]; with a free variable,
-/// [`decide_declared`] decides what the declarations prove, else "could not decide"; without
-/// one, decided from the sides' equality.
+/// `≠`: with a list on either side, the negation of [`check_equality`]; an undecided `=` keeps its
+/// note. Between numbers: a NaN side is undecided with [`UNDEFINED`]; with a free variable,
+/// [`decide_declared`] decides what it can prove, else "could not decide"; without one, decided
+/// from the sides' equality.
 fn check_ne(
     expr: &Expr,
     lhs: &Expr,
@@ -259,11 +276,12 @@ fn check_ne(
         return Ok(Verdict::Undecided(INFINITE.to_owned()));
     }
     if has_free_variable(expr) {
-        return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, settings));
+        return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, ctx, settings));
     }
     match lhs_ex.equals(&rhs_ex) {
         Some(true) => Ok(Verdict::False),
         Some(false) => Ok(Verdict::True),
+        None if proves_zero(expr, &(lhs_ex - rhs_ex), ctx) => Ok(Verdict::False),
         None => Ok(Verdict::Undecided("could not decide".to_owned())),
     }
 }
@@ -271,9 +289,9 @@ fn check_ne(
 /// `<`, `≤`, `>`, `≥`: refused when a side is a vector or matrix — vectors and matrices have no
 /// order. A side that merely holds a list where a scalar is expected (a node the matrix pass
 /// left unevaluated) is undecided with "could not decide". Between numbers: a NaN side is
-/// undecided with [`UNDEFINED`]; with a free variable, [`decide_declared`] decides what the
-/// declarations prove, else "could not decide"; without one, symplex's `True`/`False` is the
-/// verdict, anything else "could not decide".
+/// undecided with [`UNDEFINED`]; with a free variable, [`decide_declared`] decides what it can
+/// prove, else "could not decide"; without one, symplex's `True`/`False` is the
+/// verdict, else equal sides decide (see [`proves_zero`]) or it is "could not decide".
 fn check_order(
     expr: &Expr,
     lhs: &Expr,
@@ -296,22 +314,43 @@ fn check_order(
         return Ok(Verdict::Undecided(INFINITE.to_owned()));
     }
     if has_free_variable(expr) {
-        return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, settings));
+        return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, ctx, settings));
     }
     let simplified = to_ex(ctx, expr)?.simplify();
     match simplified.to_tree() {
         ExprTree::BoolTrue => Ok(Verdict::True),
         ExprTree::BoolFalse => Ok(Verdict::False),
-        _ => Ok(Verdict::Undecided("could not decide".to_owned())),
+        _ => match expr {
+            Expr::Node(head, _) if proves_zero(expr, &(lhs_ex - rhs_ex), ctx) => {
+                Ok(of_equal_sides(head))
+            }
+            _ => Ok(Verdict::Undecided("could not decide".to_owned())),
+        },
+    }
+}
+
+/// The verdict of an ordering or `≠` whose sides are equal: `≥` and `≤` hold, the others do
+/// not.
+fn of_equal_sides(head: &Head) -> Verdict {
+    if matches!(head, Head::Ge | Head::Le) {
+        Verdict::True
+    } else {
+        Verdict::False
     }
 }
 
 /// What the declarations prove for a relation with a free variable: by the sign of the sides'
-/// difference `d` in the declared context, then by the declared range of the one free variable
-/// (see [`by_range`]); "could not decide" when neither proves the relation or its negation —
-/// only a `Some(true)` answer counts, a sign query's `Some(false)` may just mean the value is
-/// not real.
-fn decide_declared(expr: &Expr, lhs_ex: &Ex, rhs_ex: &Ex, settings: &EvalSettings) -> Verdict {
+/// difference `d` in the declared context, then by `d` being zero (see [`proves_zero`]), then
+/// by the declared range of the one free variable (see [`by_range`]); "could not decide" when
+/// none proves the relation or its negation — only a `Some(true)` answer counts, a sign query's
+/// `Some(false)` may just mean the value is not real.
+fn decide_declared(
+    expr: &Expr,
+    lhs_ex: &Ex,
+    rhs_ex: &Ex,
+    ctx: &symplex::context::Context,
+    settings: &EvalSettings,
+) -> Verdict {
     let undecided = || Verdict::Undecided("could not decide".to_owned());
     let Expr::Node(head, _) = expr else {
         return undecided();
@@ -335,6 +374,8 @@ fn decide_declared(expr: &Expr, lhs_ex: &Ex, rhs_ex: &Ex, settings: &EvalSetting
         Verdict::True
     } else if fails {
         Verdict::False
+    } else if proves_zero(expr, &d, ctx) {
+        of_equal_sides(head)
     } else {
         by_range(expr, settings).unwrap_or_else(undecided)
     }

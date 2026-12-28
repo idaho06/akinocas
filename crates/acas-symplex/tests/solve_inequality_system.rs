@@ -118,7 +118,8 @@ fn the_declared_range_of_the_unknown_applies() {
 
 #[test]
 fn a_relation_that_cannot_be_solved_echoes_the_system() {
-    assert_eq!(solve("[sin(x) > 1/2, x < 3]"), "[sin(x) > 1/2, x < 3]");
+    let system = "[sin(x) > 1/2, x < 3]";
+    assert_eq!(echoed(run_in(&[], system, &[])), system);
 }
 
 #[test]

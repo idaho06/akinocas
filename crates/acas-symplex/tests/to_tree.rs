@@ -296,10 +296,10 @@ fn other_builtins_become_apply_with_all_arguments() {
         }
     );
     assert_eq!(
-        conv(&func("RootOf", vec![sym("p"), int(1)])),
+        conv(&func("RootOf", vec![sym("p")])),
         T::Apply {
             name: "RootOf".into(),
-            args: vec![s("p"), num(1, 1)]
+            args: vec![s("p")]
         }
     );
 }

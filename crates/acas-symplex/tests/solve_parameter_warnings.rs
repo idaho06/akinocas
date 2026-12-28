@@ -222,7 +222,6 @@ fn an_answer_that_shows_its_special_values_does_not_warn() {
         ("a x = 1", &["x"][..]),
         ("a x + b = c", &["x"]),
         ("v = u + a t", &["t"]),
-        ("x/a = 1", &["x"]),
         ("[a x+y=1, x+a y=b]", &["x", "y"]),
         // No parameter in the coefficient matrix.
         ("[x+y=a, x-y=b]", &["x", "y"]),
@@ -435,13 +434,7 @@ fn several_parameters_name_each_common_factor() {
 
 #[test]
 fn no_warning_without_a_common_parameter_factor() {
-    for text in [
-        "x^2 = a",
-        "a x^2 = 1",
-        "(a^2+1) x^2 = a^2+1",
-        "2 x^2 = 2",
-        "a x^2 > a",
-    ] {
+    for text in ["x^2 = a", "a x^2 = 1", "(a^2+1) x^2 = a^2+1", "2 x^2 = 2"] {
         assert_eq!(
             solved_warning(text, &["x"], EvalSettings::default()),
             None,

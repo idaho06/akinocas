@@ -168,11 +168,9 @@ fn the_unknown_is_real_in_the_complex_domain_too() {
 
 #[test]
 fn an_inequality_symplex_cannot_solve_is_echoed_as_typed() {
-    assert_eq!(solve("sin(x) > 1/2"), "sin(x) > 1/2");
-    assert_eq!(
-        solve_in(EvalSettings::default(), "x^2 < a", &["x"]),
-        "x^2 < a"
-    );
+    let run = |text| echoed(run_in(EvalSettings::default(), text, &["x"]));
+    assert_eq!(run("sin(x) > 1/2"), "sin(x) > 1/2");
+    assert_eq!(run("x^2 < a"), "x^2 < a");
 }
 
 #[test]

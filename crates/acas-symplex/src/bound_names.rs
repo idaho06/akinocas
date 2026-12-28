@@ -1,10 +1,10 @@
 //! The renaming that keeps a declaration off a ranged binder's variable.
 //!
-//! A ranged binder — a definite integral, a sum, a product, a limit, a list generator other
-//! than `solve` — runs its variable over the limits the node gives it, so a declared range of
-//! the variable's name says nothing about the values the variable takes. The request boundary
-//! renames such a variable to a fresh name, runs the operation under settings that declare
-//! the fresh name with the narrowed domain, and renames the results back:
+//! A ranged binder — a definite integral, a sum, a product, a limit, a list generator other than
+//! `solve` — runs its variable over the limits the node gives it, so a declared range of the
+//! variable's name says nothing about the values the variable takes. The request boundary renames
+//! such a variable to a fresh name, runs the operation under settings that declare the fresh name
+//! with the narrowed domain, and renames the results back:
 //!
 //! - a binder's variable is renamed only when the request declares its name and the narrowed
 //!   declaration — the domain kept, the range dropped — differs from the declared one;
@@ -233,19 +233,17 @@ fn narrowed_domain(variable: &Name, definite: bool, settings: &EvalSettings) -> 
 }
 
 /// `expr` with the occurrences of `from` that the enclosing binder binds renamed to `to`: a
-/// symbol `from` becomes `to`. At a nested node that binds `from` itself, a ranged binder or
-/// a `solve` keeps its body and its bound variable — an inner scope — and renames its other
-/// children, while any other binder (a `Diff`, an indefinite `Integral`, a `Taylor`) renames
-/// through, bound-variable child included, because its value is again a function of the
-/// enclosing variable. A limit's direction word is never renamed.
+/// symbol `from` becomes `to`. At a nested node that binds `from` itself, a ranged binder, a
+/// `solve` or a `RootOf` keeps its body and its bound variable — an inner scope — and renames
+/// its other children, while an open binder (a `Diff`, an indefinite `Integral`, a `Taylor`)
+/// renames through, bound-variable child included, because its value is again a function of
+/// the enclosing variable. A limit's direction word is never renamed.
 fn rename_bound(expr: &Expr, from: &Name, to: &Name) -> Expr {
     match expr {
         Expr::Sym(name) if name == from => Expr::Sym(to.clone()),
         Expr::Node(head, children) => {
             let binds_from = expr.bound_variables().contains(&from);
-            let inner_scope = binds_from
-                && (is_ranged_binder(expr)
-                    || matches!(head, Head::Fn(name) if is_solve_function(name.as_str())));
+            let inner_scope = binds_from && !expr.is_open_binder();
             Expr::Node(
                 head.clone(),
                 children

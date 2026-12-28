@@ -12,6 +12,7 @@
 use std::cmp::Ordering;
 
 use acas_engine::{EngineError, EvalSettings};
+use acas_expr::names::ATAN2;
 use acas_expr::{Expr, Head};
 use num_bigint::Sign;
 use num_rational::BigRational;
@@ -350,8 +351,10 @@ fn has_trig_call(expr: &Expr) -> bool {
 fn has_opaque_phase(expr: &Expr) -> bool {
     match expr {
         Expr::Node(Head::Fn(name), _) => {
-            has_part_call(expr) || matches!(name.as_str(), "arg" | "Atan2" | "atan2")
+            has_part_call(expr) || matches!(name.as_str(), "arg" | ATAN2 | "atan2")
         }
+        // Canonical text reads the engine's `Atan2` back as a plain call.
+        Expr::Node(Head::Call(name), _) if name.as_str() == ATAN2 => true,
         Expr::Node(Head::Opaque(name), _) => name == "arg",
         Expr::Node(_, children) => children.iter().any(has_opaque_phase),
         _ => false,

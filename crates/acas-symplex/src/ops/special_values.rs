@@ -44,8 +44,8 @@ use symplex::expr::{Ex, ExprType};
 use symplex::matrix::Matrix;
 use symplex::polysys::{LinearSolution, linsolve};
 
+use super::conditions::same_zeros;
 use crate::context::{free_names, from_ex, math, new_context, to_ex};
-use crate::from_tree::ROOT_OF;
 use crate::ops::declared::{complex_for, holds_symbol};
 use crate::ops::evaluate_operands;
 use crate::ops::matrix::{is_matrix, matrix_arg};
@@ -198,11 +198,46 @@ pub(crate) fn solve_warning(
         // nothing exact to say.
         (Some(_), _) => None,
     };
+    let kind = kind.and_then(|kind| defined_only(input, kind));
     kind.map(|kind| CallWarning {
         call: "solve".to_owned(),
         parameters: input.parameters.clone(),
         kind,
     })
+}
+
+/// `kind` without what lies only where the typed equations are undefined (see
+/// [`SystemInput::excluded`]), which leaves nothing to check; `None` when nothing is left.
+fn defined_only(input: &SystemInput, kind: Kind) -> Option<Kind> {
+    if input.excluded.is_empty() {
+        return Some(kind);
+    }
+    let undefined = |value: &Expr| {
+        let [parameter] = input.parameters.as_slice() else {
+            return false;
+        };
+        let Ok(value) = to_ex(&input.ctx, value) else {
+            return false;
+        };
+        let parameter = input.ctx.symbol(parameter);
+        input
+            .excluded
+            .iter()
+            .any(|ex| ex.subs(&parameter, &value).simplify().is_zero() == Some(true))
+    };
+    let named = |condition: &Expr| {
+        to_ex(&input.ctx, condition)
+            .is_ok_and(|condition| input.excluded.iter().any(|ex| same_zeros(&condition, ex)))
+    };
+    let kept = |mut exprs: Vec<Expr>, drop: &dyn Fn(&Expr) -> bool| {
+        exprs.retain(|expr| !drop(expr));
+        (!exprs.is_empty()).then_some(exprs)
+    };
+    match kind {
+        Kind::Values(values) => kept(values, &undefined).map(Kind::Values),
+        Kind::Condition(conditions) => kept(conditions, &named).map(Kind::Condition),
+        Kind::General => Some(Kind::General),
+    }
 }
 
 /// Whether `linsolve` answers the handed-over system with a solution (`true`) or Inconsistent
@@ -1179,14 +1214,15 @@ fn push_candidate(candidates: &mut Vec<Candidate>, ex: &Ex) -> Result<(), Engine
 /// factors that hold a symbol, free of constants and repeated factors, so that each factor
 /// reads as a separate case. An `ex` that is no product or power is only expanded, which
 /// keeps the order of its terms.
-fn readable_condition(ex: &Ex) -> Ex {
+pub(crate) fn readable_condition(ex: &Ex) -> Ex {
     let (_, factors) = ex.factor_list_all();
     let factors: Vec<_> = factors
         .into_iter()
         .filter(|(factor, _)| !factor.free_symbols().is_empty())
         .collect();
     match factors.as_slice() {
-        [] | [(_, 1)] => ex.expand(),
+        [] => ex.expand(),
+        [(_, 1)] if ex.expr_type() != ExprType::Mul => ex.expand(),
         _ => factors
             .into_iter()
             .map(|(factor, _)| factor)
@@ -1215,7 +1251,7 @@ fn push_denominators<'a>(
 }
 
 /// `condition` without a leading minus, which says nothing about where it vanishes.
-fn unsigned(condition: Expr) -> Expr {
+pub(crate) fn unsigned(condition: Expr) -> Expr {
     match condition {
         Expr::Node(Head::Neg, mut inner) if inner.len() == 1 => inner.remove(0),
         other => other,
@@ -1250,9 +1286,8 @@ fn matrix_undefined(m: &Matrix) -> Option<bool> {
 /// expensive.
 fn holds_radical(expr: &Expr) -> bool {
     expr.any(|node| match node {
-        Expr::Node(Head::Fn(name), _) if name.as_str() == ROOT_OF || name.as_str() == "sqrt" => {
-            true
-        }
+        Expr::Node(head, _) if head.is_root_of() => true,
+        Expr::Node(Head::Fn(name), _) if name.as_str() == "sqrt" => true,
         Expr::Node(Head::Pow, args) => matches!(args.as_slice(), [_, exponent]
             if numeric_value(exponent).is_some_and(|value| !value.is_integer())),
         _ => false,

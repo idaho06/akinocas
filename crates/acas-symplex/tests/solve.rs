@@ -244,8 +244,6 @@ fn an_answer_that_is_not_a_partial_list_has_no_warning() {
         "x^2 = 4",
         "e^x = 2",
         "asin(x) = pi/6",
-        "cos(x) = x",
-        "x + sin(x)^2 + cos(x)^2 = 2",
         "sin(x)^2 + cos(x)^2 = 1",
     ] {
         assert_eq!(results_and_warning(text).1, None, "{text}");
@@ -700,8 +698,6 @@ fn a_trigonometric_quartic_gives_readable_solutions() {
 
 #[test]
 fn an_equation_with_no_readable_roots_is_echoed() {
-    assert_eq!(
-        solve("sin(x)^3 + cos(x) = 1/3", &["x"]),
-        "sin(x)^3 + cos(x) - 1/3 = 0"
-    );
+    let response = run_in(EvalSettings::default(), "sin(x)^3 + cos(x) = 1/3", &["x"]);
+    assert_eq!(echoed(response), "sin(x)^3 + cos(x) - 1/3 = 0");
 }

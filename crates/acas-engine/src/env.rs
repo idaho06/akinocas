@@ -224,14 +224,16 @@ impl Env {
                         // bound, and the value goes to the bounds and the free occurrences.
                         let kept: BTreeSet<Name> = values
                             .iter()
-                            .filter(|name| has_binder(value.as_ref(), name, keeps_variable))
+                            .filter(|name| {
+                                has_binder(value.as_ref(), name, |binder| !binder.is_open_binder())
+                            })
                             .cloned()
                             .collect();
                         // The opened parameters: a value at an open binder evaluates the binder
                         // at it, wrapped in an `iterate` node that keeps the variable bound.
                         let opened: BTreeSet<Name> = values
                             .iter()
-                            .filter(|name| has_binder(value.as_ref(), name, is_open_binder))
+                            .filter(|name| has_binder(value.as_ref(), name, Expr::is_open_binder))
                             .cloned()
                             .collect();
                         let body = free_the_arguments(value.as_ref(), &params, &walked, &kept);
@@ -537,55 +539,21 @@ fn is_name_argument(arg: &Expr) -> bool {
     }
 }
 
-/// Whether a binder with `head` and `arity` children keeps its variable when a value is passed
-/// for it: `sum`, `prod`, `vector`, `lim`, definite `int`, `solve`, `iterate` and `iterates`.
-/// The open binders ([`is_open_binder`]) — `diff`, `taylor` and indefinite `int` — evaluate
-/// their variable at the value instead.
-fn keeps_variable(head: &Head, arity: usize) -> bool {
-    match head {
-        Head::Sum | Head::Product | Head::Limit => true,
-        Head::Integral => arity == 4,
-        Head::Diff | Head::Taylor => false,
-        Head::Fn(name) => match name.as_str() {
-            "sum" | "prod" | "lim" | "vector" | "solve" | "iterate" | "iterates" => true,
-            "int" => arity == 4,
-            _ => false,
-        },
-        _ => false,
-    }
-}
-
-/// Whether a binder with `head` and `arity` children is open — `diff`, `taylor` and indefinite
-/// `int` — evaluating its variable at a passed value instead of keeping it: the binder becomes
-/// `iterate(node, p, arg, 1)`, the node evaluated at the variable `p` = `arg`.
-fn is_open_binder(head: &Head, arity: usize) -> bool {
-    match head {
-        Head::Diff | Head::Taylor => true,
-        Head::Integral => arity == 2,
-        Head::Fn(name) => match name.as_str() {
-            "diff" | "taylor" => true,
-            "int" => arity == 2,
-            _ => false,
-        },
-        _ => false,
-    }
-}
-
 /// Whether `expr` holds `name` anywhere, bound or free.
 fn mentions(expr: &Expr, name: &Name) -> bool {
     expr.any(|e| matches!(e, Expr::Sym(n) if n == name))
 }
 
-/// Whether `body` has a binder on `name` that `kind` classifies — [`keeps_variable`] for a kept
-/// parameter, [`is_open_binder`] for an opened one: one that binds `name`, matches `kind` and
+/// Whether `body` has a binder on `name` that `kind` classifies — one that keeps its variable for
+/// a kept parameter, an open one ([`Expr::is_open_binder`]) for an opened one: one that binds `name`, matches `kind` and
 /// mentions `name` in its own body, at any depth. A binder whose body never mentions its
 /// variable is only a slot naming it, filled in as text. [`subst_call`] filters `name` out of
 /// the pairs inside an enclosing binder on it, so only the outermost open binder is wrapped.
-fn has_binder(body: &Expr, name: &Name, kind: fn(&Head, usize) -> bool) -> bool {
-    let Expr::Node(head, children) = body else {
+fn has_binder(body: &Expr, name: &Name, kind: fn(&Expr) -> bool) -> bool {
+    let Expr::Node(_, children) = body else {
         return false;
     };
-    (kind(head, children.len())
+    (kind(body)
         && body.bound_variables().contains(&name)
         && children.first().is_some_and(|inner| mentions(inner, name)))
         || children.iter().any(|child| has_binder(child, name, kind))
@@ -663,7 +631,7 @@ fn subst_call(
         .iter()
         .filter(|name| {
             kept.contains(**name)
-                && keeps_variable(head, children.len())
+                && !expr.is_open_binder()
                 && children.first().is_some_and(|body| mentions(body, name))
         })
         .copied()
@@ -675,7 +643,7 @@ fn subst_call(
         .iter()
         .find(|name| {
             opened.contains(**name)
-                && is_open_binder(head, children.len())
+                && expr.is_open_binder()
                 && children.first().is_some_and(|body| mentions(body, name))
         })
         .and_then(|name| {

@@ -18,10 +18,10 @@ use symplex::{Interval, IntervalKind};
 use crate::context::{declare, declare_forced, declared_in_request, from_ex, new_context, to_ex};
 use crate::present::{infinity, present};
 
-use super::conditions::{cut_by_domain, domain_sets, has_conditions};
+use super::conditions::{cut_by_domain, domain_sets, has_conditions, with_parameter_conditions};
 use super::declared::{Declared, could_not_check_domain, range_relation};
 use super::simplify::joined_options;
-use super::solve::{no_solutions, solution_entry, unknown_of};
+use super::solve::{echo, no_solutions, solution_entry, unknown_of};
 
 /// The context for solving relations in `unknown`: a fresh context where the unknown is real
 /// whatever the domain setting says, unless the request declares it itself (positive,
@@ -110,11 +110,12 @@ pub(crate) fn cut_pieces(set: &SetEx, declaration: Option<&Declared>, ctx: &Cont
 /// [`echo`]). An answer given without the range cut into it warns that not every solution was
 /// checked against it, when the declaration narrows the unknown (see
 /// [`Declared::could_not_check_warning`]); a domain condition symplex cannot list is skipped
-/// with the domain warning (see [`domain_sets`]); the echo carries none.
+/// with the domain warning (see [`domain_sets`]); the echo carries only its own warning.
 pub(crate) fn solve_inequality(
     expr: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
+    holds_where: &mut Vec<Expr>,
 ) -> EngineResponse {
     let Expr::Node(head, children) = expr else {
         return Err(EngineError::Internal(
@@ -127,6 +128,19 @@ pub(crate) fn solve_inequality(
         ));
     };
     let unknown = unknown_of(expr, vars)?;
+    let pieces = inequality_pieces(expr, unknown, head, l, r, settings);
+    with_parameter_conditions(pieces, expr, &[unknown], settings, holds_where)
+}
+
+/// The pieces of [`solve_inequality`], cut by the conditions that hold the unknown.
+fn inequality_pieces(
+    expr: &Expr,
+    unknown: &str,
+    head: &Head,
+    l: &Expr,
+    r: &Expr,
+    settings: &EvalSettings,
+) -> EngineResponse {
     let ctx = relation_context(expr, unknown, settings)?;
     let f = to_ex(&ctx, l)? - to_ex(&ctx, r)?;
     let var = ctx.symbol(unknown);
@@ -208,18 +222,9 @@ fn end(e: &Ex) -> Result<Expr, EngineError> {
     Ok(present(from_ex(e)?))
 }
 
-/// The relation echoed as typed: one result, no rewriting, no note.
-pub(crate) fn echo(expr: &Expr) -> EngineResponse {
-    Ok(EngineOutput {
-        results: vec![expr.clone()],
-        note: None,
-        warning: None,
-    })
-}
-
 /// The symbolic linear attempt where symplex left the inequality unevaluated, else the echo:
 /// `f rel 0` linear in the unknown answers one relation (see [`linear_entry`]) with the
-/// warning, anything else echoes as typed (see [`echo`]) — an echo carries no warning.
+/// warning, anything else echoes as typed (see [`echo`]), which has a warning of its own.
 fn linear_or_echo(
     expr: &Expr,
     f: &Ex,

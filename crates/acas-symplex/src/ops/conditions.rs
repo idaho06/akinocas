@@ -4,13 +4,16 @@
 //! which the typed equation is undefined — a vanishing denominator, logarithm argument or
 //! trigonometric or hyperbolic pole — is left out for every unknown, declared or not. A
 //! condition is evaluated at candidate values ([`condition_verdict`]) or listed as a set that
-//! cuts a solution set ([`domain_sets`]); only one whose argument holds an unknown counts, as
-//! one on parameters alone says nothing about the solutions. A binder's body over its bound variable and a `piecewise` value branch
-//! are skipped: their conditions hold per iteration or per branch, not for the whole equation.
+//! cuts a solution set ([`domain_sets`]); only one whose argument holds an unknown shapes the
+//! solutions. A definedness condition on parameters alone is named in a warning instead (see
+//! [`holds_only_where`]). A binder's body over its bound variable and a `piecewise` value
+//! branch are skipped: their conditions hold per iteration or per branch, not for the whole
+//! equation.
 
+use std::cell::LazyCell;
 use std::collections::BTreeSet;
 
-use acas_engine::{Domain, EngineError, EvalSettings};
+use acas_engine::{Domain, EngineError, EngineResponse, EvalSettings};
 use acas_expr::ast::BinderRole;
 use acas_expr::build::{add, func, int, neg, pow};
 use acas_expr::{Expr, Head};
@@ -20,7 +23,7 @@ use symplex::context::Context;
 use symplex::expr::{Ex, ExprType, SetEx};
 use symplex::num_integer::Integer;
 
-use crate::context::{free_names, to_ex};
+use crate::context::{declared_context, free_names, from_ex, to_ex};
 
 use super::declared::{
     could_not_check_domain, holds_arbitrary_constant, holds_integer_parameter, holds_symbol,
@@ -29,6 +32,7 @@ use super::inequality::relation_set;
 use super::piecewise::is_piecewise_head;
 use super::simplify::numeric_value;
 use super::solve::substitute_constants;
+use super::special_values::readable_condition;
 
 /// One condition on the equation: at a solution the argument must have the kind's sign for
 /// the typed equation to be real there, or must be nonzero for it to be defined there.
@@ -300,11 +304,127 @@ pub(crate) fn applicable_conditions(
         .collect()
 }
 
+/// The arguments of the definedness conditions among `conditions` that `keep` accepts,
+/// converted in `ctx`: the values that must not vanish. One that does not convert is skipped.
+fn nonzero_arguments(
+    ctx: &Context,
+    conditions: &[Condition],
+    keep: impl Fn(&Condition) -> bool,
+) -> Vec<Ex> {
+    conditions
+        .iter()
+        .filter(|condition| condition.kind == Kind::NonZero && keep(condition))
+        .filter_map(|condition| to_ex(ctx, &condition.argument).ok())
+        .collect()
+}
+
+/// Whether the argument of `condition` holds parameters and none of the `unknowns`.
+fn on_parameters_alone(condition: &Condition, unknowns: &BTreeSet<&str>) -> bool {
+    let names = free_names(&condition.argument);
+    !names.is_empty() && names.is_disjoint(unknowns)
+}
+
+/// The values that must not vanish among the conditions that hold no unknown but a parameter,
+/// converted in `ctx`: they say for which parameter values the answer holds at all.
+pub(crate) fn on_parameters(
+    ctx: &Context,
+    conditions: &[Condition],
+    unknowns: &BTreeSet<&str>,
+) -> Vec<Ex> {
+    nonzero_arguments(ctx, conditions, |condition| {
+        on_parameters_alone(condition, unknowns)
+    })
+}
+
+/// Where an answer holds: each of `values`, which must not vanish, that the answer's
+/// `results` do not show by themselves. A value that cannot vanish, and one that vanishes where
+/// an earlier one does, drop out. The engine words the warning, in the session's angle unit.
+pub(crate) fn holds_only_where(
+    values: Vec<Ex>,
+    results: &[Expr],
+    settings: &EvalSettings,
+) -> Vec<Expr> {
+    let Some(ctx) = values.first().map(Ex::context) else {
+        return Vec::new();
+    };
+    // What each result requires by itself, read only once a value gets that far.
+    let shown = LazyCell::new(|| {
+        results
+            .iter()
+            .map(|result| {
+                nonzero_arguments(&ctx, &of(result), |_| true)
+                    .iter()
+                    .map(readable_condition)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut seen: Vec<Ex> = Vec::new();
+    let mut named: Vec<Ex> = Vec::new();
+    for value in values {
+        if seen.contains(&value) {
+            continue;
+        }
+        seen.push(value.clone());
+        let value = readable_condition(&value.simplify());
+        if obviously_nonzero(&value)
+            || named.iter().any(|other| same_zeros(&value, other))
+            || !can_vanish(&value, settings)
+        {
+            continue;
+        }
+        let in_every_result = !shown.is_empty()
+            && shown
+                .iter()
+                .all(|required| required.iter().any(|other| same_zeros(&value, other)));
+        if !in_every_result {
+            named.push(value);
+        }
+    }
+    named
+        .iter()
+        .filter_map(|value| from_ex(value).ok())
+        .collect()
+}
+
+/// Adds to `holds_where` the parameter values that `response`, an answer in the `unknowns`,
+/// needs (see [`on_parameters`] and [`holds_only_where`]), and returns the response as it is.
+/// An answer without results keeps its message alone.
+pub(crate) fn with_parameter_conditions(
+    response: EngineResponse,
+    expr: &Expr,
+    unknowns: &[&str],
+    settings: &EvalSettings,
+    holds_where: &mut Vec<Expr>,
+) -> EngineResponse {
+    let output = response?;
+    let conditions = of(expr);
+    let unknowns: BTreeSet<&str> = unknowns.iter().copied().collect();
+    if !output.results.is_empty()
+        && conditions
+            .iter()
+            .any(|condition| on_parameters_alone(condition, &unknowns))
+    {
+        let ctx = declared_context(expr, settings)?;
+        let values = on_parameters(&ctx, &conditions, &unknowns);
+        holds_where.extend(holds_only_where(values, &output.results, settings));
+    }
+    Ok(output)
+}
+
+/// Whether `a` and `b` certainly vanish at the same values: their ratio is a nonzero number.
+pub(crate) fn same_zeros(a: &Ex, b: &Ex) -> bool {
+    let ratio = (a / b).simplify().ratsimp();
+    ratio.free_symbols().is_empty() && ratio.is_zero() == Some(false)
+}
+
 /// The verdict of one condition at one candidate.
 pub(crate) enum Verdict {
-    /// The candidate stays silently: the condition certainly holds, or is undecided on a value
-    /// still holding a parameter.
+    /// The candidate stays silently: the condition certainly holds.
     Holds,
+    /// Undecided on a value still holding a parameter: the candidate stays, and a condition of
+    /// definedness says where the answer holds.
+    OnParameters(Ex),
     /// The condition is certainly broken: the candidate is left out.
     Broken,
     /// Undecided, the value holding an arbitrary constant: the declaration's own handling. The
@@ -371,8 +491,8 @@ fn obviously_nonzero(value: &Ex) -> bool {
 /// it still holds, read off its free symbols: an arbitrary constant keeps the
 /// declaration's own handling, an integer parameter `@n1` — which may violate the condition
 /// only for some members of a family — keeps the candidate with the domain warning, any other
-/// parameter (a free name that is not an unknown) keeps it silently, and anything else keeps
-/// it with the domain warning.
+/// parameter (a free name that is not an unknown) keeps it with the value, and anything else
+/// keeps it with the domain warning.
 pub(crate) fn condition_verdict(
     argument: &Ex,
     kind: Kind,
@@ -394,7 +514,7 @@ pub(crate) fn condition_verdict(
         return Verdict::UndecidedDomain;
     }
     if holds_symbol(&value, |name| !unknowns.contains(name)) {
-        return Verdict::Holds;
+        return Verdict::OnParameters(value);
     }
     Verdict::UndecidedDomain
 }
@@ -416,15 +536,15 @@ pub(crate) fn zero_set_decided_empty(
     over.is_empty() == Some(true)
 }
 
-/// Whether the substituted condition argument `value` can vanish for some value of the
-/// arbitrary constants it holds: not proven nonzero for every value. The proof is a zero set
-/// decided empty — in one of the constants, over the reals in the real domain — so an
-/// argument that cannot be decided counts as able to vanish.
-pub(crate) fn can_vanish(value: &Ex, settings: &EvalSettings) -> bool {
+/// Whether the condition value `value` can vanish for some value of the arbitrary constants
+/// and parameters it holds: not proven nonzero for every value. The proof is a zero set
+/// decided empty — in one of its symbols, over the reals in the real domain — so a value that
+/// cannot be decided counts as able to vanish.
+fn can_vanish(value: &Ex, settings: &EvalSettings) -> bool {
     let ctx = value.context();
-    let proven = value.free_symbols().iter().any(|symbol| {
-        holds_arbitrary_constant(symbol)
-            && zero_set_decided_empty(&ctx, value, symbol, settings.domain)
-    });
+    let proven = value
+        .free_symbols()
+        .iter()
+        .any(|symbol| zero_set_decided_empty(&ctx, value, symbol, settings.domain));
     !proven
 }

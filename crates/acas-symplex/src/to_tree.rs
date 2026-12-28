@@ -1,6 +1,6 @@
 //! Our AST → `symplex::tree::ExprTree`.
 
-use acas_expr::names::{TRANSPOSE_FUNCTION, is_piecewise_function};
+use acas_expr::names::{ATAN2, ROOT_OF, TRANSPOSE_FUNCTION, is_piecewise_function};
 use acas_expr::{Decimal, Expr, Head, Name, free_variable_names};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -206,14 +206,19 @@ fn node(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree, Co
         // The transpose has its own head; the engine carries it as an application of
         // [`TRANSPOSE_FUNCTION`], exactly as an `Fn` of that name was carried before.
         Head::Transpose => fn_node(&Name::new(TRANSPOSE_FUNCTION), children, indices),
-        Head::Call(name) => Ok(ExprTree::Apply {
-            name: match name.as_str() {
-                BINOMIAL => BINOMIAL_HELD,
-                other => other,
+        Head::Call(name) => {
+            if let Some(tree) = engine_node(name.as_str(), children, indices)? {
+                return Ok(tree);
             }
-            .to_owned(),
-            args: children_trees(children, indices)?,
-        }),
+            Ok(ExprTree::Apply {
+                name: match name.as_str() {
+                    BINOMIAL => BINOMIAL_HELD,
+                    other => other,
+                }
+                .to_owned(),
+                args: children_trees(children, indices)?,
+            })
+        }
         Head::Vector => Err(ConvertError::Unsupported(
             "vectors have no symplex tree (matrices are a separate type)".to_owned(),
         )),
@@ -246,8 +251,36 @@ fn relation(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree
     })
 }
 
-/// A built-in function: the piecewise pairs, `step`/`chi` as their sign expressions (see
-/// [`step_or_chi`]), the named one- and two-argument variants, n-ary min/max, a `comb`
+/// The engine nodes `RootOf(poly, index)`, `RootOf(poly, var, index)` and `Atan2(y, x)`,
+/// which have no built-in name, so they arrive as a function or, read from canonical text, as a
+/// call. `Ok(None)` for any other name or argument count.
+fn engine_node(
+    name: &str,
+    children: &[Expr],
+    indices: &[&str],
+) -> Result<Option<ExprTree>, ConvertError> {
+    let tree = |child| to_tree_in(child, indices).map(bx);
+    Ok(Some(match (name, children) {
+        (ROOT_OF, [poly, index]) => ExprTree::RootOf {
+            poly: tree(poly)?,
+            var: None,
+            index: tree(index)?,
+        },
+        (ROOT_OF, [poly, var, index]) => ExprTree::RootOf {
+            poly: tree(poly)?,
+            var: Some(tree(var)?),
+            index: tree(index)?,
+        },
+        (ATAN2, [y, x]) => ExprTree::Atan2 {
+            y: tree(y)?,
+            x: tree(x)?,
+        },
+        _ => return Ok(None),
+    }))
+}
+
+/// A function: the piecewise pairs, the nodes of [`engine_node`], `step`/`chi` as their sign
+/// expressions (see [`step_or_chi`]), the named one- and two-argument variants, n-ary min/max, a `comb`
 /// call with a variable as symplex's binomial, else `Apply`.
 fn fn_node(name: &Name, children: &[Expr], indices: &[&str]) -> Result<ExprTree, ConvertError> {
     if let Some(tree) = step_or_chi(name.as_str(), children, indices)? {
@@ -255,6 +288,9 @@ fn fn_node(name: &Name, children: &[Expr], indices: &[&str]) -> Result<ExprTree,
     }
     if is_piecewise_function(name.as_str()) {
         return piecewise(name, children, indices);
+    }
+    if let Some(tree) = engine_node(name.as_str(), children, indices)? {
+        return Ok(tree);
     }
     if let Some(mk) = one_arg_builtin(name.as_str())
         && let [child] = children

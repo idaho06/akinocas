@@ -17,7 +17,10 @@
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
-use crate::names::{DECLARATION_DOMAINS, DECLARATION_RANGE, is_binder_function, is_solve_function};
+use crate::free::free_variable_names;
+use crate::names::{
+    DECLARATION_DOMAINS, DECLARATION_RANGE, ROOT_OF, is_binder_function, is_solve_function,
+};
 
 /// One end of a declared interval: an exact number, or an infinite end.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -242,6 +245,12 @@ impl Head {
         )
     }
 
+    /// Whether a node with this head is a [`ROOT_OF`]: a call as read from canonical text, a
+    /// function as the engine builds it.
+    pub fn is_root_of(&self) -> bool {
+        matches!(self, Head::Fn(name) | Head::Call(name) if name.as_str() == ROOT_OF)
+    }
+
     /// Whether this head binds child 1 as a variable in child 0: `Diff`, `Integral`, `Limit`,
     /// `Sum`, `Product`, `Taylor`.
     ///
@@ -259,10 +268,11 @@ impl Head {
     }
 }
 
-/// The role a child of a binder node plays — a calculus binder ([`Head::is_binder`]) or a
-/// binder function application ([`is_binder_function`]): child 0 is the body the bound variable
-/// (child 1) is bound in, a `Limit`'s child 3 is the direction, and every other child (bounds,
-/// point, order, step) is outside the binding.
+/// The role a child of a binder node plays — a calculus binder ([`Head::is_binder`]), a
+/// binder function application ([`is_binder_function`]) or a [`ROOT_OF`]: child 0 is the body
+/// the variable is bound in, child 1 is that variable (except in the two-argument `RootOf`,
+/// which does not name it), a `Limit`'s child 3 is the direction, and every other child
+/// (bounds, point, order, step, root index) is outside the binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinderRole {
     /// Child 0: the body, in which the bound variable is bound.
@@ -304,8 +314,19 @@ impl Expr {
     /// `k`, and the body (child 0) treats it as bound. When child 1 is a vector of unknowns
     /// (`solve(eq, [x, y])`) there is no single bound variable; see
     /// [`Expr::bound_variables`].
+    ///
+    /// A [`ROOT_OF`] binds the variable of its polynomial: child 1 of `RootOf(p, x, k)`, and
+    /// in `RootOf(p, k)` the only variable of `p`, if it has just one.
     pub fn bound_variable(&self) -> Option<&Name> {
         match self {
+            Expr::Node(head, children) if head.is_root_of() => match children.as_slice() {
+                [_, Expr::Sym(name), _] => Some(name),
+                [polynomial, _] => {
+                    let variables = free_variable_names(polynomial);
+                    variables.first().copied().filter(|_| variables.len() == 1)
+                }
+                _ => None,
+            },
             Expr::Node(head, children) if binds_variable(head) => match children.get(1) {
                 Some(Expr::Sym(name)) => Some(name),
                 _ => None,
@@ -314,11 +335,31 @@ impl Expr {
         }
     }
 
+    /// Whether this node is an open binder — `diff`, `taylor` or an indefinite `int` — whose
+    /// value is again a function of its variable. Every other binder keeps its variable to
+    /// itself.
+    pub fn is_open_binder(&self) -> bool {
+        let Expr::Node(head, children) = self else {
+            return false;
+        };
+        match head {
+            Head::Diff | Head::Taylor => true,
+            Head::Integral => children.len() == 2,
+            Head::Fn(name) => match name.as_str() {
+                "diff" | "taylor" => true,
+                "int" => children.len() == 2,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     /// Every variable this node binds, when it is a binder — a calculus head
     /// ([`Head::is_binder`]) or a binder function application ([`is_binder_function`]): the one
     /// `Sym` in child 1 or, only for `solve` ([`is_solve_function`]), when child 1 is a
     /// `Vector` whose items are all `Sym`s (the unknowns of `solve(eq, [x, y])`), every one of
-    /// them. Empty when it is not a binder or child 1 is neither a `Sym` nor such a vector.
+    /// them. Empty when it is not a binder or child 1 is neither a `Sym` nor such a vector. A
+    /// `RootOf` binds the variable [`Expr::bound_variable`] gives.
     ///
     /// ```
     /// use acas_expr::{Expr, Head, Name, build};
@@ -401,6 +442,14 @@ impl Expr {
     /// ```
     pub fn binder_role(&self, child: usize) -> Option<BinderRole> {
         match self {
+            Expr::Node(head, children) if head.is_root_of() => {
+                self.bound_variable()?;
+                Some(match child {
+                    0 => BinderRole::Body,
+                    1 if children.len() == 3 => BinderRole::BoundVariable,
+                    _ => BinderRole::Outside,
+                })
+            }
             Expr::Node(head, _) if binds_variable(head) => Some(match child {
                 0 => BinderRole::Body,
                 1 => BinderRole::BoundVariable,

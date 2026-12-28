@@ -16,12 +16,11 @@ use symplex::expr::{Ex, SetEx};
 
 use crate::context::{free_names, to_ex};
 
-use super::conditions::{cut_by_domain, domain_sets, intersect_all};
+use super::conditions::{cut_by_domain, domain_sets, intersect_all, with_parameter_conditions};
 use super::declared::Declared;
-use super::inequality::{
-    SetPieces, cut_pieces, echo, pieces_answer, relation_context, relation_set,
-};
+use super::inequality::{SetPieces, cut_pieces, pieces_answer, relation_context, relation_set};
 use super::simplify::joined_options;
+use super::solve::echo;
 use super::solve::{NE_REFUSAL, SYSTEM_INEQUALITY_REFUSAL};
 
 /// Solves a lone chain `a < x < b` (any of the four kinds) as a relation system of one item,
@@ -32,6 +31,7 @@ pub(crate) fn solve_chain(
     asked: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
+    holds_where: &mut Vec<Expr>,
 ) -> EngineResponse {
     let Expr::Node(Head::Chain(_), children) = expr else {
         return Err(EngineError::Internal(
@@ -43,7 +43,7 @@ pub(crate) fn solve_chain(
             "solve: a chain has three parts".into(),
         ));
     }
-    solve_relations(expr, asked, vars, settings)
+    solve_relations(expr, asked, vars, settings, holds_where)
 }
 
 /// The body of a relation system, shared by [`solve_chain`] and the relation path of
@@ -52,12 +52,13 @@ pub(crate) fn solve_chain(
 /// domain condition sets of the items (see [`super::conditions::domain_sets`]), intersected
 /// and cut by the declared range of the unknown, give one result entry per piece; in several
 /// unknowns, the corner points of the region (see [`super::region`]). A relation symplex
-/// leaves unevaluated echoes `asked` as the single result, with no note or warning.
+/// leaves unevaluated echoes `asked` as the single result (see [`echo`]).
 pub(crate) fn solve_relations(
     whole: &Expr,
     asked: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
+    holds_where: &mut Vec<Expr>,
 ) -> EngineResponse {
     let items: &[Expr] = match whole {
         Expr::Node(Head::Vector, items) => items.as_slice(),
@@ -89,9 +90,22 @@ pub(crate) fn solve_relations(
     };
     // Several unknowns: the corner points of the region (see [`super::region`]).
     if unknowns.len() > 1 {
-        return super::region::solve_region(asked, items, &unknowns, settings);
+        let corners = super::region::solve_region(asked, items, &unknowns, settings);
+        return with_parameter_conditions(corners, whole, &unknowns, settings, holds_where);
     }
     let unknown = system_unknown(&unknowns, vars)?;
+    let pieces = system_pieces(whole, asked, items, unknown, settings);
+    with_parameter_conditions(pieces, whole, &[unknown], settings, holds_where)
+}
+
+/// The pieces of a relation system in one unknown: the relations' solution sets intersected.
+fn system_pieces(
+    whole: &Expr,
+    asked: &Expr,
+    items: &[Expr],
+    unknown: &str,
+    settings: &EvalSettings,
+) -> EngineResponse {
     let ctx = relation_context(whole, unknown, settings)?;
     let var = ctx.symbol(unknown);
     let declaration = Declared::of(settings, unknown);

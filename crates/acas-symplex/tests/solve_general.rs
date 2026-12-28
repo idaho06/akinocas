@@ -218,15 +218,13 @@ fn without_a_family_the_principal_solutions_carry_a_warning() {
 }
 
 #[test]
-fn an_echoed_equation_has_no_warning() {
+fn an_echoed_equation_keeps_the_warning_of_solve() {
     for text in ["cos(x) = x", "sin(x - pi/3) = cos(x)"] {
         let out = output(general(text));
-        assert_eq!(
-            out.results,
-            plain_solve(EvalSettings::default(), text).results,
-            "{text}"
-        );
-        assert_eq!(out.warning, None, "{text}");
+        let plain = plain_solve(EvalSettings::default(), text);
+        assert_eq!(out.results, plain.results, "{text}");
+        assert_eq!(out.warning, plain.warning, "{text}");
+        echoed(Ok(out));
     }
 }
 
