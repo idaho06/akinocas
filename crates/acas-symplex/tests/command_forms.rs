@@ -5,7 +5,10 @@
 mod common;
 use common::*;
 
-use acas_engine::{EngineError, EngineOp, EngineResponse, FactorAmount, SimplifyOptions};
+use acas_engine::{
+    AngleUnit, EngineError, EngineOp, EngineResponse, EvalSettings, FactorAmount, SimplifyOptions,
+};
+use acas_expr::Name;
 
 fn run_simplify(text: &str) -> EngineResponse {
     run_default(EngineOp::Simplify {
@@ -308,4 +311,104 @@ fn check_evaluates_iterate() {
 fn solve_leaves_an_iterate_it_cannot_evaluate() {
     let text = solve("iterate(int(x^x, x), x, t, 1) = 8", "t");
     assert!(text.contains("iterate"), "{text}");
+}
+
+// ---- warnings from inside a command ----
+
+/// The warning of an integral whose constant factor hides a divergence.
+const DIVERGES: &str = "the integral diverges at t = 0 for a nonzero constant factor";
+
+/// The warning of a successful Simplify.
+fn warning(text: &str, settings: EvalSettings) -> Option<String> {
+    let op = EngineOp::Simplify {
+        expr: typed(text),
+        options: SimplifyOptions::default(),
+    };
+    match run(op, settings) {
+        Ok(output) => output.warning,
+        Err(error) => panic!("{text}: {error:?}"),
+    }
+}
+
+/// The warning of a successful `solve` command.
+fn solve_command_warning(text: &str, vars: &[&str], settings: EvalSettings) -> Option<String> {
+    let op = EngineOp::Solve {
+        expr: typed(text),
+        vars: vars.iter().map(|var| Name::new(*var)).collect(),
+    };
+    match run(op, settings) {
+        Ok(output) => output.warning,
+        Err(error) => panic!("{text}: {error:?}"),
+    }
+}
+
+#[test]
+fn a_solve_call_keeps_the_calculus_warnings_of_its_equation() {
+    let text = "solve(x*int(a/t^2, t, -1, 1) = 0, x)";
+    assert_eq!(warning(text, Default::default()).as_deref(), Some(DIVERGES));
+}
+
+#[test]
+fn a_generator_keeps_the_warning_of_a_term_an_infinity_absorbs() {
+    for text in [
+        "vector(k*int(1/t^2, t, -1, 1) + int(a/t^2, t, -1, 1), k, 1, 2)",
+        "iterate(int(1/t^2, t, -1, 1) + int(a/t^2, t, -1, 1), u, 0, 1)",
+        "iterates(int(1/t^2, t, -1, 1) + int(a/t^2, t, -1, 1), u, 0, 1)",
+    ] {
+        assert_eq!(
+            warning(text, Default::default()).as_deref(),
+            Some(DIVERGES),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn an_optimization_call_keeps_the_calculus_warnings_of_its_constraints() {
+    let text = "maximize(u, [u <= 1 + 0 int(a/t^2, t, -1, 1)])";
+    assert_eq!(warning(text, Default::default()).as_deref(), Some(DIVERGES));
+}
+
+#[test]
+fn a_solve_call_keeps_the_parameter_warning_of_the_solve_command() {
+    let degrees = EvalSettings {
+        angle_unit: AngleUnit::Degree,
+        ..Default::default()
+    };
+    for (equation, vars, settings) in [
+        (
+            "[a x + y = 1, x + a y = 1]",
+            &["x", "y"][..],
+            EvalSettings::default(),
+        ),
+        ("[x + y = 1, x + y = a]", &["x", "y"], Default::default()),
+        ("a x = a", &["x"], Default::default()),
+        ("sin(a) x = sin(a)", &["x"], degrees),
+    ] {
+        let expected = solve_command_warning(equation, vars, settings.clone());
+        assert!(expected.is_some(), "{equation}");
+        let nested = format!("solve({equation}, [{}])", vars.join(", "));
+        assert_eq!(warning(&nested, settings), expected, "{nested}");
+    }
+}
+
+#[test]
+fn a_solve_call_says_nothing_about_an_index_bound_around_it() {
+    assert_eq!(
+        warning("vector(solve(k x = k, x), k, 1, 3)", Default::default()),
+        None
+    );
+}
+
+#[test]
+fn a_repeated_warning_is_given_once() {
+    let text = "vector(solve(x*int(a/t^2, t, -1, 1) = 0, x), k, 1, 3)";
+    assert_eq!(warning(text, Default::default()).as_deref(), Some(DIVERGES));
+}
+
+#[test]
+fn a_generator_names_at_most_three_distinct_warnings() {
+    let text = "vector(int(1/t^2, t, -1, 1) + int(a/(t - k/10)^2, t, -1, 1), k, 1, 5)";
+    let warning = warning(text, Default::default()).expect("a warning");
+    assert_eq!(warning.split("; ").count(), 3, "{warning}");
 }
