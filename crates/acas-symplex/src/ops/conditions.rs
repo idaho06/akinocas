@@ -5,9 +5,10 @@
 //! trigonometric pole — is left out for every unknown, declared or not. [`super::declared`]
 //! evaluates the conditions at the candidate values, in the context the solutions were
 //! computed in, keeping only a condition whose argument holds an unknown — one on parameters
-//! alone says nothing about the solutions. A binder's body over its bound variable and a
-//! `piecewise` value branch are skipped: their conditions hold per iteration or per branch,
-//! not for the whole equation.
+//! alone says nothing about the solutions. An equation that simplifies to an identity answers
+//! the values where the typed equation holds, read off these conditions (see
+//! [`super::solve`]). A binder's body over its bound variable and a `piecewise` value branch
+//! are skipped: their conditions hold per iteration or per branch, not for the whole equation.
 
 use acas_expr::ast::BinderRole;
 use acas_expr::build::{add, func, int, neg, pow};

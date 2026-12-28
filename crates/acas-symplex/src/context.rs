@@ -637,6 +637,9 @@ pub(crate) fn result_to_degrees(
         return to_degrees(expr, radian);
     }
     if let Expr::Node(head, children) = expr {
+        if let Some(entry) = identity_entry_to_degrees(head, children, rescaled, radian) {
+            return entry;
+        }
         if let Some(piece) = solution_piece_to_degrees(head, children, rescaled, radian) {
             return piece;
         }
@@ -651,6 +654,52 @@ pub(crate) fn result_to_degrees(
         }
     }
     other_result_to_degrees(expr, rescaled, radian)
+}
+
+/// An identity's answer `unknown = piecewise(@1, condition)` converted back: the unknown and
+/// the arbitrary constant stay plain, and the condition converts like any result, with the
+/// constant counting as a rescaled variable when the unknown is one — it stands where the
+/// unknown stood in the request's radians form, so the condition reads as typed. Any other
+/// node is `None`.
+fn identity_entry_to_degrees(
+    head: &Head,
+    children: &[Expr],
+    rescaled: &BTreeSet<String>,
+    radian: &EvalSettings,
+) -> Option<Expr> {
+    let (Head::Eq, [left, right]) = (head, children) else {
+        return None;
+    };
+    let Expr::Sym(unknown) = left else {
+        return None;
+    };
+    let Expr::Node(piecewise, arguments) = right else {
+        return None;
+    };
+    if !ops::piecewise::is_piecewise_head(piecewise) {
+        return None;
+    }
+    let [value, condition] = arguments.as_slice() else {
+        return None;
+    };
+    let Expr::Sym(constant) = value else {
+        return None;
+    };
+    if !acas_expr::lexer::is_arbitrary_constant(constant.as_str()) {
+        return None;
+    }
+    let mut inner = rescaled.clone();
+    if rescaled.contains(unknown.as_str()) {
+        inner.insert(constant.as_str().to_owned());
+    }
+    let condition = result_to_degrees(condition, &inner, radian);
+    Some(Expr::Node(
+        Head::Eq,
+        vec![
+            left.clone(),
+            Expr::Node(piecewise.clone(), vec![value.clone(), condition]),
+        ],
+    ))
 }
 
 /// A solution piece converted back: a relation whose left side is the bare rescaled unknown,

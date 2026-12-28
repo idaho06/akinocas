@@ -1,6 +1,8 @@
 //! Solve: one entry per solution. A linear system is answered with its generic solution —
 //! unique, parametric with the free unknowns as arbitrary constants `@1`, `@2`, …, or
-//! inconsistent — and a single equation that is an identity answers `unknown = @1`. A solution
+//! inconsistent — and a single equation that is an identity answers the values where the typed
+//! equation holds: the domain as interval pieces when a real condition applies, otherwise one
+//! entry naming the excluded values, and `unknown = @1` when there are none. A solution
 //! outside what the request declares for its unknown, or where the typed equation is not real
 //! for an unknown declared real or narrower, is left out and counted in the message (see
 //! [`super::declared`], [`super::conditions`]). A lone inequality is solved piece by piece
@@ -13,9 +15,9 @@ use acas_engine::{
     Capability, Domain, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind,
     SimplifyOptions,
 };
-use acas_expr::build::{add, div, eq, int, mul, neg, node, sym, vector};
-use acas_expr::names::ANGLE_FUNCTIONS;
-use acas_expr::{Expr, Head, Name};
+use acas_expr::build::{add, div, eq, func, int, mul, neg, node, sym, vector};
+use acas_expr::names::{ANGLE_FUNCTIONS, PIECEWISE_FUNCTION};
+use acas_expr::{Expr, Head, Name, substitute};
 use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::context::Context;
@@ -24,7 +26,9 @@ use symplex::expr::Ex;
 use symplex::polysys::{LinearSolution, linsolve, solve_system_ex};
 
 use super::angle_scale::AngleScale;
-use super::declared::{Declared, check_solutions, declared_answer};
+use super::conditions::{self, Condition};
+use super::declared::{Declared, check_solutions, could_not_check_domain, declared_answer};
+use super::inequality::{condition_sets, intersect_all, pieces_answer, relation_context};
 use crate::context::{
     declare, declare_except, declare_forced, free_names, from_ex, has_free_variable, math,
     new_context, single_var, target_vars, to_ex,
@@ -377,9 +381,8 @@ pub(crate) fn single_analysis(
 /// anything else, a lone chain to [`super::inequality_system::solve_chain`] (from [`run`]);
 /// `≠` is refused (see [`equation`]). The equation and its context are built by
 /// [`build_equation`]: the unknown is declared complex in either domain, so its complex roots
-/// are found in the real domain too. An identity — an equation
-/// that simplifies to `0 = 0` — is every value of the unknown and answers one result
-/// `unknown = @1`.
+/// are found in the real domain too. An identity — an equation that simplifies to `0 = 0` —
+/// answers the values where the typed equation holds (see [`identity_answer`]).
 /// Every root gives one `unknown = root` result, in symplex's order; no solution gives an empty
 /// result with a note. The roots are answered through what the request declares for the unknown
 /// (see [`super::declared`]). When symplex refuses the equation (`ComputationFailed` — a cubic or
@@ -423,13 +426,9 @@ pub(crate) fn solve_equation(
     let var = &built.var;
     let real_abs = built.real_abs;
     let simplified = equation_ex.simplify();
-    // An identity `0 = 0` holds for every value of the unknown: one result `unknown = @1`.
+    // An identity `0 = 0` answers the values of the unknown where the typed equation holds.
     if simplified.is_zero_structural() {
-        return Ok(EngineOutput {
-            results: vec![solution_entry(unknown, &ctx.symbol("@1"))?],
-            note: None,
-            warning: None,
-        });
+        return identity_answer(expr, unknown, settings);
     }
     let roots = match found_roots(equation_ex, var)? {
         Some(roots) => roots,
@@ -469,6 +468,120 @@ pub(crate) fn solve_equation(
         built.var,
     ));
     response
+}
+
+/// The answer of an identity — an equation whose simplified form is structurally zero: the
+/// values of the unknown where the typed equation holds, read off its conditions (see
+/// [`super::conditions`]). A real condition applies only when the request declares the
+/// unknown real or narrower, a defined one always; a condition on parameters alone says
+/// nothing about the unknown. When a real condition applies, the answer is the domain as
+/// interval pieces, like an inequality's (see [`super::inequality`]): the intersection of
+/// every applicable condition set, with the warning when one cannot be listed. Otherwise the
+/// answer names the excluded values (see [`identity_exclusions`]), and with nothing left to
+/// exclude, every value: `unknown = @1`.
+fn identity_answer(expr: &Expr, unknown: &str, settings: &EvalSettings) -> EngineResponse {
+    let collected = conditions::of(expr);
+    let holds_unknown = |condition: &&Condition| free_names(&condition.argument).contains(unknown);
+    // Real conditions apply only to an unknown declared real or narrower.
+    let real: Vec<&Condition> = if Declared::of(settings, unknown).is_some() {
+        collected.real.iter().filter(holds_unknown).collect()
+    } else {
+        Vec::new()
+    };
+    let defined: Vec<&Condition> = collected.defined.iter().filter(holds_unknown).collect();
+    if !real.is_empty() {
+        let ctx = relation_context(expr, unknown, settings)?;
+        let var = ctx.symbol(unknown);
+        let (sets, warning) = condition_sets(
+            real.iter().copied().chain(defined.iter().copied()),
+            &ctx,
+            &var,
+            unknown,
+        )?;
+        let set = intersect_all(ctx.reals(), &sets);
+        if !set.has_unevaluated()
+            && let Some(pieces) = set.as_intervals()
+        {
+            return pieces_answer(unknown, &pieces, warning, &ctx);
+        }
+        // The domain gives no pieces: answer the exclusions with the domain warning.
+        return identity_exclusions(unknown, settings, &defined, Some(could_not_check_domain()));
+    }
+    identity_exclusions(unknown, settings, &defined, None)
+}
+
+/// The exclusions answer of an identity (see [`identity_answer`]): one entry
+/// `unknown = piecewise(@1, D /= 0)`, `D` the excluded arguments multiplied in collection
+/// order, each with the unknown replaced by `@1` — duplicates and arguments that can never
+/// vanish dropped (see [`never_vanishes`]) — or `unknown = @1` when nothing is left.
+/// `warning` rides along.
+fn identity_exclusions(
+    unknown: &str,
+    settings: &EvalSettings,
+    defined: &[&Condition],
+    warning: Option<String>,
+) -> EngineResponse {
+    let mut arguments: Vec<&Expr> = Vec::new();
+    for condition in defined {
+        let argument = &condition.argument;
+        if arguments.contains(&argument) {
+            continue;
+        }
+        if never_vanishes(argument, unknown, settings) {
+            continue;
+        }
+        arguments.push(argument);
+    }
+    if arguments.is_empty() {
+        return Ok(EngineOutput {
+            results: vec![eq(sym(unknown), sym("@1"))],
+            note: None,
+            warning,
+        });
+    }
+    let constant = sym("@1");
+    let factors: Vec<Expr> = arguments
+        .iter()
+        .map(|argument| substitute(argument, &[(sym(unknown), constant.clone())]))
+        .collect();
+    let excluded = match factors.as_slice() {
+        [only] => only.clone(),
+        _ => mul(factors),
+    };
+    let condition = node(Head::Ne, vec![excluded, int(0)]);
+    Ok(EngineOutput {
+        results: vec![eq(
+            sym(unknown),
+            func(PIECEWISE_FUNCTION, vec![constant, condition]),
+        )],
+        note: None,
+        warning,
+    })
+}
+
+/// Whether the exclusion `argument /= 0` can never vanish, so it drops out of an identity's
+/// answer: a constant, or — in the real domain — an argument whose zero set over the reals is
+/// decided empty, such as `x^2 + 1`. An argument that cannot be decided — `tan(x)`, `cos(x)`,
+/// one that does not convert — stays.
+fn never_vanishes(argument: &Expr, unknown: &str, settings: &EvalSettings) -> bool {
+    if settings.domain != Domain::Real && free_names(argument).contains(unknown) {
+        // Outside the real domain only a constant drops out.
+        return false;
+    }
+    let ctx = new_context();
+    if declare_forced(&ctx, argument, settings, unknown, &[Assumption::Real]).is_err() {
+        return false;
+    }
+    let Ok(argument_ex) = to_ex(&ctx, argument) else {
+        return false;
+    };
+    let zeros = argument_ex.solve_as_set(&ctx.symbol(unknown)).simplify();
+    let over = if settings.domain == Domain::Real {
+        ctx.reals().intersection(&zeros).simplify()
+    } else {
+        zeros
+    };
+    over.is_empty() == Some(true)
 }
 
 /// The roots of `equation_ex = 0`, empty when there is no solution. `None` when symplex

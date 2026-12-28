@@ -17,6 +17,7 @@ use symplex::context::Context;
 use symplex::expr::{Ex, ExprType, SetEx};
 
 use crate::context::{free_names, from_ex, to_ex};
+use crate::present::present;
 
 use super::conditions::{self, Condition, Kind};
 use super::simplify::joined_warnings;
@@ -484,7 +485,9 @@ impl Checked {
 /// conditions — each only on the candidates the earlier ones keep, so a candidate left out is
 /// counted by one check only. The realness conditions apply only where their argument holds a
 /// declared unknown; the definedness conditions apply where their argument holds any unknown,
-/// declared or not — one on parameters alone says nothing about the solutions. One declared
+/// declared or not — one on parameters alone says nothing about the solutions. A defined
+/// condition that a staying candidate's arbitrary constants leave undecided and that can
+/// vanish (see [`can_vanish`]) adds the warning naming where the answer holds. One declared
 /// unknown names its own declaration in the messages, two or more read `the declared domains`.
 pub(crate) fn check_solutions(
     ctx: &Context,
@@ -534,6 +537,10 @@ pub(crate) fn check_solutions(
     let mut keep = Vec::with_capacity(candidates.len());
     let mut undecided = false;
     let mut domain_undecided = false;
+    // The substituted arguments of the defined conditions a staying candidate leaves
+    // undecided on its arbitrary constants and that can vanish — what the answer holds only
+    // where they are nonzero.
+    let mut held_conditions: Vec<Ex> = Vec::new();
     let mut left_out = LeftOut {
         declared: 0,
         undefined: 0,
@@ -570,9 +577,10 @@ pub(crate) fn check_solutions(
                 .iter()
                 .map(|(name, value)| (ctx.symbol(name), (*value).clone()))
                 .collect();
-            for (class, count) in [
-                (&defined, &mut left_out.undefined),
-                (&applicable, &mut left_out.conditions),
+            let mut held: Vec<Ex> = Vec::new();
+            for (class, count, defined_class) in [
+                (&defined, &mut left_out.undefined, true),
+                (&applicable, &mut left_out.conditions, false),
             ] {
                 if !stays {
                     break;
@@ -584,13 +592,26 @@ pub(crate) fn check_solutions(
                             break;
                         }
                         Verdict::Holds => {}
-                        Verdict::UndecidedConstant => candidate_undecided = true,
+                        Verdict::UndecidedConstant(value) => {
+                            candidate_undecided = true;
+                            // A defined condition the arbitrary constants leave undecided and
+                            // that can vanish names where the answer holds.
+                            if defined_class
+                                && can_vanish(&value, settings)
+                                && !held.contains(&value)
+                            {
+                                held.push(value);
+                            }
+                        }
                         Verdict::UndecidedDomain => candidate_domain_undecided = true,
                     }
                 }
                 if !stays {
                     *count += 1;
                 }
+            }
+            if stays {
+                held_conditions.extend(held);
             }
         } else {
             left_out.declared += 1;
@@ -625,6 +646,20 @@ pub(crate) fn check_solutions(
     }
     if domain_undecided {
         warnings.push(could_not_check_domain());
+    }
+    if !held_conditions.is_empty() {
+        let printed = held_conditions
+            .iter()
+            .filter_map(|value| {
+                from_ex(value)
+                    .ok()
+                    .map(|expr| format!("{} /= 0", print_canonical(&present(expr))))
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        if !printed.is_empty() {
+            warnings.push(format!("holds only where {printed}"));
+        }
     }
     Checked {
         keep,
@@ -663,8 +698,9 @@ enum Verdict {
     Holds,
     /// The condition is certainly broken: the candidate is left out.
     Broken,
-    /// Undecided, the value holding an arbitrary constant: the declaration's own handling.
-    UndecidedConstant,
+    /// Undecided, the value holding an arbitrary constant: the declaration's own handling. The
+    /// value rides along, for the defined class's warning of where the answer holds.
+    UndecidedConstant(Ex),
     /// Undecided otherwise — an integer parameter `@n1` above all: the candidate stays with
     /// the domain warning.
     UndecidedDomain,
@@ -754,7 +790,7 @@ fn condition_verdict(
         parameter |= !unknowns.contains(name.as_str());
     }
     if constant {
-        return Verdict::UndecidedConstant;
+        return Verdict::UndecidedConstant(value);
     }
     if integer_parameter {
         return Verdict::UndecidedDomain;
@@ -763,6 +799,30 @@ fn condition_verdict(
         return Verdict::Holds;
     }
     Verdict::UndecidedDomain
+}
+
+/// Whether the substituted condition argument `value` can vanish for some value of the
+/// arbitrary constants it holds: not proven nonzero for every value. The proof is a zero set
+/// decided empty — in one of the constants, over the reals in the real domain — so an
+/// argument that cannot be decided counts as able to vanish.
+fn can_vanish(value: &Ex, settings: &EvalSettings) -> bool {
+    let ctx = value.context();
+    let proven = value.free_symbols().iter().any(|symbol| {
+        let Ok(Expr::Sym(name)) = from_ex(symbol) else {
+            return false;
+        };
+        if !acas_expr::lexer::is_arbitrary_constant(name.as_str()) {
+            return false;
+        }
+        let zeros = value.solve_as_set(symbol).simplify();
+        let over = if settings.domain == Domain::Real {
+            ctx.reals().intersection(&zeros).simplify()
+        } else {
+            zeros
+        };
+        over.is_empty() == Some(true)
+    });
+    !proven
 }
 
 /// The values of one unknown answered through the request's declaration of it and the

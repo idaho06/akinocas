@@ -20,7 +20,7 @@ use crate::context::{
 };
 use crate::present::{infinity, present};
 
-use super::conditions::{self, Kind};
+use super::conditions::{self, Condition, Kind};
 use super::declared::{Declared, could_not_check_domain, range_relation};
 use super::simplify::joined_options;
 use super::solve::{no_solutions, solution_entry, unknown_of};
@@ -62,10 +62,7 @@ pub(crate) fn relation_set(f: &Ex, var: &Ex, head: &Head) -> Result<SetEx, Engin
 
 /// The domain conditions of the typed expression as sets to cut the solution set by, and the
 /// warning when one could not be listed. An inequality is read over the reals, so both
-/// condition classes apply, declared or not: each condition whose argument holds the unknown
-/// gives a set when symplex can list it as intervals. A condition on parameters alone says
-/// nothing about the solutions and is ignored; one symplex cannot list is skipped and
-/// reported, so the answer keeps its pieces with a warning rather than turning into an echo.
+/// condition classes apply, declared or not (see [`condition_sets`]).
 pub(crate) fn domain_sets(
     expr: &Expr,
     ctx: &Context,
@@ -73,9 +70,29 @@ pub(crate) fn domain_sets(
     unknown: &str,
 ) -> Result<(Vec<SetEx>, Option<String>), EngineError> {
     let collected = conditions::of(expr);
+    condition_sets(
+        collected.real.iter().chain(collected.defined.iter()),
+        ctx,
+        var,
+        unknown,
+    )
+}
+
+/// The given conditions as sets to cut a solution set by, and the warning when one could not
+/// be listed: each condition whose argument holds the unknown gives a set when symplex can
+/// list it as intervals — `> 0` for a positive argument, `>= 0` for a non-negative one, the
+/// reals without its zeros for a nonzero one. A condition on parameters alone says nothing
+/// about the solutions and is ignored; one symplex cannot list is skipped and reported, so
+/// the answer keeps its pieces with a warning rather than turning into an echo.
+pub(crate) fn condition_sets<'a>(
+    conditions: impl Iterator<Item = &'a Condition>,
+    ctx: &Context,
+    var: &Ex,
+    unknown: &str,
+) -> Result<(Vec<SetEx>, Option<String>), EngineError> {
     let mut sets = Vec::new();
     let mut skipped = false;
-    for condition in collected.real.iter().chain(collected.defined.iter()) {
+    for condition in conditions {
         if !free_names(&condition.argument).contains(unknown) {
             continue;
         }
