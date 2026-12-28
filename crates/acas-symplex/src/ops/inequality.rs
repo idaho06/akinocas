@@ -21,8 +21,8 @@ use crate::context::{
 use crate::present::{infinity, present};
 
 use super::conditions::{self, Kind};
-use super::declared::{Declared, could_not_check_against, range_relation};
-use super::simplify::joined_warnings;
+use super::declared::{Declared, could_not_check_domain, range_relation};
+use super::simplify::joined_options;
 use super::solve::{no_solutions, solution_entry, unknown_of};
 
 /// The context for solving relations in `unknown`: a fresh context where the unknown is real
@@ -63,12 +63,9 @@ pub(crate) fn relation_set(f: &Ex, var: &Ex, head: &Head) -> Result<SetEx, Engin
 /// The domain conditions of the typed expression as sets to cut the solution set by, and the
 /// warning when one could not be listed. An inequality is read over the reals, so both
 /// condition classes apply, declared or not: each condition whose argument holds the unknown
-/// gives a set — the relation's solution set for `>` and `>=` (see [`relation_set`]), the
-/// real line minus the argument's roots for `/= 0` — when symplex can list it as intervals. A
-/// condition on parameters alone says nothing about the solutions and is ignored; one whose
-/// set symplex cannot list — infinitely many roots, an unevaluated part, a parameter that
-/// leaves it undecided — is skipped and reported, so the answer keeps its pieces with a
-/// warning rather than turning into an echo.
+/// gives a set when symplex can list it as intervals. A condition on parameters alone says
+/// nothing about the solutions and is ignored; one symplex cannot list is skipped and
+/// reported, so the answer keeps its pieces with a warning rather than turning into an echo.
 pub(crate) fn domain_sets(
     expr: &Expr,
     ctx: &Context,
@@ -98,8 +95,18 @@ pub(crate) fn domain_sets(
         }
         sets.push(set);
     }
-    let warning = skipped.then(|| could_not_check_against("the domain of the equation"));
+    let warning = skipped.then(could_not_check_domain);
     Ok((sets, warning))
+}
+
+/// The intersection of `base` with each of `sets`, simplified: one solution set cut by every
+/// other.
+pub(crate) fn intersect_all(base: SetEx, sets: &[SetEx]) -> SetEx {
+    let mut combined = base;
+    for set in sets {
+        combined = combined.intersection(set);
+    }
+    combined.simplify()
 }
 
 /// The outcome of cutting a solution set by the declared range of the unknown.
@@ -153,9 +160,8 @@ pub(crate) fn cut_pieces(set: &SetEx, declaration: Option<&Declared>, ctx: &Cont
 /// [`linear_or_echo`]), and echoes the inequality as typed when that does not apply (see
 /// [`echo`]). An answer given without the range cut into it warns that not every solution was
 /// checked against it, when the declaration narrows the unknown (see
-/// [`Declared::could_not_check_warning`]); a domain condition symplex cannot list as intervals
-/// is skipped with the warning that not every solution was checked against the domain of the
-/// equation; the echo carries none.
+/// [`Declared::could_not_check_warning`]); a domain condition symplex cannot list is skipped
+/// with the domain warning (see [`domain_sets`]); the echo carries none.
 pub(crate) fn solve_inequality(
     expr: &Expr,
     vars: &[Name],
@@ -177,32 +183,22 @@ pub(crate) fn solve_inequality(
     let var = ctx.symbol(unknown);
     let set = relation_set(&f, &var, head)?;
     let declaration = Declared::of(settings, unknown);
-    // The domain conditions of the typed expression cut the solution set before the declared
-    // range does; a set symplex cannot solve leaves the answer to the existing fallback.
+    // The domain conditions cut the set before the declared range does; an unevaluated set
+    // skips the cut — the fallback answer never reads the set.
     let (set, domain_warning) = if set.has_unevaluated() {
         (set, None)
     } else {
-        let (domain_sets, domain_warning) = domain_sets(expr, &ctx, &var, unknown)?;
-        let mut set = set;
-        for domain_set in &domain_sets {
-            set = set.intersection(domain_set);
-        }
-        (set.simplify(), domain_warning)
-    };
-    let combine = |warning: Option<String>| {
-        joined_warnings(
-            &[warning, domain_warning]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>(),
-        )
+        let (cuts, domain_warning) = domain_sets(expr, &ctx, &var, unknown)?;
+        (intersect_all(set, &cuts), domain_warning)
     };
     match cut_pieces(&set, declaration.as_ref(), &ctx) {
         SetPieces::Pieces(pieces, warning) => {
-            pieces_answer(unknown, &pieces, combine(warning), &ctx)
+            let warning = joined_options([warning, domain_warning]);
+            pieces_answer(unknown, &pieces, warning, &ctx)
         }
         SetPieces::Unevaluated(warning) => {
-            linear_or_echo(expr, &f, &var, unknown, head.clone(), combine(warning))
+            let warning = joined_options([warning, domain_warning]);
+            linear_or_echo(expr, &f, &var, unknown, head.clone(), warning)
         }
     }
 }

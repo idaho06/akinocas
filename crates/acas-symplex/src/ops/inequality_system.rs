@@ -18,9 +18,10 @@ use crate::context::{free_names, to_ex};
 
 use super::declared::Declared;
 use super::inequality::{
-    SetPieces, cut_pieces, domain_sets, echo, pieces_answer, relation_context, relation_set,
+    SetPieces, cut_pieces, domain_sets, echo, intersect_all, pieces_answer, relation_context,
+    relation_set,
 };
-use super::simplify::joined_warnings;
+use super::simplify::joined_options;
 use super::solve::{NE_REFUSAL, SYSTEM_INEQUALITY_REFUSAL};
 
 /// Solves a lone chain `a < x < b` (any of the four kinds) as a relation system of one item,
@@ -119,19 +120,10 @@ pub(crate) fn solve_relations(
             "solve: a relation system has no relation".into(),
         ));
     };
-    let mut combined = first.clone();
-    for set in rest {
-        combined = combined.intersection(set);
-    }
-    let combined = combined.simplify();
+    let combined = intersect_all(first.clone(), rest);
     match cut_pieces(&combined, declaration.as_ref(), &ctx) {
         SetPieces::Pieces(pieces, warning) => {
-            let warning = joined_warnings(
-                &[warning, domain_warning]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>(),
-            );
+            let warning = joined_options([warning, domain_warning]);
             pieces_answer(unknown, &pieces, warning, &ctx)
         }
         SetPieces::Unevaluated(_) => echo(asked),

@@ -292,6 +292,11 @@ pub(crate) fn could_not_check_against(outside: &str) -> String {
     format!("could not check every solution against {outside}")
 }
 
+/// The warning that not every solution could be checked against the domain of the equation.
+pub(crate) fn could_not_check_domain() -> String {
+    could_not_check_against("the domain of the equation")
+}
+
 impl Words {
     /// The warning that not every solution could be checked against the declaration.
     fn could_not_check(&self) -> String {
@@ -619,7 +624,7 @@ pub(crate) fn check_solutions(
         warnings.push(words.could_not_check());
     }
     if domain_undecided {
-        warnings.push(could_not_check_against("the domain of the equation"));
+        warnings.push(could_not_check_domain());
     }
     Checked {
         keep,
