@@ -7,9 +7,10 @@
 //! [`evaluate`] on the request's expression first (see [`crate::engine`]), so a command is its
 //! value by the time the operation maps over the expression: `vector` and `iterates` build
 //! their literal list, `iterate` its one term, `solve` its list of solutions, `factor` /
-//! `expand` their one result expression, and `maximize`/`minimize` their answer, whose note
-//! the walk collects in `notes` — the channel the expression form otherwise lacks — for the
-//! engine to hand to the output. Simplify runs the walk in two phases (see
+//! `expand` their one result expression, and `maximize`/`minimize` their answer. The notes and
+//! warnings of the `solve`, `maximize` and `minimize` calls the walk evaluates are collected in
+//! `remarks` — the channel the expression form otherwise lacks — for the engine to hand to the
+//! output. Simplify runs the walk in two phases (see
 //! [`EvalMode::DeferFactor`]): its first phase keeps a `factor` call that sits outside every
 //! command argument as a call, so the Simplify that follows treats it as an unknown function
 //! of its simplified argument and keeps its value, and its second phase — after the Simplify,
@@ -76,18 +77,27 @@ impl EvalMode {
     }
 }
 
+/// The notes and warnings the walk collects from the command calls it evaluates — a solve
+/// call's warning and note, an optimization call's note — which the expression form has no
+/// channel for; the engine hands them to the operation's output.
+#[derive(Default)]
+pub(crate) struct Remarks {
+    pub(crate) notes: Vec<String>,
+    pub(crate) warnings: Vec<String>,
+}
+
 /// Replaces every evaluable command node of `expr` by its value, walking bottom-up (children
 /// first); every other node keeps its shape with its children evaluated. An expression with
-/// no command is returned as it is, without rebuilding it. The notes of the optimization
-/// calls the walk evaluates are collected in `notes`.
+/// no command is returned as it is, without rebuilding it. The notes and warnings of the
+/// command calls the walk evaluates are collected in `remarks`.
 pub(crate) fn evaluate(
     expr: &Expr,
     settings: &EvalSettings,
     mode: EvalMode,
-    notes: &mut Vec<String>,
+    remarks: &mut Remarks,
 ) -> Result<Expr, EngineError> {
     if contains_command(expr) {
-        walk(expr, settings, mode, false, notes)
+        walk(expr, settings, mode, false, remarks)
     } else {
         Ok(expr.clone())
     }
@@ -131,14 +141,14 @@ fn is_command(name: &str) -> bool {
 /// The recursive worker of [`evaluate`]: `inside_command` says whether `expr` sits inside an
 /// argument of a command form, which is where a `factor` call is still evaluated in Simplify's
 /// first phase — only a `factor` outside every command argument is kept as a call there. A
-/// command call goes to its evaluator with its evaluated arguments; `None` — the shape does
-/// not fit — leaves the rebuilt call as it is.
+/// command call goes to its evaluator with its evaluated arguments and `remarks`; `None` — the
+/// shape does not fit — leaves the rebuilt call as it is.
 fn walk(
     expr: &Expr,
     settings: &EvalSettings,
     mode: EvalMode,
     inside_command: bool,
-    notes: &mut Vec<String>,
+    remarks: &mut Remarks,
 ) -> Result<Expr, EngineError> {
     let Expr::Node(head, children) = expr else {
         return Ok(expr.clone());
@@ -147,7 +157,7 @@ fn walk(
         inside_command || matches!(head, Head::Fn(name) if is_command(name.as_str()));
     let children = children
         .iter()
-        .map(|child| walk(child, settings, mode, child_inside_command, notes))
+        .map(|child| walk(child, settings, mode, child_inside_command, remarks))
         .collect::<Result<Vec<_>, EngineError>>()?;
     let node = Expr::Node(head.clone(), children);
     let value = if let Expr::Node(Head::Fn(name), children) = &node {
@@ -160,15 +170,21 @@ fn walk(
                 "vector" => eval_vector(children, settings)?,
                 "iterate" => super::iterates::eval_iterate(children, settings)?,
                 "iterates" => super::iterates::eval_iterates(children, settings, mode)?,
-                "solve" => super::commands::eval_solve(children, settings)?,
+                "solve" => super::commands::eval_solve(children, settings, remarks)?,
                 "factor" => super::commands::eval_factor(children, settings)?,
                 "expand" => super::commands::eval_expand(children, settings)?,
-                "maximize" => {
-                    super::optimize::eval(children, settings, Direction::Maximize, notes)?
-                }
-                "minimize" => {
-                    super::optimize::eval(children, settings, Direction::Minimize, notes)?
-                }
+                "maximize" => super::optimize::eval(
+                    children,
+                    settings,
+                    Direction::Maximize,
+                    &mut remarks.notes,
+                )?,
+                "minimize" => super::optimize::eval(
+                    children,
+                    settings,
+                    Direction::Minimize,
+                    &mut remarks.notes,
+                )?,
                 _ => None,
             }
         }

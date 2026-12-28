@@ -59,7 +59,7 @@ pub(crate) fn eval(
     };
     // The operand passes first: a vector relation such as `A . [x, y] <= b` reads element by
     // element only once the dot product is its vector. The calculus warnings have no channel
-    // here, as the solve call has none.
+    // here.
     let objective = super::evaluate_operands(objective, settings, Some(&mut Vec::new()))?;
     let constraints = super::evaluate_operands(constraints, settings, Some(&mut Vec::new()))?;
     // The constraints as items: a vector's entries, or the one relation or chain itself.

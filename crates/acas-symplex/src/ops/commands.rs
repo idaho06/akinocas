@@ -6,18 +6,21 @@
 use acas_engine::{EngineError, EvalSettings, FactorAmount};
 use acas_expr::{Expr, Head, Name};
 
-use super::lists::list_node;
-use super::solve::is_vector;
+use super::lists::{Remarks, list_node};
+use super::solve::{NO_SOLUTIONS_NOTE, is_vector};
 
 // ---------------------------------------------------------------- solve
 
 /// `solve(eq, vars)`: the solutions of `eq` for its unknowns as one expression (see
 /// [`solutions_node`]). `vars` is a single symbol or a vector of symbols; any other shape
 /// leaves the call unchanged. The solve itself is the operation's own (see [`super::solve`]);
-/// a call it refuses comes back as its error.
+/// a call it refuses comes back as its error. The solve's warning and note are pushed to
+/// `remarks` — the parameter warnings are not: the engine's special-values analysis already
+/// warns of them (see [`super::special_values::warnings`]).
 pub(crate) fn eval_solve(
     children: &[Expr],
     settings: &EvalSettings,
+    remarks: &mut Remarks,
 ) -> Result<Option<Expr>, EngineError> {
     let [eq, vars] = children else {
         return Ok(None);
@@ -28,10 +31,18 @@ pub(crate) fn eval_solve(
     // The refusal reads the equation as written: evaluating its operands replaces a
     // call such as `rank` by its value for general parameters.
     super::solve::refuse_unknown_inside_generic_call(eq, &unknowns)?;
-    // The call has no channel for the calculus warnings, as it has none for the solve's own.
+    // The calculus warnings have no channel here; the solve's own warning and note go to
+    // `remarks` below.
     let evaluated = super::evaluate_operands(eq, settings, Some(&mut Vec::new()))?;
     super::solve::refuse_absent_unknown(eq, &evaluated, &unknowns)?;
     let output = super::solve::run(&evaluated, eq, &unknowns, settings)?;
+    if let Some(warning) = output.warning {
+        remarks.warnings.push(warning);
+    }
+    // The empty list already says that there is no solution.
+    if let Some(note) = output.note.filter(|note| note != NO_SOLUTIONS_NOTE) {
+        remarks.notes.push(note);
+    }
     Ok(Some(solutions_node(output.results)))
 }
 
