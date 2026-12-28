@@ -43,12 +43,13 @@ pub(crate) fn eval_solve(
     // bound around the call takes each value the binder runs through rather than a general
     // one, so it is left unsaid.
     if let Some(analysis) = analysis
-        && let Some(warning) =
-            super::special_values::solve_warning(&analysis, &output.results, settings)
-        && !warning
+        && !analysis
+            .input
             .parameters
             .iter()
             .any(|parameter| bound.iter().any(|name| name.as_str() == parameter))
+        && let Some(warning) =
+            super::special_values::solve_warning(&analysis, &output.results, settings)
     {
         remarks.solve_warnings.push(SolveWarning {
             warning,

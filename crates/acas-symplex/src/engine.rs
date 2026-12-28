@@ -234,12 +234,12 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     // though the expression as asked is neither, a principal root where a real one exists,
     // and an argument of the wrong kind left in a result. Approximate and Check count as
     // Branch Principal.
-    let (special_values, real_roots, wrong_kind) = match &op {
-        EngineOp::Simplify { options, .. } => (true, options.branch == Branch::Principal, true),
-        EngineOp::Expand { .. } | EngineOp::Factor { .. } => (true, false, true),
-        EngineOp::Approximate { .. } => (true, true, true),
-        EngineOp::Check(_) => (false, true, false),
-        _ => (false, false, false),
+    let (special_values, real_roots) = match &op {
+        EngineOp::Simplify { options, .. } => (true, options.branch == Branch::Principal),
+        EngineOp::Expand { .. } | EngineOp::Factor { .. } => (true, false),
+        EngineOp::Approximate { .. } => (true, true),
+        EngineOp::Check(_) => (false, true),
+        _ => (false, false),
     };
     if special_values {
         warnings.extend(ops::student_warnings::special_value_warnings(
@@ -250,7 +250,7 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     if real_roots {
         warnings.extend(ops::student_warnings::real_root_warnings(&asked, settings));
     }
-    if wrong_kind {
+    if special_values {
         warnings.extend(ops::student_warnings::wrong_kind_warnings(&output.results));
     }
     // The operation's own warning joins after the collected ones. Solve hands over the system
