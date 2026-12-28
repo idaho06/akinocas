@@ -164,7 +164,13 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             expr,
             var,
             interval,
-        } => ops::solve_general::run(expr, var.as_ref(), interval.as_ref(), settings),
+        } => ops::solve_general::run(
+            expr,
+            var.as_ref(),
+            interval.as_ref(),
+            settings,
+            &mut solve_analysis,
+        ),
         EngineOp::Check(expr) => {
             let verdict = match &generic_call {
                 Some((parameter, call)) => ops::check::Verdict::Undecided(format!(
@@ -224,17 +230,19 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     }
     // Solve hands over the system it built, so the analysis of its parameters does not build it
     // again (see [`ops::special_values::solve_warning`]). An answered system stays silent
-    // where its condition is too long to print.
-    if let Some(analysis) = solve_analysis
+    // where its condition is too long to print. The warning is kept apart and joined after the
+    // operation's own, so a periodic equation's own warning reads first.
+    let mut solve_warning = None;
+    if let Some(analysis) = solve_analysis.as_ref()
         && let Some(warning) =
-            ops::special_values::solve_warning(&analysis, &output.results, settings)
+            ops::special_values::solve_warning(analysis, &output.results, settings)
     {
-        warnings.extend(format_special_warning(
+        solve_warning = format_special_warning(
             warning,
             &rescaled,
             radian.as_ref(),
             !output.results.is_empty(),
-        ));
+        );
     }
     // The warnings for an answer a reader may not expect: a result unbounded or undefined
     // though the expression as asked is neither, and a principal root where a real one exists.
@@ -258,6 +266,12 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     if !warnings.is_empty() {
         warnings.extend(output.warning.take());
         output.warning = ops::simplify::joined_warnings(&warnings);
+    }
+    // The solve parameter warning joins last, after the operation's own warning.
+    if let Some(solve_warning) = solve_warning {
+        let mut joined: Vec<String> = output.warning.take().into_iter().collect();
+        joined.push(solve_warning);
+        output.warning = ops::simplify::joined_warnings(&joined);
     }
     if let Some(radian) = &radian
         && !is_arbitrary_constant_answer(&output.results)

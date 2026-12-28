@@ -229,7 +229,6 @@ fn an_answer_that_shows_its_special_values_does_not_warn() {
         ("x + a = 1", &["x"]),
         // Not linear in the unknown.
         ("x^2 = a", &["x"]),
-        ("a x^2 = a", &["x"]),
         // More unknowns than the rank: the minor is taken in the columns the answer solves for.
         ("[y = m x + b]", &["x", "y"]),
         ("[a x + b y = c]", &["x", "y"]),
