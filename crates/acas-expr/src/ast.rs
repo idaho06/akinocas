@@ -335,6 +335,25 @@ impl Expr {
         }
     }
 
+    /// Whether this node is an open binder — `diff`, `taylor` or an indefinite `int` — whose
+    /// value is again a function of its variable. Every other binder keeps its variable to
+    /// itself.
+    pub fn is_open_binder(&self) -> bool {
+        let Expr::Node(head, children) = self else {
+            return false;
+        };
+        match head {
+            Head::Diff | Head::Taylor => true,
+            Head::Integral => children.len() == 2,
+            Head::Fn(name) => match name.as_str() {
+                "diff" | "taylor" => true,
+                "int" => children.len() == 2,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     /// Every variable this node binds, when it is a binder — a calculus head
     /// ([`Head::is_binder`]) or a binder function application ([`is_binder_function`]): the one
     /// `Sym` in child 1 or, only for `solve` ([`is_solve_function`]), when child 1 is a
