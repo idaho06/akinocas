@@ -245,6 +245,12 @@ impl Head {
         )
     }
 
+    /// Whether a node with this head is a [`ROOT_OF`]: a call as read from canonical text, a
+    /// function as the engine builds it.
+    pub fn is_root_of(&self) -> bool {
+        matches!(self, Head::Fn(name) | Head::Call(name) if name.as_str() == ROOT_OF)
+    }
+
     /// Whether this head binds child 1 as a variable in child 0: `Diff`, `Integral`, `Limit`,
     /// `Sum`, `Product`, `Taylor`.
     ///
@@ -287,12 +293,6 @@ fn binds_variable(head: &Head) -> bool {
     head.is_binder() || matches!(head, Head::Fn(name) if is_binder_function(name.as_str()))
 }
 
-/// Whether a node with this head is a [`ROOT_OF`]: a call as read from canonical text, a
-/// function as the engine builds it.
-fn is_root_of(head: &Head) -> bool {
-    matches!(head, Head::Fn(name) | Head::Call(name) if name.as_str() == ROOT_OF)
-}
-
 impl Expr {
     /// The number of levels in the tree: 1 for a leaf, 1 + the deepest child for a node
     /// Computed with an explicit stack, so any depth is safe to measure.
@@ -319,7 +319,7 @@ impl Expr {
     /// in `RootOf(p, k)` the only variable of `p`, if it has just one.
     pub fn bound_variable(&self) -> Option<&Name> {
         match self {
-            Expr::Node(head, children) if is_root_of(head) => match children.as_slice() {
+            Expr::Node(head, children) if head.is_root_of() => match children.as_slice() {
                 [_, Expr::Sym(name), _] => Some(name),
                 [polynomial, _] => {
                     let variables = free_variable_names(polynomial);
@@ -441,7 +441,7 @@ impl Expr {
     /// ```
     pub fn binder_role(&self, child: usize) -> Option<BinderRole> {
         match self {
-            Expr::Node(head, children) if is_root_of(head) => {
+            Expr::Node(head, children) if head.is_root_of() => {
                 self.bound_variable()?;
                 Some(match child {
                     0 => BinderRole::Body,
