@@ -28,8 +28,8 @@ use super::angle_scale::AngleScale;
 use super::declared::{Declared, complex_for, declared_answer};
 use super::families;
 use super::solve::{
-    self, Equation, Gate, SystemAnalysis, SystemInput, equation, is_periodic, is_vector,
-    no_solutions, readable, refuse_held_list, solution_output, substitute_constants, unknown_of,
+    self, Equation, Gate, SystemAnalysis, equation, is_periodic, is_vector, no_solutions, readable,
+    refuse_held_list, single_system, solution_output, substitute_constants, unknown_of,
 };
 
 /// What this operation adds to the engine's capabilities: the operation itself.
@@ -134,17 +134,13 @@ fn hand_over_listed(
 /// the general solver runs no `linsolve`, so the analysis runs the gate itself.
 fn single_analysis(expr: &Expr, unknown: &str, ctx: &Context, equation_ex: &Ex) -> SystemAnalysis {
     SystemAnalysis {
-        input: SystemInput {
-            ctx: ctx.clone(),
-            unknowns: vec![unknown.to_owned()],
-            equations: vec![equation_ex.clone()],
-            var_exs: vec![ctx.symbol(unknown)],
-            parameters: free_names(expr)
-                .into_iter()
-                .filter(|name| *name != unknown)
-                .map(str::to_owned)
-                .collect(),
-        },
+        input: single_system(
+            expr,
+            unknown,
+            ctx.clone(),
+            equation_ex.clone(),
+            ctx.symbol(unknown),
+        ),
         gate: Gate::Untried,
     }
 }

@@ -230,22 +230,6 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             ));
         }
     }
-    // Solve hands over the system it built, so the analysis of its parameters does not build it
-    // again (see [`ops::special_values::solve_warning`]). An answered system stays silent
-    // where its condition is too long to print. The warning is kept apart and joined after the
-    // operation's own, so a periodic equation's own warning reads first.
-    let mut solve_warning = None;
-    if let Some(analysis) = solve_analysis.as_ref()
-        && let Some(warning) =
-            ops::special_values::solve_warning(analysis, &output.results, settings)
-    {
-        solve_warning = format_special_warning(
-            warning,
-            &rescaled,
-            radian.as_ref(),
-            !output.results.is_empty(),
-        );
-    }
     // The warnings for an answer a reader may not expect: a result unbounded or undefined
     // though the expression as asked is neither, a principal root where a real one exists,
     // and an argument of the wrong kind left in a result. Approximate and Check count as
@@ -269,15 +253,25 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     if wrong_kind {
         warnings.extend(ops::student_warnings::wrong_kind_warnings(&output.results));
     }
-    if !warnings.is_empty() {
-        warnings.extend(output.warning.take());
-        output.warning = ops::simplify::joined_warnings(&warnings);
+    // The operation's own warning joins after the collected ones. Solve hands over the system
+    // it built, so the analysis of its parameters does not build it again (see
+    // [`ops::special_values::solve_warning`]); its warning joins after the operation's own, so
+    // a periodic equation's own warning reads first. An answered system stays silent where its
+    // condition is too long to print.
+    warnings.extend(output.warning.take());
+    if let Some(analysis) = solve_analysis.as_ref()
+        && let Some(warning) =
+            ops::special_values::solve_warning(analysis, &output.results, settings)
+    {
+        warnings.extend(format_special_warning(
+            warning,
+            &rescaled,
+            radian.as_ref(),
+            !output.results.is_empty(),
+        ));
     }
-    // The solve parameter warning joins last, after the operation's own warning.
-    if let Some(solve_warning) = solve_warning {
-        let mut joined: Vec<String> = output.warning.take().into_iter().collect();
-        joined.push(solve_warning);
-        output.warning = ops::simplify::joined_warnings(&joined);
+    if !warnings.is_empty() {
+        output.warning = ops::simplify::joined_warnings(&warnings);
     }
     if let Some(radian) = &radian
         && !is_arbitrary_constant_answer(&output.results)
@@ -692,7 +686,7 @@ fn expand_results(mut output: EngineOutput, env: &Env, settings: &EvalSettings) 
             again.into_owned()
         } else {
             let simplified = with_angle_bracket(&again, settings, |expr, settings| {
-                ops::lists::simplify_one(expr, settings, None)
+                ops::lists::simplify_one(expr, settings, &mut Vec::new())
             });
             simplified.unwrap_or_else(|_| again.into_owned())
         };

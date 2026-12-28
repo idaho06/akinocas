@@ -45,7 +45,7 @@ pub(crate) fn eval_iterate(
     let Some(body) = evaluate_inner_binders(body, var, settings, &mut collected) else {
         return Ok(None);
     };
-    let mut term = simplify_one(start, settings, Some(&mut collected))?;
+    let mut term = simplify_one(start, settings, &mut collected)?;
     for _ in 0..steps {
         term = next_term(&body, var, &term, settings, &mut collected)?;
     }
@@ -121,7 +121,7 @@ fn eval_iterates_open(
     };
     let cap = MAX_ELEMENTS as usize;
     let mut terms = Vec::with_capacity(cap);
-    terms.push(simplify_one(start, settings, Some(&mut *warnings))?);
+    terms.push(simplify_one(start, settings, warnings)?);
     let mut keys = vec![term_key(&terms[0], mode)];
     while terms.len() < cap {
         // The current term is the last one built; the next one joins `terms` by move.
@@ -175,7 +175,7 @@ fn iterate_terms(
         return Ok(None);
     };
     let mut terms = Vec::with_capacity(steps + 1);
-    terms.push(simplify_one(start, settings, Some(&mut *warnings))?);
+    terms.push(simplify_one(start, settings, warnings)?);
     for _ in 0..steps {
         let next = next_term(&body, var, &terms[terms.len() - 1], settings, warnings)?;
         terms.push(next);
@@ -193,7 +193,7 @@ fn next_term(
     warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
     let substituted = substitute(body, &[(Expr::Sym(var.clone()), term.clone())]);
-    simplify_one(&substituted, settings, Some(warnings))
+    simplify_one(&substituted, settings, warnings)
 }
 
 /// Whether two terms of a count-less `iterates` count as the same value: equal rounded keys

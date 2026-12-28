@@ -343,15 +343,21 @@ fn build_equation(
     })
 }
 
-/// The built system of a single-equation request, for the special-values analysis (see
-/// [`super::special_values::solve_warning`]): the equation and unknown [`build_equation`]
-/// built, and the free names that are not the unknown as parameters.
-fn single_system(expr: &Expr, unknown: &str, built: BuiltEquation) -> SystemInput {
+/// The built input of a single-equation request, for the special-values analysis (see
+/// [`super::special_values::solve_warning`]): the equation and unknown in `ctx`, and the free
+/// names that are not the unknown as parameters.
+pub(crate) fn single_system(
+    expr: &Expr,
+    unknown: &str,
+    ctx: Context,
+    equation_ex: Ex,
+    var_ex: Ex,
+) -> SystemInput {
     SystemInput {
-        ctx: built.ctx,
+        ctx,
         unknowns: vec![unknown.to_owned()],
-        equations: vec![built.equation_ex],
-        var_exs: vec![built.var],
+        equations: vec![equation_ex],
+        var_exs: vec![var_ex],
         parameters: free_names(expr)
             .into_iter()
             .filter(|name| *name != unknown)
@@ -442,7 +448,7 @@ pub(crate) fn solve_equation(
     // [`super::special_values::solve_warning`]), for an empty answer and a solved one alike:
     // the operation runs no `linsolve`, so the analysis runs it on this very equation.
     *analysis = Some(SystemAnalysis {
-        input: single_system(expr, unknown, built),
+        input: single_system(expr, unknown, built.ctx, built.equation_ex, built.var),
         gate: Gate::Untried,
     });
     response

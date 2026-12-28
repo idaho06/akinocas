@@ -184,29 +184,19 @@ fn walk(
         inside_command || matches!(head, Head::Fn(name) if is_command(name.as_str()));
     let mut walked = Vec::with_capacity(children.len());
     for (i, child) in children.iter().enumerate() {
-        match expr.binder_role(i) {
-            Some(BinderRole::Body) => {
-                let depth = bound.len();
-                bound.extend(expr.bound_variables().into_iter().cloned());
-                walked.push(walk(
-                    child,
-                    settings,
-                    mode,
-                    child_inside_command,
-                    bound,
-                    remarks,
-                )?);
-                bound.truncate(depth);
-            }
-            _ => walked.push(walk(
-                child,
-                settings,
-                mode,
-                child_inside_command,
-                bound,
-                remarks,
-            )?),
+        let depth = bound.len();
+        if expr.binder_role(i) == Some(BinderRole::Body) {
+            bound.extend(expr.bound_variables().into_iter().cloned());
         }
+        walked.push(walk(
+            child,
+            settings,
+            mode,
+            child_inside_command,
+            bound,
+            remarks,
+        )?);
+        bound.truncate(depth);
     }
     let children = walked;
     let node = Expr::Node(head.clone(), children);
@@ -292,7 +282,7 @@ fn eval_vector(
         let substituted = substitute(&body, &[(Expr::Sym(var.clone()), rational_literal(&value))]);
         // The element is simplified, which evaluates the body at each
         // value (`x^1` folds to `x`), so the operation mapping over the list sees plain entries.
-        elements.push(simplify_one(&substituted, settings, Some(&mut collected))?);
+        elements.push(simplify_one(&substituted, settings, &mut collected)?);
         value += &step;
     }
     push_capped(warnings, collected);
@@ -345,18 +335,16 @@ pub(crate) fn capped_count(count: &BigInt, what: &str, unit: &str) -> Result<usi
 }
 
 /// `expr` simplified with the default options (see [`super::simplify::simplify`]); the
-/// simplification's warnings go to `warnings` when it is `Some`, and are dropped when it is
-/// `None` — a caller with no channel for them.
+/// simplification's warnings go to `warnings` — a caller with no channel for them passes a
+/// throwaway vector.
 pub(crate) fn simplify_one(
     expr: &Expr,
     settings: &EvalSettings,
-    warnings: Option<&mut Vec<String>>,
+    warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
     let (result, collected) =
         super::simplify::simplify_collect(expr, &SimplifyOptions::default(), settings)?;
-    if let Some(warnings) = warnings {
-        warnings.extend(collected);
-    }
+    warnings.extend(collected);
     Ok(result)
 }
 
@@ -392,7 +380,7 @@ pub(crate) fn evaluate_inner_binders(
             return node;
         };
         if head.is_binder() && node.bound_variable() == Some(var) {
-            simplify_one(&node, settings, Some(&mut *warnings)).unwrap_or(node)
+            simplify_one(&node, settings, warnings).unwrap_or(node)
         } else {
             node
         }
@@ -428,7 +416,7 @@ pub(crate) fn reduce_number(expr: &Expr, settings: &EvalSettings) -> Option<BigR
         return Some(value);
     }
     let radian = radian_settings(settings);
-    let result = simplify_one(&to_radians(expr, settings), &radian, None).ok()?;
+    let result = simplify_one(&to_radians(expr, settings), &radian, &mut Vec::new()).ok()?;
     numeric_value(&result)
 }
 
