@@ -255,8 +255,7 @@ fn eval_log(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
     let [x, b] = numbers.as_slice() else {
         return None;
     };
-    if x.numer().sign() != Sign::Plus || b.numer().sign() != Sign::Plus || b.numer() == b.denom()
-    {
+    if x.numer().sign() != Sign::Plus || b.numer().sign() != Sign::Plus || b.numer() == b.denom() {
         return None;
     }
     let k = exact_log(x, b)?;
