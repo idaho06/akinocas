@@ -29,8 +29,8 @@ use super::angle_scale::AngleScale;
 use super::declared::{Declared, complex_for, declared_answer};
 use super::families;
 use super::solve::{
-    self, Equation, SystemAnalysis, equation, is_periodic, is_vector, no_solutions, readable,
-    refuse_held_list, single_analysis, solution_output, substitute_constants, unknown_of,
+    self, Equation, SolveFindings, SystemAnalysis, equation, is_periodic, is_vector, no_solutions,
+    readable, refuse_held_list, single_analysis, solution_output, substitute_constants, unknown_of,
 };
 
 /// What this operation adds to the engine's capabilities: the operation itself.
@@ -66,7 +66,7 @@ pub(crate) fn run(
     var: Option<&Name>,
     interval: Option<&(Expr, Expr)>,
     settings: &EvalSettings,
-    analysis: &mut Option<SystemAnalysis>,
+    findings: &mut SolveFindings,
 ) -> EngineResponse {
     let equation_ast = one_equation(expr)?;
     refuse_held_list(expr)?;
@@ -83,7 +83,15 @@ pub(crate) fn run(
     let vars: Vec<Name> = var.cloned().into_iter().collect();
     let unknown = unknown_of(expr, &vars)?;
     if let Some((lower, upper)) = interval {
-        let answer = solve_in_interval(expr, &equation_ast, unknown, lower, upper, settings)?;
+        let answer = solve_in_interval(
+            expr,
+            &equation_ast,
+            unknown,
+            lower,
+            upper,
+            settings,
+            &mut findings.holds_where,
+        )?;
         // The list holds the solutions for general parameter values, so the equation goes to
         // the special-values analysis. Without a parameter there is nothing to analyse, and an
         // equation that cannot be prepared hands over nothing: the analysis never fails the
@@ -91,34 +99,48 @@ pub(crate) fn run(
         if free_names(expr).iter().any(|name| *name != unknown)
             && let Ok((ctx, equation_ex)) = prepare(expr, &equation_ast, unknown, settings, false)
         {
-            *analysis = Some(prepared_analysis(expr, unknown, &ctx, &equation_ex));
+            findings.system = Some(prepared_analysis(expr, unknown, &ctx, &equation_ex));
         }
         return Ok(answer);
     }
     let Some(periodic) = periodic_equation(expr, &equation_ast, unknown, settings)? else {
         // Solve's own answer cuts by the declaration itself.
-        return solve::run_with_analysis(expr, expr, &vars, settings, analysis);
+        return solve::run_with_analysis(expr, expr, &vars, settings, findings);
     };
     // The prepared equation, handed to the special-values analysis on every answer below but
     // the fall-back to Solve's, which hands over its own.
     let prepared = prepared_analysis(expr, unknown, &periodic.0, &periodic.1);
     // A range with two finite ends declared for the unknown is the interval to list the
     // solutions in; when they cannot be listed there, the answer falls through.
-    if let Some(answer) = solve_in_declared(expr, &equation_ast, unknown, settings)? {
-        *analysis = Some(prepared);
+    if let Some(answer) = solve_in_declared(
+        expr,
+        &equation_ast,
+        unknown,
+        settings,
+        &mut findings.holds_where,
+    )? {
+        findings.system = Some(prepared);
         return Ok(answer);
     }
     match general_solution(expr, &equation_ast, unknown, settings, periodic)? {
         (ctx, Ok(general)) if readable(&general.solutions) => {
             let (values, _) = family_values(&ctx, &general, expr)?;
-            *analysis = Some(prepared);
-            declared_answer(&ctx, settings, unknown, values, None, expr, solution_output)
+            findings.system = Some(prepared);
+            declared_answer(
+                settings,
+                unknown,
+                values,
+                None,
+                expr,
+                &mut findings.holds_where,
+                solution_output,
+            )
         }
         (_, Err(SymplexError::NoSolution { .. })) => {
-            *analysis = Some(prepared);
+            findings.system = Some(prepared);
             no_solutions()
         }
-        _ => solve_answer(expr, &vars, settings, analysis),
+        _ => solve_answer(expr, &vars, settings, findings),
     }
 }
 
@@ -237,12 +259,13 @@ fn solve_in_interval(
     lower: &Expr,
     upper: &Expr,
     settings: &EvalSettings,
+    holds_where: &mut Vec<Expr>,
 ) -> EngineResponse {
     let window = window_context(expr, equation_ast, unknown, lower, upper, settings)?;
     check_limits(&window.lo_ex, &window.hi_ex)?;
     match list_solutions(expr, unknown, &window, IntervalKind::Closed)? {
         Some(values) if values.len() > MAX_INTERVAL_SOLUTIONS => Err(too_many_solutions()),
-        Some(values) => listed_answer(&window, unknown, values, settings, expr),
+        Some(values) => listed_answer(unknown, values, settings, expr, holds_where),
         // symplex does not enumerate very many solutions, so "not known" gives way to the
         // too-many refusal when the families show that this is why.
         None if interval_holds_too_many(
@@ -272,6 +295,7 @@ fn solve_in_declared(
     equation_ast: &Equation,
     unknown: &str,
     settings: &EvalSettings,
+    holds_where: &mut Vec<Expr>,
 ) -> Result<Option<EngineOutput>, EngineError> {
     let Some((lower, upper, kind)) =
         Declared::of(settings, unknown).and_then(|declared| declared.range())
@@ -286,7 +310,7 @@ fn solve_in_declared(
         // The window holds the range; the declaration can ask for an integer too. Too many
         // to list falls through to the families, like a set symplex cannot list.
         Some(values) if values.len() <= MAX_INTERVAL_SOLUTIONS => {
-            listed_answer(&window, unknown, values, settings, expr).map(Some)
+            listed_answer(unknown, values, settings, expr, holds_where).map(Some)
         }
         _ => Ok(None),
     }
@@ -296,19 +320,19 @@ fn solve_in_declared(
 /// request declares for the unknown and by the equation's conditions, or the
 /// no-solutions note when none stays.
 fn listed_answer(
-    window: &Window,
     unknown: &str,
     values: Vec<Ex>,
     settings: &EvalSettings,
     expr: &Expr,
+    holds_where: &mut Vec<Expr>,
 ) -> EngineResponse {
     declared_answer(
-        &window.ctx,
         settings,
         unknown,
         values,
         None,
         expr,
+        holds_where,
         interval_results,
     )
 }
@@ -506,9 +530,9 @@ fn solve_answer(
     expr: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
-    analysis: &mut Option<SystemAnalysis>,
+    findings: &mut SolveFindings,
 ) -> EngineResponse {
-    solve::solve_equation(expr, vars, settings, PRINCIPAL_ONLY_WARNING, analysis)
+    solve::solve_equation(expr, vars, settings, PRINCIPAL_ONLY_WARNING, findings)
 }
 
 /// The cleaned family values of a general solution and the integer parameter they are

@@ -98,6 +98,8 @@ pub(crate) struct Remarks {
     /// The structured parameter warnings of the solve calls the walk evaluated; the engine
     /// formats them like a top-level solve's own.
     pub(crate) solve_warnings: Vec<SolveWarning>,
+    /// Where the answers of those calls hold (see [`super::solve::SolveFindings`]).
+    pub(crate) holds_where: Vec<Expr>,
 }
 
 /// The structured parameter warning of one solve call the walk evaluated, with whether that

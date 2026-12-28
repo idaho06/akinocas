@@ -31,6 +31,7 @@ pub(crate) fn solve_chain(
     asked: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
+    holds_where: &mut Vec<Expr>,
 ) -> EngineResponse {
     let Expr::Node(Head::Chain(_), children) = expr else {
         return Err(EngineError::Internal(
@@ -42,7 +43,7 @@ pub(crate) fn solve_chain(
             "solve: a chain has three parts".into(),
         ));
     }
-    solve_relations(expr, asked, vars, settings)
+    solve_relations(expr, asked, vars, settings, holds_where)
 }
 
 /// The body of a relation system, shared by [`solve_chain`] and the relation path of
@@ -57,6 +58,7 @@ pub(crate) fn solve_relations(
     asked: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
+    holds_where: &mut Vec<Expr>,
 ) -> EngineResponse {
     let items: &[Expr] = match whole {
         Expr::Node(Head::Vector, items) => items.as_slice(),
@@ -89,11 +91,11 @@ pub(crate) fn solve_relations(
     // Several unknowns: the corner points of the region (see [`super::region`]).
     if unknowns.len() > 1 {
         let corners = super::region::solve_region(asked, items, &unknowns, settings);
-        return with_parameter_conditions(corners, whole, &unknowns, settings);
+        return with_parameter_conditions(corners, whole, &unknowns, settings, holds_where);
     }
     let unknown = system_unknown(&unknowns, vars)?;
     let pieces = system_pieces(whole, asked, items, unknown, settings);
-    with_parameter_conditions(pieces, whole, &[unknown], settings)
+    with_parameter_conditions(pieces, whole, &[unknown], settings, holds_where)
 }
 
 /// The pieces of a relation system in one unknown: the relations' solution sets intersected.

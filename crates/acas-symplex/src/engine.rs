@@ -140,9 +140,8 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     let op = evaluate_operands(op, &plan, settings, &mut warnings)?;
     let op = evaluate_integers(op, &plan, settings);
     refuse_absent_unknown(&asked, &op, &plan)?;
-    // The built system a Solve hands to the special-values analysis (see
-    // [`ops::special_values::solve_warning`]), filled by the operation itself.
-    let mut solve_analysis: Option<ops::solve::SystemAnalysis> = None;
+    // What a Solve leaves for its parameter warnings, filled by the operation itself.
+    let mut findings = ops::solve::SolveFindings::default();
     let mut output = match &op {
         EngineOp::Simplify { expr, options } => evaluate_deferred(
             ops::simplify::run(expr, options, settings)?,
@@ -160,7 +159,7 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             }
         }
         EngineOp::Solve { expr, vars } => {
-            ops::solve::run_with_analysis(expr, &asked, vars, settings, &mut solve_analysis)
+            ops::solve::run_with_analysis(expr, &asked, vars, settings, &mut findings)
         }
         EngineOp::SolveGeneral {
             expr,
@@ -171,7 +170,7 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             var.as_ref(),
             interval.as_ref(),
             settings,
-            &mut solve_analysis,
+            &mut findings,
         ),
         EngineOp::Check(expr) => {
             let verdict = match &generic_call {
@@ -259,7 +258,10 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     // a periodic equation's own warning reads first. An answered system stays silent where its
     // condition is too long to print.
     warnings.extend(output.warning.take());
-    if let Some(analysis) = solve_analysis.as_ref()
+    let mut holds_where = std::mem::take(&mut remarks.holds_where);
+    holds_where.append(&mut findings.holds_where);
+    warnings.extend(format_holds_where(holds_where, &rescaled, radian.as_ref()));
+    if let Some(analysis) = findings.system.as_ref()
         && let Some(warning) =
             ops::special_values::solve_warning(analysis, &output.results, settings)
     {
@@ -293,6 +295,30 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
 /// The most characters a printed condition may hold before the warning falls back to the
 /// wording without values.
 const CONDITION_CAP: usize = 60;
+
+/// The warning naming where an answer holds: each of `values` once, in the session's angle
+/// unit, must not vanish. `None` when there is none.
+fn format_holds_where(
+    values: Vec<Expr>,
+    rescaled: &BTreeSet<String>,
+    radian: Option<&EvalSettings>,
+) -> Option<String> {
+    let mut printed: Vec<String> = Vec::new();
+    for value in values {
+        let value = match radian {
+            Some(radian) => result_to_degrees(&value, rescaled, radian),
+            None => value,
+        };
+        let condition = format!(
+            "{} /= 0",
+            print_canonical(&ops::special_values::unsigned(present(value.clone())))
+        );
+        if !printed.contains(&condition) {
+            printed.push(condition);
+        }
+    }
+    (!printed.is_empty()).then(|| format!("holds only where {}", printed.join(", ")))
+}
 
 /// The text of one special-values warning: the call, its parameters, and what to check. Values
 /// and conditions convert back to the session's angle unit (see [`result_to_degrees`]) when the

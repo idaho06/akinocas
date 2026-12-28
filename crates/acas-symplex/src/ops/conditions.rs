@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use acas_engine::{Domain, EngineError, EngineResponse, EvalSettings};
 use acas_expr::ast::BinderRole;
 use acas_expr::build::{add, func, int, neg, pow};
-use acas_expr::{Expr, Head, print_canonical};
+use acas_expr::{Expr, Head};
 use num_bigint::Sign;
 use num_rational::BigRational;
 use symplex::context::Context;
@@ -24,16 +24,15 @@ use symplex::expr::{Ex, ExprType, SetEx};
 use symplex::num_integer::Integer;
 
 use crate::context::{declared_context, free_names, from_ex, to_ex};
-use crate::present::present;
 
 use super::declared::{
     could_not_check_domain, holds_arbitrary_constant, holds_integer_parameter, holds_symbol,
 };
 use super::inequality::relation_set;
 use super::piecewise::is_piecewise_head;
-use super::simplify::{joined_options, numeric_value};
+use super::simplify::numeric_value;
 use super::solve::substitute_constants;
-use super::special_values::{readable_condition, unsigned};
+use super::special_values::readable_condition;
 
 /// One condition on the equation: at a solution the argument must have the kind's sign for
 /// the typed equation to be real there, or must be nonzero for it to be defined there.
@@ -337,15 +336,17 @@ pub(crate) fn on_parameters(
     })
 }
 
-/// The warning naming where an answer holds: each of `values`, which must not vanish, that the
-/// answer's `results` do not show by themselves. A value that cannot vanish, and one that
-/// vanishes where an earlier one does, drop out; `None` when nothing is left.
+/// Where an answer holds: each of `values`, which must not vanish, that the answer's
+/// `results` do not show by themselves. A value that cannot vanish, and one that vanishes where
+/// an earlier one does, drop out. The engine words the warning, in the session's angle unit.
 pub(crate) fn holds_only_where(
     values: Vec<Ex>,
     results: &[Expr],
     settings: &EvalSettings,
-) -> Option<String> {
-    let ctx = values.first()?.context();
+) -> Vec<Expr> {
+    let Some(ctx) = values.first().map(Ex::context) else {
+        return Vec::new();
+    };
     // What each result requires by itself, read only once a value gets that far.
     let shown = LazyCell::new(|| {
         results
@@ -380,24 +381,23 @@ pub(crate) fn holds_only_where(
             named.push(value);
         }
     }
-    let printed: Vec<String> = named
+    named
         .iter()
         .filter_map(|value| from_ex(value).ok())
-        .map(|expr| format!("{} /= 0", print_canonical(&unsigned(present(expr)))))
-        .collect();
-    (!printed.is_empty()).then(|| format!("holds only where {}", printed.join(", ")))
+        .collect()
 }
 
-/// `response`, an answer in the `unknowns`, with the warning naming the parameter values it
-/// needs (see [`on_parameters`] and [`holds_only_where`]). An answer without results keeps its
-/// message.
+/// Adds to `holds_where` the parameter values that `response`, an answer in the `unknowns`,
+/// needs (see [`on_parameters`] and [`holds_only_where`]), and returns the response as it is.
+/// An answer without results keeps its message alone.
 pub(crate) fn with_parameter_conditions(
     response: EngineResponse,
     expr: &Expr,
     unknowns: &[&str],
     settings: &EvalSettings,
+    holds_where: &mut Vec<Expr>,
 ) -> EngineResponse {
-    let mut output = response?;
+    let output = response?;
     let conditions = of(expr);
     let unknowns: BTreeSet<&str> = unknowns.iter().copied().collect();
     if !output.results.is_empty()
@@ -407,8 +407,7 @@ pub(crate) fn with_parameter_conditions(
     {
         let ctx = declared_context(expr, settings)?;
         let values = on_parameters(&ctx, &conditions, &unknowns);
-        let warning = holds_only_where(values, &output.results, settings);
-        output.warning = joined_options([output.warning, warning]);
+        holds_where.extend(holds_only_where(values, &output.results, settings));
     }
     Ok(output)
 }

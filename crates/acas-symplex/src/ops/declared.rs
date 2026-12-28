@@ -422,11 +422,13 @@ fn left_out_text(count: usize, reason: &str) -> String {
 
 impl Checked {
     /// The candidates' answer: the note when no candidate stays and something was left out,
-    /// else `output` with the keep flags and the warnings joined, the periodic appended.
+    /// else `output` with the keep flags and the warnings joined, the periodic appended. Where
+    /// the answer holds is added to `holds_where`.
     pub(crate) fn answer(
         self,
         periodic: Option<&str>,
         settings: &EvalSettings,
+        holds_where: &mut Vec<Expr>,
         output: impl FnOnce(&[bool]) -> EngineResponse,
     ) -> EngineResponse {
         if let Some(note) = self.note(periodic) {
@@ -437,12 +439,12 @@ impl Checked {
             });
         }
         let mut answer = output(&self.keep)?;
-        let mut warnings = self.warnings;
-        warnings.extend(conditions::holds_only_where(
+        holds_where.extend(conditions::holds_only_where(
             self.held,
             &answer.results,
             settings,
         ));
+        let mut warnings = self.warnings;
         warnings.extend(periodic.map(str::to_owned));
         answer.warning = joined_warnings(&warnings);
         Ok(answer)
@@ -671,21 +673,21 @@ pub(crate) fn check_solutions(
 /// stays, else one result per survivor from `output` with the warnings joined — what is left
 /// out, what could not be checked, and the periodic text when one is given.
 pub(crate) fn declared_answer(
-    ctx: &Context,
     settings: &EvalSettings,
     unknown: &str,
     values: Vec<Ex>,
     periodic: Option<&str>,
     expr: &Expr,
+    holds_where: &mut Vec<Expr>,
     output: impl FnOnce(&str, &[Ex]) -> EngineResponse,
 ) -> EngineResponse {
-    if values.is_empty() {
+    let Some(ctx) = values.first().map(Ex::context) else {
         return super::solve::no_solutions();
-    }
+    };
     let candidates: Vec<Vec<(&str, &Ex)>> =
         values.iter().map(|value| vec![(unknown, value)]).collect();
-    let checked = check_solutions(ctx, settings, &candidates, expr);
-    checked.answer(periodic, settings, |keep| {
+    let checked = check_solutions(&ctx, settings, &candidates, expr);
+    checked.answer(periodic, settings, holds_where, |keep| {
         let kept: Vec<Ex> = values
             .into_iter()
             .zip(keep)

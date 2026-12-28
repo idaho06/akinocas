@@ -7,6 +7,7 @@ use acas_engine::{EngineError, EvalSettings, FactorAmount};
 use acas_expr::{Expr, Head, Name};
 
 use super::lists::{Remarks, SolveWarning, list_node};
+use super::solve::SolveFindings;
 use super::solve::{NO_SOLUTIONS_NOTE, is_vector};
 
 // ---------------------------------------------------------------- solve
@@ -36,13 +37,14 @@ pub(crate) fn eval_solve(
     super::solve::refuse_unknown_inside_generic_call(eq, &unknowns)?;
     let evaluated = super::evaluate_operands(eq, settings, Some(&mut remarks.warnings))?;
     super::solve::refuse_absent_unknown(eq, &evaluated, &unknowns)?;
-    let mut analysis = None;
+    let mut findings = SolveFindings::default();
     let output =
-        super::solve::run_with_analysis(&evaluated, eq, &unknowns, settings, &mut analysis)?;
+        super::solve::run_with_analysis(&evaluated, eq, &unknowns, settings, &mut findings)?;
+    remarks.holds_where.extend(findings.holds_where);
     // The parameter warning of the solve, structured for the engine to format. A parameter
     // bound around the call takes each value the binder runs through rather than a general
     // one, so it is left unsaid.
-    if let Some(analysis) = analysis
+    if let Some(analysis) = findings.system
         && !analysis
             .input
             .parameters

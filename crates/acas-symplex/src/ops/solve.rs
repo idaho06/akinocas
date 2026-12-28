@@ -83,7 +83,7 @@ pub(crate) fn run(
     vars: &[Name],
     settings: &EvalSettings,
 ) -> EngineResponse {
-    run_with_analysis(expr, asked, vars, settings, &mut None)
+    run_with_analysis(expr, asked, vars, settings, &mut SolveFindings::default())
 }
 
 /// [`run`], handing the built system the special-values analysis reads (see
@@ -96,7 +96,7 @@ pub(crate) fn run_with_analysis(
     asked: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
-    analysis: &mut Option<SystemAnalysis>,
+    findings: &mut SolveFindings,
 ) -> EngineResponse {
     if super::piecewise::holds_undefined(expr, settings)
         || super::piecewise::holds_undefined(asked, settings)
@@ -109,22 +109,26 @@ pub(crate) fn run_with_analysis(
     }
     match expr {
         // A list of equations takes its names from what evaluating leaves.
-        Expr::Node(Head::Vector, _) => solve_system(expr, expr, vars, settings, analysis),
+        Expr::Node(Head::Vector, _) => solve_system(expr, expr, vars, settings, findings),
         // A lone chain is the conjunction of its two relations.
-        Expr::Node(Head::Chain(_), _) => {
-            super::inequality_system::solve_chain(expr, asked, vars, settings)
-        }
+        Expr::Node(Head::Chain(_), _) => super::inequality_system::solve_chain(
+            expr,
+            asked,
+            vars,
+            settings,
+            &mut findings.holds_where,
+        ),
         Expr::Node(head, children) if *head == Head::Eq => match children.as_slice() {
             [lhs, rhs]
                 if matches!(lhs, Expr::Node(Head::Matrix, _))
                     || matches!(rhs, Expr::Node(Head::Matrix, _)) =>
             {
-                solve_system(&matrix_equation(lhs, rhs)?, asked, vars, settings, analysis)
+                solve_system(&matrix_equation(lhs, rhs)?, asked, vars, settings, findings)
             }
             [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
-                solve_system(&vector_equation(lhs, rhs)?, asked, vars, settings, analysis)
+                solve_system(&vector_equation(lhs, rhs)?, asked, vars, settings, findings)
             }
-            _ => solve_equation(expr, vars, settings, PERIODIC_WARNING, analysis),
+            _ => solve_equation(expr, vars, settings, PERIODIC_WARNING, findings),
         },
         // A lone relation between vectors holds element by element, like a vector equation.
         Expr::Node(head, children) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge) => {
@@ -134,12 +138,12 @@ pub(crate) fn run_with_analysis(
                     asked,
                     vars,
                     settings,
-                    analysis,
+                    findings,
                 ),
-                _ => solve_equation(expr, vars, settings, PERIODIC_WARNING, analysis),
+                _ => solve_equation(expr, vars, settings, PERIODIC_WARNING, findings),
             }
         }
-        _ => solve_equation(expr, vars, settings, PERIODIC_WARNING, analysis),
+        _ => solve_equation(expr, vars, settings, PERIODIC_WARNING, findings),
     }
 }
 
@@ -410,13 +414,18 @@ pub(crate) fn solve_equation(
     vars: &[Name],
     settings: &EvalSettings,
     periodic_warning: &str,
-    analysis: &mut Option<SystemAnalysis>,
+    findings: &mut SolveFindings,
 ) -> EngineResponse {
     // A lone inequality is solved piece by piece, not as an equation.
     if let Expr::Node(head, _) = expr
         && matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge)
     {
-        return super::inequality::solve_inequality(expr, vars, settings);
+        return super::inequality::solve_inequality(
+            expr,
+            vars,
+            settings,
+            &mut findings.holds_where,
+        );
     }
     let unknown = unknown_of(expr, vars)?;
     // The sides are decided before the context is created (error precedence): `≠` is refused
@@ -432,7 +441,8 @@ pub(crate) fn solve_equation(
     // An identity `0 = 0` answers the values of the unknown where the typed equation holds.
     if simplified.is_zero_structural() {
         let values = identity::identity_answer(expr, unknown, settings);
-        return with_parameter_conditions(values, expr, &[unknown], settings);
+        let holds_where = &mut findings.holds_where;
+        return with_parameter_conditions(values, expr, &[unknown], settings, holds_where);
     }
     let roots = match found_roots(equation_ex, var)? {
         Some(roots) => roots,
@@ -453,18 +463,18 @@ pub(crate) fn solve_equation(
     // conditions (see [`super::declared`], [`super::conditions`]).
     let periodic = is_periodic(&simplified, unknown).then_some(periodic_warning);
     let response = declared_answer(
-        ctx,
         settings,
         unknown,
         roots,
         periodic,
         expr,
+        &mut findings.holds_where,
         solution_output,
     );
     // Hand the built equation to the special-values analysis (see
     // [`super::special_values::solve_warning`]), for an empty answer and a solved one alike:
     // the operation runs no `linsolve`, so the analysis runs it on this very equation.
-    *analysis = Some(single_analysis(
+    findings.system = Some(single_analysis(
         expr,
         unknown,
         built.ctx,
@@ -575,6 +585,16 @@ pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
                     && arguments.iter().any(|argument| contains_sym(argument, unknown)))
         })
     })
+}
+
+/// What a solve leaves for the engine to word its parameter warnings from.
+#[derive(Default)]
+pub(crate) struct SolveFindings {
+    /// The built system, when the request has one (see [`SystemAnalysis`]).
+    pub(crate) system: Option<SystemAnalysis>,
+    /// The values on parameters that must not vanish where the answer holds, and that the
+    /// answer does not show (see [`super::conditions::holds_only_where`]).
+    pub(crate) holds_where: Vec<Expr>,
 }
 
 /// The built system of a solve request, handed to the special-values analysis (see
@@ -720,7 +740,7 @@ fn solve_system(
     asked: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
-    analysis: &mut Option<SystemAnalysis>,
+    findings: &mut SolveFindings,
 ) -> EngineResponse {
     let Expr::Node(Head::Vector, items) = system else {
         return Err(EngineError::Internal(
@@ -729,7 +749,13 @@ fn solve_system(
     };
     // A list holding an inequality or a chain is a system of relations in one unknown.
     if holds_relation_item(items) {
-        return super::inequality_system::solve_relations(system, asked, vars, settings);
+        return super::inequality_system::solve_relations(
+            system,
+            asked,
+            vars,
+            settings,
+            &mut findings.holds_where,
+        );
     }
     let input = build_system(system, asked, vars, settings)?;
     let unknowns: Vec<&str> = input.unknowns.iter().map(String::as_str).collect();
@@ -741,7 +767,16 @@ fn solve_system(
     let reversed = input.reversed_var_exs();
     if let Ok(solution) = linsolve(equations, &reversed) {
         let inconsistent = matches!(&solution, LinearSolution::Inconsistent);
-        let response = linear_solution(ctx, &unknowns, var_exs, solution, settings, system);
+        let holds_where = &mut findings.holds_where;
+        let response = linear_solution(
+            ctx,
+            &unknowns,
+            var_exs,
+            solution,
+            settings,
+            system,
+            holds_where,
+        );
         // Hand the built system to the special-values analysis (see
         // [`super::special_values::solve_warning`]), which reads this very system instead of
         // building the request again.
@@ -750,7 +785,7 @@ fn solve_system(
         } else {
             Gate::Solved
         };
-        *analysis = Some(SystemAnalysis { input, gate });
+        findings.system = Some(SystemAnalysis { input, gate });
         return response;
     }
     let solutions = or_no_solution(
@@ -767,7 +802,7 @@ fn solve_system(
         .map(|solution| pair_solution(&unknowns, solution))
         .collect::<Result<Vec<_>, EngineError>>()?;
     let checked = check_solutions(ctx, settings, &candidates, system);
-    checked.answer(None, settings, |keep| {
+    checked.answer(None, settings, &mut findings.holds_where, |keep| {
         let results = candidates
             .iter()
             .zip(keep)
@@ -831,6 +866,7 @@ fn linear_solution(
     solution: LinearSolution,
     settings: &EvalSettings,
     system: &Expr,
+    holds_where: &mut Vec<Expr>,
 ) -> EngineResponse {
     let (pairs, free) = match solution {
         LinearSolution::Unique(pairs) => (pairs, Vec::new()),
@@ -851,7 +887,7 @@ fn linear_solution(
     let candidates: Vec<Vec<(&str, &Ex)>> =
         vec![values.iter().map(|(name, value)| (*name, value)).collect()];
     let checked = check_solutions(ctx, settings, &candidates, system);
-    checked.answer(None, settings, |_| {
+    checked.answer(None, settings, holds_where, |_| {
         // The one candidate holds every value and stays whenever this runs — the note
         // intercepts the left-out case — so all the values are emitted.
         let entries = values
