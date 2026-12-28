@@ -251,10 +251,9 @@ fn relation(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree
     })
 }
 
-/// The engine's own nodes that [`crate::from_tree`] writes as a function of their name, which
-/// read back as that name, built-in or not: `RootOf(poly, index)`,
-/// `RootOf(poly, var, index)` and `Atan2(y, x)`. `Ok(None)` for any other name or argument
-/// count, which stays an application the engine does not know.
+/// The engine nodes `RootOf(poly, index)`, `RootOf(poly, var, index)` and `Atan2(y, x)`,
+/// which have no built-in name, so they arrive as a function or, read from canonical text, as a
+/// call. `Ok(None)` for any other name or argument count.
 fn engine_node(
     name: &str,
     children: &[Expr],
@@ -280,8 +279,8 @@ fn engine_node(
     }))
 }
 
-/// A built-in function: the piecewise pairs, `step`/`chi` as their sign expressions (see
-/// [`step_or_chi`]), the named one- and two-argument variants, n-ary min/max, a `comb`
+/// A function: the piecewise pairs, the nodes of [`engine_node`], `step`/`chi` as their sign
+/// expressions (see [`step_or_chi`]), the named one- and two-argument variants, n-ary min/max, a `comb`
 /// call with a variable as symplex's binomial, else `Apply`.
 fn fn_node(name: &Name, children: &[Expr], indices: &[&str]) -> Result<ExprTree, ConvertError> {
     if let Some(tree) = step_or_chi(name.as_str(), children, indices)? {
