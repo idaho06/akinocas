@@ -10,8 +10,8 @@
 //! not for the whole equation.
 
 use acas_expr::ast::BinderRole;
-use acas_expr::build::{add, int, neg, node, pow};
-use acas_expr::{Expr, Head, Name};
+use acas_expr::build::{add, func, int, neg, pow};
+use acas_expr::{Expr, Head};
 use num_bigint::Sign;
 use num_rational::BigRational;
 use symplex::num_integer::Integer;
@@ -43,32 +43,36 @@ pub(crate) enum Kind {
     NonZero,
 }
 
-/// The conditions under which `expr` is real: each even root's radicand non-negative, each
-/// logarithm's argument and base positive, and the domain forms of `asin`, `acos`, `atanh`
-/// and `acosh`. Odd roots are not restricted. All are collected; which of them count is the
-/// caller's filter (see [`super::declared`]).
-pub(crate) fn of(expr: &Expr) -> Vec<Condition> {
-    let mut conditions = Vec::new();
-    collect(expr, &mut conditions, own_conditions);
-    conditions
+/// The conditions on an equation by class, collected in one traversal — see [`collect`]:
+/// each class in traversal order, a node's own conditions before its children's. All are
+/// collected; which count is the caller's filter (see [`super::declared`]).
+pub(crate) struct Conditions {
+    /// Those under which the equation is real: each even root's radicand non-negative, each
+    /// logarithm's argument and base positive, and the domain forms of `asin`, `acos`,
+    /// `atanh` and `acosh`. Odd roots are not restricted.
+    pub(crate) real: Vec<Condition>,
+    /// Those under which the equation is defined: each denominator nonzero, the base of a
+    /// power with a negative exponent nonzero, each logarithm's argument and base nonzero,
+    /// and the poles of the trigonometric functions — `cos(u)` for `tan(u)` and `sec(u)`,
+    /// `sin(u)` for `cot(u)` and `csc(u)`.
+    pub(crate) defined: Vec<Condition>,
 }
 
-/// The conditions under which `expr` is defined: each denominator nonzero, the base of a
-/// power with a negative exponent nonzero, each logarithm's argument and base nonzero, and
-/// the poles of the trigonometric functions — `cos(u)` for `tan(u)` and `sec(u)`, `sin(u)`
-/// for `cot(u)` and `csc(u)`. All are collected; which of them count is the caller's filter
-/// (see [`super::declared`]).
-pub(crate) fn defined_of(expr: &Expr) -> Vec<Condition> {
-    let mut conditions = Vec::new();
-    collect(expr, &mut conditions, own_defined_conditions);
+/// The conditions on `expr`, both classes in one traversal.
+pub(crate) fn of(expr: &Expr) -> Conditions {
+    let mut conditions = Conditions {
+        real: Vec::new(),
+        defined: Vec::new(),
+    };
+    collect(expr, &mut conditions);
     conditions
 }
 
 /// Collects the conditions of `expr` and of the children that hold for the whole expression:
-/// not a binder's body over its bound variable, not a `piecewise` value branch. `own` gives
-/// the conditions a node itself imposes.
-fn collect(expr: &Expr, conditions: &mut Vec<Condition>, own: fn(&Expr) -> Vec<Condition>) {
-    conditions.extend(own(expr));
+/// not a binder's body over its bound variable, not a `piecewise` value branch.
+fn collect(expr: &Expr, conditions: &mut Conditions) {
+    conditions.real.extend(own_conditions(expr));
+    conditions.defined.extend(own_defined_conditions(expr));
     let Expr::Node(head, children) = expr else {
         return;
     };
@@ -80,7 +84,15 @@ fn collect(expr: &Expr, conditions: &mut Vec<Condition>, own: fn(&Expr) -> Vec<C
         {
             continue;
         }
-        collect(child, conditions, own);
+        collect(child, conditions);
+    }
+}
+
+/// One condition requiring `kind`'s sign of `argument`.
+fn condition(argument: &Expr, kind: Kind) -> Condition {
+    Condition {
+        argument: argument.clone(),
+        kind,
     }
 }
 
@@ -91,10 +103,6 @@ fn collect(expr: &Expr, conditions: &mut Vec<Condition>, own: fn(&Expr) -> Vec<C
 fn own_conditions(expr: &Expr) -> Vec<Condition> {
     let Expr::Node(head, children) = expr else {
         return Vec::new();
-    };
-    let condition = |argument: &Expr, kind: Kind| Condition {
-        argument: argument.clone(),
-        kind,
     };
     match head {
         Head::Fn(name) => match (name.as_str(), children.as_slice()) {
@@ -125,34 +133,30 @@ fn own_defined_conditions(expr: &Expr) -> Vec<Condition> {
     let Expr::Node(head, children) = expr else {
         return Vec::new();
     };
-    let condition = |argument: &Expr| Condition {
-        argument: argument.clone(),
-        kind: Kind::NonZero,
-    };
     match head {
         Head::Div => match children.as_slice() {
-            [_, denominator] => vec![condition(denominator)],
+            [_, denominator] => vec![condition(denominator, Kind::NonZero)],
             _ => Vec::new(),
         },
         Head::Pow => match children.as_slice() {
-            [base, exponent] if negative_exponent(exponent) => vec![condition(base)],
+            [base, exponent] if negative_exponent(exponent) => {
+                vec![condition(base, Kind::NonZero)]
+            }
             _ => Vec::new(),
         },
         Head::Fn(name) => match (name.as_str(), children.as_slice()) {
-            ("ln" | "log", [u]) => vec![condition(u)],
-            ("log", [u, base]) => vec![condition(u), condition(base)],
-            ("tan" | "sec", [u]) => vec![condition(&angle_call("cos", u))],
-            ("cot" | "csc", [u]) => vec![condition(&angle_call("sin", u))],
+            ("ln" | "log", [u]) => vec![condition(u, Kind::NonZero)],
+            ("log", [u, base]) => vec![condition(u, Kind::NonZero), condition(base, Kind::NonZero)],
+            ("tan" | "sec", [u]) => {
+                vec![condition(&func("cos", vec![u.clone()]), Kind::NonZero)]
+            }
+            ("cot" | "csc", [u]) => {
+                vec![condition(&func("sin", vec![u.clone()]), Kind::NonZero)]
+            }
             _ => Vec::new(),
         },
         _ => Vec::new(),
     }
-}
-
-/// `name(u)`, the domain form of a trigonometric pole: `cos(u)` for `tan(u)` and `sec(u)`,
-/// `sin(u)` for `cot(u)` and `csc(u)`.
-fn angle_call(name: &str, u: &Expr) -> Expr {
-    node(Head::Fn(Name::new(name)), vec![u.clone()])
 }
 
 /// `1 - u^2`, the domain form of `asin(u)`, `acos(u)` and `atanh(u)`.

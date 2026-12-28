@@ -18,7 +18,7 @@ use symplex::expr::{Ex, ExprType, SetEx};
 
 use crate::context::{free_names, from_ex, to_ex};
 
-use super::conditions::{self, Kind};
+use super::conditions::{self, Condition, Kind};
 use super::simplify::joined_warnings;
 
 /// What the request declares for one unknown: the integer requirement and the optional lower
@@ -380,24 +380,30 @@ struct LeftOut {
     words: Option<Words>,
 }
 
+impl LeftOut {
+    /// The declaration's words for the messages; a positive `declared` count implies them.
+    fn declared_words(&self) -> &Words {
+        self.words.as_ref().expect("declared words")
+    }
+}
+
 /// The plural ending of a count of solutions: `""` for one, `"s"` otherwise.
 fn plural(count: usize) -> &'static str {
     if count == 1 { "" } else { "s" }
 }
 
-/// The text of `count` solutions left out where the equation is undefined.
-fn undefined_left_out(count: usize) -> String {
-    format!(
-        "{count} solution{} left out where the equation is undefined",
-        plural(count)
-    )
+/// The phrase of the condition classes' messages — "left out where the equation is" followed
+/// by the reason, `undefined` or `not real`.
+fn left_out_where(reason: &str) -> String {
+    format!("left out where the equation is {reason}")
 }
 
-/// The text of `count` solutions left out where the equation is not real.
-fn not_real_left_out(count: usize) -> String {
+/// The warning text of `count` solutions left out where the equation is `reason`.
+fn left_out_text(count: usize, reason: &str) -> String {
     format!(
-        "{count} solution{} left out where the equation is not real",
-        plural(count)
+        "{count} solution{} {}",
+        plural(count),
+        left_out_where(reason)
     )
 }
 
@@ -424,8 +430,8 @@ impl Checked {
     }
 
     /// The note when no candidate stays and at least one was left out: the declaration's own
-    /// note where it left candidates out, then the undefined count, then the not-real count —
-    /// "No solutions found" with the count where only one condition class did — and the
+    /// note where it left candidates out, then each condition class's count in check order —
+    /// "No solutions found" with the count where no earlier check left any out — and the
     /// periodic text last.
     fn note(&self, periodic: Option<&str>) -> Option<String> {
         let left_out = self.left_out.as_ref()?;
@@ -434,7 +440,7 @@ impl Checked {
         }
         let mut parts = Vec::new();
         if left_out.declared > 0 {
-            let words = left_out.words.as_ref().expect("declared words");
+            let words = left_out.declared_words();
             let head = if periodic.is_some() {
                 "No principal solutions"
             } else {
@@ -445,20 +451,18 @@ impl Checked {
                 words.preposition, words.outside, left_out.declared
             ));
         }
-        if left_out.undefined > 0 {
-            let count = left_out.undefined;
-            parts.push(if left_out.declared > 0 {
-                undefined_left_out(count)
+        // A class opens the note with its count when no earlier part did.
+        for (count, reason) in [
+            (left_out.undefined, "undefined"),
+            (left_out.conditions, "not real"),
+        ] {
+            if count == 0 {
+                continue;
+            }
+            parts.push(if parts.is_empty() {
+                format!("No solutions found ({count} {})", left_out_where(reason))
             } else {
-                format!("No solutions found ({count} left out where the equation is undefined)")
-            });
-        }
-        if left_out.conditions > 0 {
-            let count = left_out.conditions;
-            parts.push(if left_out.declared > 0 || left_out.undefined > 0 {
-                not_real_left_out(count)
-            } else {
-                format!("No solutions found ({count} left out where the equation is not real)")
+                left_out_text(count, reason)
             });
         }
         parts.extend(periodic.map(str::to_owned));
@@ -495,9 +499,7 @@ pub(crate) fn check_solutions(
         .filter_map(|&name| Declared::of(settings, name).map(|declaration| (name, declaration)))
         .collect();
     // The messages name no single unknown when two or more are declared.
-    let words = if declared.is_empty() {
-        None
-    } else if declared.len() >= 2 {
+    let words = if declared.len() >= 2 {
         Some(Words {
             preposition: "in",
             outside: "the declared domains".into(),
@@ -505,36 +507,10 @@ pub(crate) fn check_solutions(
     } else {
         declared.first_key_value().map(|(_, first)| first.words())
     };
+    let collected = conditions::of(expr);
     // The definedness conditions that apply — their argument holds an unknown, declared or
-    // not — converted once in `ctx`. One whose argument does not convert cannot be checked
-    // and is skipped.
-    let defined: Vec<(Ex, Kind)> = conditions::defined_of(expr)
-        .iter()
-        .filter(|condition| {
-            free_names(&condition.argument)
-                .iter()
-                .any(|name| unknowns.contains(*name))
-        })
-        .filter_map(|condition| {
-            to_ex(ctx, &condition.argument)
-                .ok()
-                .map(|argument| (argument, condition.kind))
-        })
-        .collect();
-    // The realness conditions that apply — their argument holds a declared unknown.
-    let applicable: Vec<(Ex, Kind)> = conditions::of(expr)
-        .iter()
-        .filter(|condition| {
-            free_names(&condition.argument)
-                .iter()
-                .any(|name| declared.contains_key(*name))
-        })
-        .filter_map(|condition| {
-            to_ex(ctx, &condition.argument)
-                .ok()
-                .map(|argument| (argument, condition.kind))
-        })
-        .collect();
+    // not.
+    let defined = applicable_conditions(ctx, &collected.defined, |name| unknowns.contains(name));
     if declared.is_empty() && defined.is_empty() {
         // Nothing declared and no definedness condition applies: every candidate stays.
         return Checked {
@@ -543,6 +519,13 @@ pub(crate) fn check_solutions(
             warnings: Vec::new(),
         };
     }
+    // The realness conditions that apply — their argument holds a declared unknown; none can
+    // when nothing is declared.
+    let applicable = if declared.is_empty() {
+        Vec::new()
+    } else {
+        applicable_conditions(ctx, &collected.real, |name| declared.contains_key(name))
+    };
     let mut keep = Vec::with_capacity(candidates.len());
     let mut undecided = false;
     let mut domain_undecided = false;
@@ -575,27 +558,21 @@ pub(crate) fn check_solutions(
         }
         if stays {
             // The conditions are checked on the candidates the declaration keeps, against the
-            // candidate's values substituted once for all the conditions.
+            // candidate's values substituted once for all the conditions. The classes run in
+            // check order, each only while the candidate stays, so a candidate left out is
+            // counted by one class only.
             let constants: Vec<(Ex, Ex)> = candidate
                 .iter()
                 .map(|(name, value)| (ctx.symbol(name), (*value).clone()))
                 .collect();
-            // The definedness conditions first: a candidate left out here is counted as
-            // undefined, not as not real.
-            for (argument, kind) in &defined {
-                match condition_verdict(argument, *kind, &constants, &unknowns) {
-                    Verdict::Broken => {
-                        stays = false;
-                        break;
-                    }
-                    Verdict::Holds => {}
-                    Verdict::UndecidedConstant => candidate_undecided = true,
-                    Verdict::UndecidedDomain => candidate_domain_undecided = true,
+            for (class, count) in [
+                (&defined, &mut left_out.undefined),
+                (&applicable, &mut left_out.conditions),
+            ] {
+                if !stays {
+                    break;
                 }
-            }
-            let defined_keeps = stays;
-            if stays {
-                for (argument, kind) in &applicable {
+                for (argument, kind) in class {
                     match condition_verdict(argument, *kind, &constants, &unknowns) {
                         Verdict::Broken => {
                             stays = false;
@@ -606,11 +583,9 @@ pub(crate) fn check_solutions(
                         Verdict::UndecidedDomain => candidate_domain_undecided = true,
                     }
                 }
-            }
-            if !defined_keeps {
-                left_out.undefined += 1;
-            } else if !stays {
-                left_out.conditions += 1;
+                if !stays {
+                    *count += 1;
+                }
             }
         } else {
             left_out.declared += 1;
@@ -622,7 +597,7 @@ pub(crate) fn check_solutions(
     let kept = keep.iter().any(|stays| *stays);
     let mut warnings = Vec::new();
     if left_out.declared > 0 && kept {
-        let outside = &left_out.words.as_ref().expect("declared words").outside;
+        let outside = &left_out.declared_words().outside;
         warnings.push(format!(
             "{} solution{} outside {} left out",
             left_out.declared,
@@ -630,11 +605,15 @@ pub(crate) fn check_solutions(
             outside
         ));
     }
-    if left_out.undefined > 0 && kept {
-        warnings.push(undefined_left_out(left_out.undefined));
-    }
-    if left_out.conditions > 0 && kept {
-        warnings.push(not_real_left_out(left_out.conditions));
+    if kept {
+        for (count, reason) in [
+            (left_out.undefined, "undefined"),
+            (left_out.conditions, "not real"),
+        ] {
+            if count > 0 {
+                warnings.push(left_out_text(count, reason));
+            }
+        }
     }
     if undecided && let Some(words) = &left_out.words {
         warnings.push(words.could_not_check());
@@ -647,6 +626,29 @@ pub(crate) fn check_solutions(
         left_out: Some(left_out),
         warnings,
     }
+}
+
+/// The conditions of `collected` that apply — their argument holds a name satisfying
+/// `applies` — converted once in `ctx`. One whose argument does not convert cannot be
+/// checked and is skipped.
+fn applicable_conditions(
+    ctx: &Context,
+    collected: &[Condition],
+    applies: impl Fn(&str) -> bool,
+) -> Vec<(Ex, Kind)> {
+    collected
+        .iter()
+        .filter(|condition| {
+            free_names(&condition.argument)
+                .iter()
+                .any(|name| applies(name))
+        })
+        .filter_map(|condition| {
+            to_ex(ctx, &condition.argument)
+                .ok()
+                .map(|argument| (argument, condition.kind))
+        })
+        .collect()
 }
 
 /// The verdict of one condition at one candidate.
@@ -669,10 +671,7 @@ impl Kind {
         match self {
             Kind::NonNegative => value.is_nonnegative(),
             Kind::Positive => value.is_positive(),
-            Kind::NonZero => value
-                .is_zero()
-                .map(|zero| !zero)
-                .or_else(|| obviously_nonzero(value).then_some(true)),
+            Kind::NonZero => obviously_nonzero(value).then_some(true),
         }
     }
 
@@ -686,12 +685,12 @@ impl Kind {
     }
 }
 
-/// Whether `value` is structurally nonzero where symplex's own query cannot decide: a product
-/// or negation of structurally nonzero values, a power of a structurally nonzero base, and a
-/// negative integer power at all — `1/b` is never zero, at `b = 0` it is `zoo`. This keeps a
-/// family like `x = 1/(2*pi*@n1)` or `x = pi*@n1 + pi/4` (whose `cos` simplifies to
-/// `(-1)^@n1*sqrt(2)/2`) from warning about a pole it never meets, while `pi*@n1` at `@n1 = 0`
-/// still warns.
+/// Whether `value` is certainly nonzero: symplex's own zero query when it decides, and where
+/// it cannot, structurally — a product or negation of certainly nonzero values, a power of a
+/// certainly nonzero base, and a negative integer power at all — `1/b` is never zero, at
+/// `b = 0` it is `zoo`. This keeps a family like `x = 1/(2*pi*@n1)` or `x = pi*@n1 + pi/4`
+/// (whose `cos` simplifies to `(-1)^@n1*sqrt(2)/2`) from warning about a pole it never meets,
+/// while `pi*@n1` at `@n1 = 0` still warns.
 fn obviously_nonzero(value: &Ex) -> bool {
     if value.is_zero() == Some(false) {
         return true;
