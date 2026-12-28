@@ -93,6 +93,12 @@ pub(crate) fn joined_warnings(warnings: &[String]) -> Option<String> {
     (!distinct.is_empty()).then(|| distinct.join("; "))
 }
 
+/// The given optional warnings joined into one (see [`joined_warnings`]): an answer that
+/// carries a warning from each of several checks; `None` when all are `None`.
+pub(crate) fn joined_options(warnings: impl IntoIterator<Item = Option<String>>) -> Option<String> {
+    joined_warnings(&warnings.into_iter().flatten().collect::<Vec<_>>())
+}
+
 /// Walks `expr` bottom-up (children first), running on every node the calculus pass, then —
 /// for a binder node — the integer evaluation of its value, then the matrix pass, then the
 /// integer pass. The calculus pass collects its warnings in `warnings`. A sum/product whose

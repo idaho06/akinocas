@@ -1,9 +1,10 @@
 //! Solve of an inequality in one unknown: symplex's sign-chart solution of `l - r` against 0,
-//! cut by the whole declared range of the unknown, one result entry per piece of the solution
-//! set, ascending — an inequality symplex leaves unevaluated but that is linear in the unknown
-//! gets a symbolic linear answer, anything else is echoed as typed. The set computation —
-//! the context with its declarations, one relation's solution set, the range cut — is shared
-//! with [`super::inequality_system`].
+//! cut by the domain conditions of the typed expression and by the whole declared range of the
+//! unknown, one result entry per piece of the solution set, ascending — an inequality symplex
+//! leaves unevaluated but that is linear in the unknown gets a symbolic linear answer, anything
+//! else is echoed as typed. The set computation — the context with its declarations, one
+//! relation's solution set, the domain and range cuts — is shared with
+//! [`super::inequality_system`].
 
 use acas_engine::{EngineError, EngineOutput, EngineResponse, EvalSettings};
 use acas_expr::build::{div, func, mul, node, sym};
@@ -17,7 +18,9 @@ use symplex::{Interval, IntervalKind};
 use crate::context::{declare, declare_forced, declared_in_request, from_ex, new_context, to_ex};
 use crate::present::{infinity, present};
 
-use super::declared::{Declared, range_relation};
+use super::conditions::{cut_by_domain, domain_sets, has_conditions};
+use super::declared::{Declared, could_not_check_domain, range_relation};
+use super::simplify::joined_options;
 use super::solve::{no_solutions, solution_entry, unknown_of};
 
 /// The context for solving relations in `unknown`: a fresh context where the unknown is real
@@ -94,7 +97,8 @@ pub(crate) fn cut_pieces(set: &SetEx, declaration: Option<&Declared>, ctx: &Cont
 /// Solves one inequality `l < r`, `l <= r`, `l > r` or `l >= r` for the unknown — the one
 /// targeted variable (see [`unknown_of`]) — as `l - r` against 0 with the same direction, over
 /// the reals: symplex's `solve_lt`/`solve_le`/`solve_gt`/`solve_ge` honour only the sign of the
-/// unknown's declaration, so the solution set is cut by the whole declared range.
+/// unknown's declaration, so the solution set is cut by the domain conditions of the typed
+/// expression (see [`domain_sets`]) and by the whole declared range.
 ///
 /// The unknown is solved over the real line whatever the domain setting: with no declaration
 /// of its own in the request it is forced real, with one (positive, integer, …) it keeps it;
@@ -105,7 +109,8 @@ pub(crate) fn cut_pieces(set: &SetEx, declaration: Option<&Declared>, ctx: &Cont
 /// [`linear_or_echo`]), and echoes the inequality as typed when that does not apply (see
 /// [`echo`]). An answer given without the range cut into it warns that not every solution was
 /// checked against it, when the declaration narrows the unknown (see
-/// [`Declared::could_not_check_warning`]); the echo carries none.
+/// [`Declared::could_not_check_warning`]); a domain condition symplex cannot list is skipped
+/// with the domain warning (see [`domain_sets`]); the echo carries none.
 pub(crate) fn solve_inequality(
     expr: &Expr,
     vars: &[Name],
@@ -127,9 +132,22 @@ pub(crate) fn solve_inequality(
     let var = ctx.symbol(unknown);
     let set = relation_set(&f, &var, head)?;
     let declaration = Declared::of(settings, unknown);
+    // The domain conditions cut the set before the declared range does; an unevaluated set
+    // takes no cut, so the fallback answer says that its domain is unchecked.
+    let (set, domain_warning) = if set.has_unevaluated() {
+        let unchecked = has_conditions(expr, unknown).then(could_not_check_domain);
+        (set, unchecked)
+    } else {
+        let (cuts, domain_warning) = domain_sets(expr, &ctx, &var, unknown)?;
+        cut_by_domain(set, &cuts, domain_warning)
+    };
     match cut_pieces(&set, declaration.as_ref(), &ctx) {
-        SetPieces::Pieces(pieces, warning) => pieces_answer(unknown, &pieces, warning, &ctx),
+        SetPieces::Pieces(pieces, warning) => {
+            let warning = joined_options([warning, domain_warning]);
+            pieces_answer(unknown, &pieces, warning, &ctx)
+        }
         SetPieces::Unevaluated(warning) => {
+            let warning = joined_options([warning, domain_warning]);
             linear_or_echo(expr, &f, &var, unknown, head.clone(), warning)
         }
     }

@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use acas_expr::names::{UserName, UserNames};
 use acas_expr::parser::{ImplicitMul, ParseContext};
-use acas_expr::{Diagnostic, DiagnosticKind, diagnose};
+use acas_expr::{Diagnostic, DiagnosticKind, diagnose, product_calls};
 
 mod common;
 use common::{user_names, word_ctx};
@@ -290,4 +290,63 @@ fn a_subscript_that_is_no_index_is_silent() {
     );
     let user = user_names(&[("a_k", UserName::Variable)]);
     assert_silent(&["sum(a_k, k, 1, 3)"], &with_user(&user));
+}
+
+fn warned_calls(input: &str) -> Vec<String> {
+    product_calls(input, &character(), None)
+        .into_iter()
+        .map(|call| call.name)
+        .collect()
+}
+
+#[test]
+fn a_long_run_of_letters_before_a_parenthesis_warns_for_any_argument() {
+    for name in ["range", "domain", "complete", "propfrac"] {
+        assert_eq!(warned_calls(&format!("{name}(x^3)")), [name]);
+    }
+    assert_eq!(warned_calls("range(sqrt(x-5)) + 1"), ["range"]);
+}
+
+#[test]
+fn a_short_run_and_a_run_ending_in_a_function_stay_silent() {
+    for input in ["ab(x+1)", "xyz(x+1)", "xsin(x)", "abcdsin(x^2)", "2x(x+1)"] {
+        assert_eq!(warned_calls(input), Vec::<String>::new(), "{input}");
+    }
+    let user = user_names(&[("rate", UserName::Variable)]);
+    assert!(product_calls("rate(x+1)", &with_user(&user), None).is_empty());
+}
+
+#[test]
+fn command_names_that_end_in_a_function_warn() {
+    for (input, name) in [
+        ("ilog(8, 2)", "ilog"),
+        ("nsolve(cos(x) = x, x)", "nsolve"),
+        ("rsolve(x^2, x)", "rsolve"),
+    ] {
+        assert_eq!(warned_calls(input), [name], "{input}");
+    }
+}
+
+#[test]
+fn a_boolean_word_between_operands_warns() {
+    let message = |word: &str| format!("there are no boolean operators: `{word}` is a product");
+    for ctx in [character(), word_ctx()] {
+        assert_eq!(messages("sin(x) or cos(x)", &ctx), [message("or")]);
+        assert_eq!(messages("14 < 2^n and 2^n < 34", &ctx), [message("and")]);
+        assert_eq!(messages("a xor b", &ctx), [message("xor")]);
+        assert_eq!(messages("not x", &ctx), [message("not")]);
+    }
+}
+
+#[test]
+fn a_boolean_word_that_is_no_operator_is_silent() {
+    for input in ["or", "a*or", "or + 1", "floor x", "xor", "2 nothing"] {
+        let found = messages(input, &character());
+        assert!(
+            found.iter().all(|m| !m.contains("boolean")),
+            "{input}: {found:?}"
+        );
+    }
+    let user = user_names(&[("or", UserName::Variable)]);
+    assert!(diagnose("a or b", &with_user(&user)).is_empty());
 }

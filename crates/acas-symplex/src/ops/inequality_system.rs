@@ -1,9 +1,9 @@
 //! Solve of a system of relations: a list holding an inequality or a chain, or a lone chain.
 //! In one unknown the answer is the set where every relation holds — the intersection of each
-//! relation's solution set, cut by the declared range of the unknown, over the reals — one
-//! result entry per piece, printed as for a lone inequality (see
-//! [`super::inequality::piece_entry`]). In several unknowns the answer is the corner points of
-//! the region (see [`super::region`]), over the exact linear constraints of
+//! relation's solution set, cut by the domain conditions of every item and by the declared
+//! range of the unknown, over the reals — one result entry per piece, printed as for a lone
+//! inequality (see [`super::inequality::piece_entry`]). In several unknowns the answer is the
+//! corner points of the region (see [`super::region`]), over the exact linear constraints of
 //! [`super::linear`]. A relation symplex leaves unevaluated echoes the input as typed; `≠` is
 //! refused.
 
@@ -16,10 +16,12 @@ use symplex::expr::{Ex, SetEx};
 
 use crate::context::{free_names, to_ex};
 
+use super::conditions::{cut_by_domain, domain_sets, intersect_all};
 use super::declared::Declared;
 use super::inequality::{
     SetPieces, cut_pieces, echo, pieces_answer, relation_context, relation_set,
 };
+use super::simplify::joined_options;
 use super::solve::{NE_REFUSAL, SYSTEM_INEQUALITY_REFUSAL};
 
 /// Solves a lone chain `a < x < b` (any of the four kinds) as a relation system of one item,
@@ -46,10 +48,11 @@ pub(crate) fn solve_chain(
 
 /// The body of a relation system, shared by [`solve_chain`] and the relation path of
 /// [`super::solve`]: `whole` is the system as evaluated — a vector of relations, or a lone
-/// chain, which counts as one item. In one unknown, the solution sets of the relations,
-/// intersected and cut by the declared range of the unknown, give one result entry per piece;
-/// in several unknowns, the corner points of the region (see [`super::region`]). A relation
-/// symplex leaves unevaluated echoes `asked` as the single result, with no note or warning.
+/// chain, which counts as one item. In one unknown, the solution sets of the relations and the
+/// domain condition sets of the items (see [`super::conditions::domain_sets`]), intersected
+/// and cut by the declared range of the unknown, give one result entry per piece; in several
+/// unknowns, the corner points of the region (see [`super::region`]). A relation symplex
+/// leaves unevaluated echoes `asked` as the single result, with no note or warning.
 pub(crate) fn solve_relations(
     whole: &Expr,
     asked: &Expr,
@@ -102,19 +105,21 @@ pub(crate) fn solve_relations(
             sets.push(set);
         }
     }
-    // The intersection of all the sets, cut by the declared range.
+    // The domain conditions of every item, from the typed expression before conversion.
+    let (cuts, domain_warning) = domain_sets(whole, &ctx, &var, unknown)?;
+    // The intersection of the relations' sets, cut by the domain, then by the declared range.
     let Some((first, rest)) = sets.split_first() else {
         return Err(EngineError::Internal(
             "solve: a relation system has no relation".into(),
         ));
     };
-    let mut combined = first.clone();
-    for set in rest {
-        combined = combined.intersection(set);
-    }
-    let combined = combined.simplify();
+    let relations = intersect_all(first.clone(), rest);
+    let (combined, domain_warning) = cut_by_domain(relations, &cuts, domain_warning);
     match cut_pieces(&combined, declaration.as_ref(), &ctx) {
-        SetPieces::Pieces(pieces, warning) => pieces_answer(unknown, &pieces, warning, &ctx),
+        SetPieces::Pieces(pieces, warning) => {
+            let warning = joined_options([warning, domain_warning]);
+            pieces_answer(unknown, &pieces, warning, &ctx)
+        }
         SetPieces::Unevaluated(_) => echo(asked),
     }
 }
