@@ -473,7 +473,7 @@ pub(crate) fn check_solutions(
 }
 
 /// The values of one unknown answered through the request's declaration of it (see
-/// [`check_solutions`]): the note when no value stays, else one result per survivor from
+/// [`check_solutions`]): the note when there is no value or none stays, else one result per survivor from
 /// `output` with the warnings joined — what is left out, what could not be checked, and the
 /// periodic text when one is given.
 pub(crate) fn declared_answer(
@@ -484,6 +484,9 @@ pub(crate) fn declared_answer(
     periodic: Option<&str>,
     output: impl FnOnce(&str, &[Ex]) -> EngineResponse,
 ) -> EngineResponse {
+    if values.is_empty() {
+        return super::solve::no_solutions();
+    }
     let candidates: Vec<Vec<(&str, &Ex)>> =
         values.iter().map(|value| vec![(unknown, value)]).collect();
     let checked = check_solutions(ctx, settings, &candidates);

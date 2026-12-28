@@ -436,12 +436,8 @@ pub(crate) fn solve_equation(
         roots
     };
     // The roots against the request's own declaration of the unknown (see [`super::declared`]).
-    let response = if roots.is_empty() {
-        no_solutions()
-    } else {
-        let periodic = is_periodic(&simplified, unknown).then_some(periodic_warning);
-        declared_answer(ctx, settings, unknown, roots, periodic, solution_output)
-    };
+    let periodic = is_periodic(&simplified, unknown).then_some(periodic_warning);
+    let response = declared_answer(ctx, settings, unknown, roots, periodic, solution_output);
     // Hand the built equation to the special-values analysis (see
     // [`super::special_values::solve_warning`]), for an empty answer and a solved one alike:
     // the operation runs no `linsolve`, so the analysis runs it on this very equation.
@@ -456,21 +452,25 @@ pub(crate) fn solve_equation(
 /// refuses the equation and our own polynomial roots find none either, or when the roots can
 /// only be written with one of symplex's own symbols.
 fn found_roots(equation_ex: &Ex, var: &Ex) -> Result<Option<Vec<Ex>>, EngineError> {
-    let readable = |roots: &Option<Vec<Ex>>| !roots.iter().flatten().any(holds_internal_symbol);
     let roots = roots_as_written(equation_ex, var)?;
-    if readable(&roots) {
+    if roots.as_deref().is_none_or(readable) {
         return Ok(roots);
     }
     // A half-angle substitution binds its `RootOf` roots to such a symbol; the simplified form
     // of the equation is solved without it.
-    let roots = roots_as_written(&equation_ex.simplify(), var)?;
-    Ok(if readable(&roots) { roots } else { None })
+    let simplified = equation_ex.simplify();
+    if simplified == *equation_ex {
+        return Ok(None);
+    }
+    Ok(roots_as_written(&simplified, var)?.filter(|roots| readable(roots)))
 }
 
-/// Whether a value mentions a symbol starting with `_`, a name no input can hold.
-pub(crate) fn holds_internal_symbol(value: &Ex) -> bool {
-    from_ex(value).is_ok_and(|expr| {
-        expr.any(|node| matches!(node, Expr::Sym(name) if name.as_str().starts_with('_')))
+/// Whether the values can be written as input: none mentions a symbol starting with `_`.
+pub(crate) fn readable(values: &[Ex]) -> bool {
+    !values.iter().any(|value| {
+        from_ex(value).is_ok_and(|expr| {
+            expr.any(|node| matches!(node, Expr::Sym(name) if name.as_str().starts_with('_')))
+        })
     })
 }
 

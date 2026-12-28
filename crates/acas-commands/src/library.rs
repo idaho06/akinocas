@@ -732,6 +732,14 @@ fn function_topics() -> &'static BTreeMap<String, Vec<&'static Topic>> {
 /// instead of a product or definition warning.
 const ALIASES: &[(&str, &[&str])] = &[("fit", &["fit_line", "fit_poly"])];
 
+/// The functions `name` stands for, when it is one of the [`ALIASES`].
+fn alias(name: &str) -> Option<&'static [&'static str]> {
+    ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == name)
+        .map(|&(_, functions)| functions)
+}
+
 /// The menu paths of `topics`, each `Library ▸ area ▸ title`, joined by ` or ` as the hint
 /// sentences read them.
 fn topic_paths(topics: &[&Topic]) -> String {
@@ -756,7 +764,7 @@ fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
     let topics = function_topics();
     let mut sentences: Vec<String> = Vec::new();
     for call in &calls {
-        if let Some(&(_, functions)) = ALIASES.iter().find(|(alias, _)| *alias == call.name) {
+        if let Some(functions) = alias(&call.name) {
             let mut alias_topics: Vec<&Topic> = Vec::new();
             for &function in functions {
                 let Some(defined_in) = topics.get(function) else {
@@ -810,10 +818,7 @@ pub fn call_warnings(ctx: &ParseContext, text: &str, bound: Option<&str>) -> Cal
     let topics = function_topics();
     let (definitions, products): (Vec<_>, Vec<_>) = product_calls(text, ctx, bound)
         .into_iter()
-        .filter(|call| {
-            !topics.contains_key(&call.name)
-                && !ALIASES.iter().any(|(alias, _)| *alias == call.name)
-        })
+        .filter(|call| !topics.contains_key(&call.name) && alias(&call.name).is_none())
         .partition(|call| call.several);
     CallWarnings {
         product: products.iter().map(ToString::to_string).collect(),

@@ -129,7 +129,7 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     // pass, which can expand a generator around a call and so hide it; every operation that
     // reads `asked` runs no list pass, so the position changes nothing for them.
     let asked = op.expr().clone();
-    // The notes and warnings the command walks evaluate: the expression form has no channel
+    // The notes and warnings the command walks collect: the expression form has no channel
     // of its own, so the engine hands them to the output below.
     let mut remarks = Remarks::default();
     let op = evaluate_lists(op, &plan, settings, &mut remarks)?;
@@ -478,8 +478,7 @@ fn evaluate_deferred(
 /// of a derivative: it is simplified as a Simplify request is, angle bracket included (see
 /// [`with_angle_bracket`]), the command calls the simplification kept are evaluated (Simplify's
 /// second phase, see [`evaluate_deferred`]), and that result is approximated. The simplification's
-/// warning stays on the answer, joined with the warnings the command walks collected (see
-/// [`Remarks::take_warnings`]).
+/// warning joins the ones the command walks collected in `remarks`.
 fn approximate_simplified(
     expr: &Expr,
     digits: u32,
@@ -498,7 +497,7 @@ fn approximate_simplified(
     Ok(EngineOutput {
         results: vec![result],
         note: None,
-        warning: remarks.take_warnings(),
+        warning: None,
     })
 }
 

@@ -74,8 +74,7 @@ fn walk<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a, Expr> {
 /// Evaluates one `mod`, `gcd`, `lcm`, `comb`, `perm` or two-argument `log` node of `expr` — its
 /// children are already evaluated — to its exact value; `None` for every other node and every
 /// call whose arguments do not fit its function's form. Infallible: a call that cannot be
-/// evaluated is not an error. `log` is dispatched before [`evaluator`], so only a `log` node
-/// pays for the reduction of its arguments and [`is_integer_call`] stays unaffected.
+/// evaluated is not an error.
 pub(crate) fn eval(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
     match expr {
         Expr::Node(Head::Fn(name), children) => {
@@ -94,7 +93,8 @@ pub(crate) fn eval(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
 type EvalCall = fn(&[Expr], &EvalSettings) -> Option<Expr>;
 
 /// Whether `name` is one of the integer functions this module evaluates through [`evaluator`]
-/// — `mod`, `gcd`, `lcm`, `comb`, `perm`, but not `log`, which [`eval`] handles separately.
+/// — `mod`, `gcd`, `lcm`, `comb`, `perm`. `log` is not one: Approximate must not treat it as
+/// an integer function.
 pub(crate) fn is_integer_call(name: &str) -> bool {
     evaluator(name).is_some()
 }
@@ -263,10 +263,6 @@ fn eval_log(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
 /// work stays bounded by the size of `x` however close `b` is to 1.
 fn exact_log(x: &BigRational, b: &BigRational) -> Option<BigInt> {
     let one = BigRational::from_integer(BigInt::ONE);
-    if x == &one {
-        // b^0 = 1 for every base.
-        return Some(BigInt::ZERO);
-    }
     // log_b(x) = log_{1/b}(1/x): each argument below 1 is inverted, and k negates when exactly
     // one of the two is, so both end above 1.
     let negative = (x > &one) != (b > &one);
@@ -278,7 +274,7 @@ fn exact_log(x: &BigRational, b: &BigRational) -> Option<BigInt> {
         if acc == x {
             return Some(if negative { -k } else { k });
         }
-        if acc > x || acc.numer() > x.numer() || acc.denom() > x.denom() {
+        if acc.numer() > x.numer() || acc.denom() > x.denom() {
             return None;
         }
         acc *= &b;

@@ -28,8 +28,8 @@ use super::angle_scale::AngleScale;
 use super::declared::{Declared, complex_for, declared_answer};
 use super::families;
 use super::solve::{
-    self, Equation, equation, holds_internal_symbol, is_periodic, is_vector, no_solutions,
-    refuse_held_list, solution_output, substitute_constants, unknown_of,
+    self, Equation, equation, is_periodic, is_vector, no_solutions, readable, refuse_held_list,
+    solution_output, substitute_constants, unknown_of,
 };
 
 /// What this operation adds to the engine's capabilities: the operation itself.
@@ -88,13 +88,9 @@ pub(crate) fn run(
         return Ok(answer);
     }
     match general_solution(expr, &equation_ast, unknown, settings, periodic)? {
-        (ctx, Ok(general)) if !general.solutions.iter().any(holds_internal_symbol) => {
+        (ctx, Ok(general)) if readable(&general.solutions) => {
             let (values, _) = family_values(&ctx, &general, expr)?;
-            if values.is_empty() {
-                no_solutions()
-            } else {
-                declared_answer(&ctx, settings, unknown, values, None, solution_output)
-            }
+            declared_answer(&ctx, settings, unknown, values, None, solution_output)
         }
         (_, Err(SymplexError::NoSolution { .. })) => no_solutions(),
         _ => solve_answer(expr, &vars, settings),
@@ -255,26 +251,22 @@ fn solve_in_declared(
     }
 }
 
-/// The listed solutions of a window answered: the no-solutions note when empty, else one
-/// result per solution, cut by what the request declares for the unknown.
+/// The listed solutions of a window answered: one result per solution, cut by what the
+/// request declares for the unknown, or the no-solutions note when none stays.
 fn listed_answer(
     window: &Window,
     unknown: &str,
     values: Vec<Ex>,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    if values.is_empty() {
-        no_solutions()
-    } else {
-        declared_answer(
-            &window.ctx,
-            settings,
-            unknown,
-            values,
-            None,
-            interval_results,
-        )
-    }
+    declared_answer(
+        &window.ctx,
+        settings,
+        unknown,
+        values,
+        None,
+        interval_results,
+    )
 }
 
 /// A window solve's context and its equation and two ends converted in it.
@@ -318,8 +310,7 @@ fn window_context(
 /// tried again in the scaled unknown when symplex cannot list them as written (see
 /// [`AngleScale`]; the scale is positive, so the ends and their order stand). `None` when
 /// symplex cannot list them — whether that means too many or not known is the caller's to
-/// decide. Solutions that can only be written with one of symplex's own symbols count as not
-/// listed.
+/// decide.
 fn list_solutions(
     expr: &Expr,
     unknown: &str,
@@ -346,11 +337,12 @@ fn list_solutions(
             solutions = Some(scale.unscale(ctx, &values)?);
         }
     }
-    Ok(solutions.filter(|values| !values.iter().any(holds_internal_symbol)))
+    Ok(solutions)
 }
 
 /// The solutions of `equation_ex = 0` in the window from `lo_ex` to `hi_ex` of `kind`, when
-/// symplex can list them.
+/// symplex can list them. Solutions that can only be written with one of symplex's own symbols
+/// count as not listed.
 fn finite_solutions(
     ctx: &Context,
     equation_ex: &Ex,
@@ -365,6 +357,7 @@ fn finite_solutions(
         .intersection(&window)
         .simplify()
         .as_finite_set()
+        .filter(|values| readable(values))
 }
 
 /// The limits checked in order — a real number, then finite, then lower not above upper — each

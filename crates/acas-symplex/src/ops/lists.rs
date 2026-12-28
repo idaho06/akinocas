@@ -34,7 +34,7 @@ use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
 use super::optimize::Direction;
-use super::simplify::{joined_warnings, numeric_value, rational_literal};
+use super::simplify::{numeric_value, rational_literal};
 use crate::context::{radian_settings, to_radians};
 
 /// The most elements a generator may build: `vector` counts its range, `iterates` its terms.
@@ -84,15 +84,6 @@ impl EvalMode {
 pub(crate) struct Remarks {
     pub(crate) notes: Vec<String>,
     pub(crate) warnings: Vec<String>,
-}
-
-impl Remarks {
-    /// The collected warnings, joined into one text and taken out: they go on an answer whose
-    /// warning the engine appends after the warnings it collects itself, and must not stay for
-    /// the engine to add a second time.
-    pub(crate) fn take_warnings(&mut self) -> Option<String> {
-        joined_warnings(&std::mem::take(&mut self.warnings))
-    }
 }
 
 /// Replaces every evaluable command node of `expr` by its value, walking bottom-up (children
@@ -182,16 +173,14 @@ fn walk(
                 "solve" => super::commands::eval_solve(children, settings, remarks)?,
                 "factor" => super::commands::eval_factor(children, settings)?,
                 "expand" => super::commands::eval_expand(children, settings)?,
-                "maximize" => super::optimize::eval(
+                extremum @ ("maximize" | "minimize") => super::optimize::eval(
                     children,
                     settings,
-                    Direction::Maximize,
-                    &mut remarks.notes,
-                )?,
-                "minimize" => super::optimize::eval(
-                    children,
-                    settings,
-                    Direction::Minimize,
+                    if extremum == "maximize" {
+                        Direction::Maximize
+                    } else {
+                        Direction::Minimize
+                    },
                     &mut remarks.notes,
                 )?,
                 _ => None,

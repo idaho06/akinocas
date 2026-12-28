@@ -31,8 +31,8 @@ pub(crate) fn eval_solve(
     // The refusal reads the equation as written: evaluating its operands replaces a
     // call such as `rank` by its value for general parameters.
     super::solve::refuse_unknown_inside_generic_call(eq, &unknowns)?;
-    // The calculus warnings have no channel here; the solve's own warning and note go to
-    // `remarks` below.
+    // The operands' calculus warnings are dropped; only the solve's own warning and note are
+    // reported.
     let evaluated = super::evaluate_operands(eq, settings, Some(&mut Vec::new()))?;
     super::solve::refuse_absent_unknown(eq, &evaluated, &unknowns)?;
     let output = super::solve::run(&evaluated, eq, &unknowns, settings)?;
