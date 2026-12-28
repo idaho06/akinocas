@@ -121,6 +121,19 @@ fn an_equation_in_one_variable_is_implicit_with_y() {
 }
 
 #[test]
+fn an_equation_in_y_alone_keeps_y_up() {
+    // The horizontal line y = 3, not the vertical line x = 3.
+    assert_implicit("2y = 6", "x", "y", [5.0, 3.0], [3.0, 5.0]);
+    assert_implicit("y^2 = 4", "x", "y", [5.0, -2.0], [2.0, 5.0]);
+    assert_implicit("abs(y) = 3", "x", "y", [5.0, -3.0], [3.0, 5.0]);
+}
+
+#[test]
+fn a_restricted_equation_in_y_alone_keeps_y_up() {
+    assert_implicit("[y^2 = 4, y > 0]", "x", "y", [5.0, 2.0], [2.0, 5.0]);
+}
+
+#[test]
 fn a_two_vector_in_one_variable_is_parametric() {
     match kind("[cos(t), sin(t)]") {
         CurveKind::Parametric { x, y, param } => {

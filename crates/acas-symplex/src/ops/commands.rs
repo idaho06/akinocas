@@ -6,7 +6,7 @@
 use acas_engine::{EngineError, EvalSettings, FactorAmount};
 use acas_expr::{Expr, Head, Name};
 
-use super::lists::{Remarks, list_node};
+use super::lists::{Remarks, SolveWarning, list_node};
 use super::solve::{NO_SOLUTIONS_NOTE, is_vector};
 
 // ---------------------------------------------------------------- solve
@@ -14,12 +14,15 @@ use super::solve::{NO_SOLUTIONS_NOTE, is_vector};
 /// `solve(eq, vars)`: the solutions of `eq` for its unknowns as one expression (see
 /// [`solutions_node`]). `vars` is a single symbol or a vector of symbols; any other shape
 /// leaves the call unchanged. The solve itself is the operation's own (see [`super::solve`]);
-/// a call it refuses comes back as its error. The solve's warning and note are pushed to
-/// `remarks` — the parameter warnings are not: the engine's special-values analysis already
-/// warns of them (see [`super::special_values::warnings`]).
+/// a call it refuses comes back as its error. The solve's warning, note and parameter warning
+/// are pushed to `remarks` — the parameter warning structured, for the engine to format like a
+/// top-level solve's own. `bound` holds the variables the enclosing binders and generators
+/// bind: a parameter warning naming one of them says nothing, since that variable takes each
+/// value the binder runs through rather than a general one.
 pub(crate) fn eval_solve(
     children: &[Expr],
     settings: &EvalSettings,
+    bound: &[Name],
     remarks: &mut Remarks,
 ) -> Result<Option<Expr>, EngineError> {
     let [eq, vars] = children else {
@@ -31,11 +34,28 @@ pub(crate) fn eval_solve(
     // The refusal reads the equation as written: evaluating its operands replaces a
     // call such as `rank` by its value for general parameters.
     super::solve::refuse_unknown_inside_generic_call(eq, &unknowns)?;
-    // The operands' calculus warnings are dropped; only the solve's own warning and note are
-    // reported.
-    let evaluated = super::evaluate_operands(eq, settings, Some(&mut Vec::new()))?;
+    let evaluated = super::evaluate_operands(eq, settings, Some(&mut remarks.warnings))?;
     super::solve::refuse_absent_unknown(eq, &evaluated, &unknowns)?;
-    let output = super::solve::run(&evaluated, eq, &unknowns, settings)?;
+    let mut analysis = None;
+    let output =
+        super::solve::run_with_analysis(&evaluated, eq, &unknowns, settings, &mut analysis)?;
+    // The parameter warning of the solve, structured for the engine to format. A parameter
+    // bound around the call takes each value the binder runs through rather than a general
+    // one, so it is left unsaid.
+    if let Some(analysis) = analysis
+        && !analysis
+            .input
+            .parameters
+            .iter()
+            .any(|parameter| bound.iter().any(|name| name.as_str() == parameter))
+        && let Some(warning) =
+            super::special_values::solve_warning(&analysis, &output.results, settings)
+    {
+        remarks.solve_warnings.push(SolveWarning {
+            warning,
+            had_results: !output.results.is_empty(),
+        });
+    }
     if let Some(warning) = output.warning {
         remarks.warnings.push(warning);
     }

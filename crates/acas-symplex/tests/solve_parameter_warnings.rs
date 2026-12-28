@@ -229,7 +229,6 @@ fn an_answer_that_shows_its_special_values_does_not_warn() {
         ("x + a = 1", &["x"]),
         // Not linear in the unknown.
         ("x^2 = a", &["x"]),
-        ("a x^2 = a", &["x"]),
         // More unknowns than the rank: the minor is taken in the columns the answer solves for.
         ("[y = m x + b]", &["x", "y"]),
         ("[a x + b y = c]", &["x", "y"]),
@@ -365,4 +364,110 @@ fn a_condition_is_printed_as_its_factors() {
             .unwrap_or_else(|| panic!("{text}: {warning}"));
         assert_eq!(printed, condition, "{text}");
     }
+}
+
+// ---- values at which every value of the unknown is a solution ----
+
+/// The warning of a successful General solve.
+fn general_warning(
+    text: &str,
+    interval: Option<(&str, &str)>,
+    settings: EvalSettings,
+) -> Option<String> {
+    let op = EngineOp::SolveGeneral {
+        expr: typed(text),
+        var: Some(Name::new("x")),
+        interval: interval.map(|(lower, upper)| (typed(lower), typed(upper))),
+    };
+    match run(op, settings) {
+        Ok(output) => output.warning,
+        Err(error) => panic!("{text}: {error:?}"),
+    }
+}
+
+const ZERO: &str = "solve holds for general a; check a = 0 separately";
+
+#[test]
+fn a_parameter_factor_of_a_nonlinear_equation_is_named() {
+    for text in ["a x^2 = a", "a x^2 = a^2", "a x^3 + a x = 0", "a e^x = 2a"] {
+        assert_eq!(
+            solved_warning(text, &["x"], EvalSettings::default()).as_deref(),
+            Some(ZERO),
+            "{text}"
+        );
+    }
+    for text in ["(a-1) x^2 = 0", "(a-1) x^2 = a^2 - 1"] {
+        assert_eq!(
+            solved_warning(text, &["x"], EvalSettings::default()).as_deref(),
+            Some("solve holds for general a; check a = 1 separately"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn an_empty_answer_names_the_value_that_solves_the_equation() {
+    assert_eq!(warning_of("a e^x = 0", &["x"]), ZERO);
+}
+
+#[test]
+fn a_periodic_equation_keeps_both_warnings() {
+    let warning = solved_warning("a sin(x) = a", &["x"], EvalSettings::default()).expect("warning");
+    assert!(warning.contains("periodic equation"), "{warning}");
+    assert!(warning.ends_with(ZERO), "{warning}");
+}
+
+#[test]
+fn general_solve_names_the_parameter_factor() {
+    for text in ["a x = a", "a x^2 = a", "a sin(x) = a"] {
+        let warning = general_warning(text, None, EvalSettings::default());
+        assert_eq!(warning.as_deref(), Some(ZERO), "{text}");
+    }
+}
+
+#[test]
+fn several_parameters_name_each_common_factor() {
+    assert_eq!(
+        solved_warning("a b x^2 = a b", &["x"], EvalSettings::default()).as_deref(),
+        Some("solve holds for general a, b; it can differ only where a = 0 or b = 0")
+    );
+}
+
+#[test]
+fn no_warning_without_a_common_parameter_factor() {
+    for text in [
+        "x^2 = a",
+        "a x^2 = 1",
+        "(a^2+1) x^2 = a^2+1",
+        "2 x^2 = 2",
+        "a x^2 > a",
+    ] {
+        assert_eq!(
+            solved_warning(text, &["x"], EvalSettings::default()),
+            None,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_declaration_silences_a_common_factor_that_cannot_vanish() {
+    assert_eq!(
+        solved_warning("a x^2 = a", &["x"], assuming(&["a > 0"])),
+        None
+    );
+}
+
+#[test]
+fn general_solve_in_an_interval_names_the_parameter_factor() {
+    for text in ["a sin(x) = a", "a x^2 = a", "a x = a"] {
+        let warning = general_warning(text, Some(("0", "10")), EvalSettings::default());
+        assert_eq!(warning.as_deref(), Some(ZERO), "{text}");
+    }
+}
+
+#[test]
+fn general_solve_in_a_declared_range_names_the_parameter_factor() {
+    let warning = general_warning("a sin(x) = a", None, assuming(&["x > 0", "x < 10"]));
+    assert_eq!(warning.as_deref(), Some(ZERO));
 }

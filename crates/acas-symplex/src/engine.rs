@@ -88,10 +88,13 @@ impl Engine for SymplexEngine {
 /// The rest of the request boundary, under the settings the operation runs with: the units
 /// resolve, the degree-mode boundary converts every expression to radians and each result
 /// back, the plan's list, operand and integer passes run, the operation itself runs, the
-/// notes and warnings the command walks collect join the output's note and warning, the
-/// special-values warnings of the matrix calls in the expression as asked join the output's
-/// warning (Check excepted), and a successful output is expanded with `env`'s definitions
-/// again and precision-applied.
+/// notes and warnings the command walks collect — including the structured parameter warnings
+/// of the solve calls they evaluated, formatted like a top-level solve's own — join the
+/// output's note and warning, the special-values warnings of the matrix calls in the
+/// expression as asked join the output's warning (Check excepted), the warnings for an
+/// argument of the wrong kind left in a result join it too (Check and the solve operations
+/// excepted), and a successful output is expanded with `env`'s definitions again and
+/// precision-applied.
 fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineResponse {
     let mut op = resolve_units_op(op, session);
     let plan = OpPlan::of(&op, session);
@@ -163,7 +166,13 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             expr,
             var,
             interval,
-        } => ops::solve_general::run(expr, var.as_ref(), interval.as_ref(), settings),
+        } => ops::solve_general::run(
+            expr,
+            var.as_ref(),
+            interval.as_ref(),
+            settings,
+            &mut solve_analysis,
+        ),
         EngineOp::Check(expr) => {
             let verdict = match &generic_call {
                 Some((parameter, call)) => ops::check::Verdict::Undecided(format!(
@@ -198,6 +207,17 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     }
     // The warnings the command walks collected join the operation's own.
     warnings.append(&mut remarks.warnings);
+    // The structured parameter warnings of the solve calls the walk evaluated, formatted like
+    // a top-level solve's own below, each silent over the condition cap when its solve had
+    // results.
+    for collected in remarks.solve_warnings.drain(..) {
+        warnings.extend(format_special_warning(
+            collected.warning,
+            &rescaled,
+            radian.as_ref(),
+            collected.had_results,
+        ));
+    }
     // The matrix calls whose answer is the one for general parameter values name the values to
     // check. Check is left out: it already says it cannot decide such a call.
     if !matches!(&op, EngineOp::Check(_)) {
@@ -210,23 +230,10 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             ));
         }
     }
-    // Solve hands over the system it built, so the analysis of its parameters does not build it
-    // again (see [`ops::special_values::solve_warning`]). An answered system stays silent
-    // where its condition is too long to print.
-    if let Some(analysis) = solve_analysis
-        && let Some(warning) =
-            ops::special_values::solve_warning(&analysis, &output.results, settings)
-    {
-        warnings.extend(format_special_warning(
-            warning,
-            &rescaled,
-            radian.as_ref(),
-            !output.results.is_empty(),
-        ));
-    }
     // The warnings for an answer a reader may not expect: a result unbounded or undefined
-    // though the expression as asked is neither, and a principal root where a real one exists.
-    // Approximate and Check count as Branch Principal.
+    // though the expression as asked is neither, a principal root where a real one exists,
+    // and an argument of the wrong kind left in a result. Approximate and Check count as
+    // Branch Principal.
     let (special_values, real_roots) = match &op {
         EngineOp::Simplify { options, .. } => (true, options.branch == Branch::Principal),
         EngineOp::Expand { .. } | EngineOp::Factor { .. } => (true, false),
@@ -243,8 +250,27 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     if real_roots {
         warnings.extend(ops::student_warnings::real_root_warnings(&asked, settings));
     }
+    if special_values {
+        warnings.extend(ops::student_warnings::wrong_kind_warnings(&output.results));
+    }
+    // The operation's own warning joins after the collected ones. Solve hands over the system
+    // it built, so the analysis of its parameters does not build it again (see
+    // [`ops::special_values::solve_warning`]); its warning joins after the operation's own, so
+    // a periodic equation's own warning reads first. An answered system stays silent where its
+    // condition is too long to print.
+    warnings.extend(output.warning.take());
+    if let Some(analysis) = solve_analysis.as_ref()
+        && let Some(warning) =
+            ops::special_values::solve_warning(analysis, &output.results, settings)
+    {
+        warnings.extend(format_special_warning(
+            warning,
+            &rescaled,
+            radian.as_ref(),
+            !output.results.is_empty(),
+        ));
+    }
     if !warnings.is_empty() {
-        warnings.extend(output.warning.take());
         output.warning = ops::simplify::joined_warnings(&warnings);
     }
     if let Some(radian) = &radian
@@ -540,7 +566,7 @@ fn evaluate_operands(
         }
         OperandPass::Full => {
             for expr in op.exprs_mut() {
-                let listed = ops::lists::evaluate_generators(expr, settings)?;
+                let listed = ops::lists::evaluate_generators(expr, settings, warnings)?;
                 *expr = ops::evaluate_operands(&listed, settings, Some(warnings))?;
             }
         }
@@ -659,7 +685,9 @@ fn expand_results(mut output: EngineOutput, env: &Env, settings: &EvalSettings) 
         let result = if *again == result {
             again.into_owned()
         } else {
-            let simplified = with_angle_bracket(&again, settings, ops::lists::simplify_one);
+            let simplified = with_angle_bracket(&again, settings, |expr, settings| {
+                ops::lists::simplify_one(expr, settings, &mut Vec::new())
+            });
             simplified.unwrap_or_else(|_| again.into_owned())
         };
         expanded.push(result);

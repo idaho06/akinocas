@@ -8,9 +8,11 @@
 //! value by the time the operation maps over the expression: `vector` and `iterates` build
 //! their literal list, `iterate` its one term, `solve` its list of solutions, `factor` /
 //! `expand` their one result expression, and `maximize`/`minimize` their answer. The notes and
-//! warnings of the `solve`, `maximize` and `minimize` calls the walk evaluates are collected in
-//! `remarks` — the channel the expression form otherwise lacks — for the engine to hand to the
-//! output. Simplify runs the walk in two phases (see
+//! warnings of the command calls the walk evaluates are collected in `remarks` — the channel
+//! the expression form otherwise lacks — for the engine to hand to the output: a solve call's
+//! warning, note and structured parameter warning, an optimization call's note, and the
+//! warnings the generators' term simplifications collect (at most [`MAX_ADDED_WARNINGS`]
+//! distinct ones per generator call). Simplify runs the walk in two phases (see
 //! [`EvalMode::DeferFactor`]): its first phase keeps a `factor` call that sits outside every
 //! command argument as a call, so the Simplify that follows treats it as an unknown function
 //! of its simplified argument and keeps its value, and its second phase — after the Simplify,
@@ -26,6 +28,8 @@
 //! compared rounded past the given digits, while every command's own value stays exact and the
 //! operation maps over it afterwards.
 
+use std::collections::BTreeSet;
+
 use acas_engine::{EngineError, EvalSettings, SimplifyOptions};
 use acas_expr::ast::BinderRole;
 use acas_expr::names::{is_command_function, is_list_generator, is_optimize_function};
@@ -35,10 +39,16 @@ use num_rational::BigRational;
 
 use super::optimize::Direction;
 use super::simplify::{numeric_value, rational_literal};
+use super::special_values::CallWarning;
 use crate::context::{radian_settings, to_radians};
 
 /// The most elements a generator may build: `vector` counts its range, `iterates` its terms.
 pub(crate) const MAX_ELEMENTS: u64 = 1000;
+
+/// The most distinct warnings one generator call (`vector`, `iterate`, `iterates`) adds to the
+/// remarks: a generator over many values can produce one warning per value, and the output
+/// names only the first few.
+pub(crate) const MAX_ADDED_WARNINGS: usize = 3;
 
 /// How the operation that runs the walk evaluates.
 #[derive(Clone, Copy, Debug)]
@@ -78,12 +88,25 @@ impl EvalMode {
 }
 
 /// The notes and warnings the walk collects from the command calls it evaluates — a solve
-/// call's warning and note, an optimization call's note — which the expression form has no
-/// channel for; the engine hands them to the operation's output.
+/// call's warning, note and parameter warning, an optimization call's note, a generator's term
+/// warnings — which the expression form has no channel for; the engine hands them to the
+/// operation's output.
 #[derive(Default)]
 pub(crate) struct Remarks {
     pub(crate) notes: Vec<String>,
     pub(crate) warnings: Vec<String>,
+    /// The structured parameter warnings of the solve calls the walk evaluated; the engine
+    /// formats them like a top-level solve's own.
+    pub(crate) solve_warnings: Vec<SolveWarning>,
+}
+
+/// The structured parameter warning of one solve call the walk evaluated, with whether that
+/// solve had results — the `silent_over_cap` flag the engine's formatting takes for it.
+pub(crate) struct SolveWarning {
+    /// The warning as the special-values analysis built it.
+    pub(crate) warning: CallWarning,
+    /// Whether the solve call answered with results.
+    pub(crate) had_results: bool,
 }
 
 /// Replaces every evaluable command node of `expr` by its value, walking bottom-up (children
@@ -97,7 +120,7 @@ pub(crate) fn evaluate(
     remarks: &mut Remarks,
 ) -> Result<Expr, EngineError> {
     if contains_command(expr) {
-        walk(expr, settings, mode, false, remarks)
+        walk(expr, settings, mode, false, &mut Vec::new(), remarks)
     } else {
         Ok(expr.clone())
     }
@@ -105,17 +128,19 @@ pub(crate) fn evaluate(
 
 /// `expr` with every `vector(..)` and `iterate(..)` generator replaced by its value, inner ones
 /// first, and every other command left as a call. These are the values the operand passes cannot
-/// reach, since the engine's tree holds neither.
+/// reach, since the engine's tree holds neither. The generators' warnings go to `warnings`.
 pub(crate) fn evaluate_generators(
     expr: &Expr,
     settings: &EvalSettings,
+    warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
     expr.try_map_bottom_up(|node| match node {
         Expr::Node(head, children) => {
             if let Head::Fn(name) = &head {
                 let value = match name.as_str() {
-                    "vector" => eval_vector(&children, settings)?,
-                    "iterate" => super::iterates::eval_iterate(&children, settings)?,
+                    name @ ("vector" | "iterate") => {
+                        eval_generator(name, &children, settings, EvalMode::Exact, warnings)?
+                    }
                     _ => None,
                 };
                 if let Some(value) = value {
@@ -126,6 +151,36 @@ pub(crate) fn evaluate_generators(
         }
         leaf => Ok(leaf),
     })
+}
+
+/// The value of the generator call `name` (`vector`, `iterate` or `iterates`); `None` leaves
+/// the call as it is. The warnings of a call that has a value go to `warnings`, at most
+/// [`MAX_ADDED_WARNINGS`] distinct ones: a generator over many values can produce one warning
+/// per value, and the output names only the first few. `mode` matters to `iterates` alone.
+fn eval_generator(
+    name: &str,
+    children: &[Expr],
+    settings: &EvalSettings,
+    mode: EvalMode,
+    warnings: &mut Vec<String>,
+) -> Result<Option<Expr>, EngineError> {
+    let mut collected = Vec::new();
+    let value = match name {
+        "vector" => eval_vector(children, settings, &mut collected)?,
+        "iterate" => super::iterates::eval_iterate(children, settings, &mut collected)?,
+        "iterates" => super::iterates::eval_iterates(children, settings, mode, &mut collected)?,
+        _ => None,
+    };
+    if value.is_some() {
+        let mut seen = BTreeSet::new();
+        warnings.extend(
+            collected
+                .into_iter()
+                .filter(|warning| seen.insert(warning.clone()))
+                .take(MAX_ADDED_WARNINGS),
+        );
+    }
+    Ok(value)
 }
 
 /// Whether `expr` has a list generator or command function node anywhere.
@@ -142,12 +197,15 @@ fn is_command(name: &str) -> bool {
 /// argument of a command form, which is where a `factor` call is still evaluated in Simplify's
 /// first phase — only a `factor` outside every command argument is kept as a call there. A
 /// command call goes to its evaluator with its evaluated arguments and `remarks`; `None` — the
-/// shape does not fit — leaves the rebuilt call as it is.
+/// shape does not fit — leaves the rebuilt call as it is. `bound` holds the variables the
+/// enclosing binders and generators bind: a binder's body is walked with its variables pushed,
+/// so a command call inside it sees them (a solve call reads them for its parameter warning).
 fn walk(
     expr: &Expr,
     settings: &EvalSettings,
     mode: EvalMode,
     inside_command: bool,
+    bound: &mut Vec<Name>,
     remarks: &mut Remarks,
 ) -> Result<Expr, EngineError> {
     let Expr::Node(head, children) = expr else {
@@ -155,10 +213,23 @@ fn walk(
     };
     let child_inside_command =
         inside_command || matches!(head, Head::Fn(name) if is_command(name.as_str()));
-    let children = children
-        .iter()
-        .map(|child| walk(child, settings, mode, child_inside_command, remarks))
-        .collect::<Result<Vec<_>, EngineError>>()?;
+    let mut walked = Vec::with_capacity(children.len());
+    for (i, child) in children.iter().enumerate() {
+        let depth = bound.len();
+        if expr.binder_role(i) == Some(BinderRole::Body) {
+            bound.extend(expr.bound_variables().into_iter().cloned());
+        }
+        walked.push(walk(
+            child,
+            settings,
+            mode,
+            child_inside_command,
+            bound,
+            remarks,
+        )?);
+        bound.truncate(depth);
+    }
+    let children = walked;
     let node = Expr::Node(head.clone(), children);
     let value = if let Expr::Node(Head::Fn(name), children) = &node {
         // Simplify's first phase keeps a `factor` call outside every command argument, so
@@ -167,10 +238,10 @@ fn walk(
             None
         } else {
             match name.as_str() {
-                "vector" => eval_vector(children, settings)?,
-                "iterate" => super::iterates::eval_iterate(children, settings)?,
-                "iterates" => super::iterates::eval_iterates(children, settings, mode)?,
-                "solve" => super::commands::eval_solve(children, settings, remarks)?,
+                name @ ("vector" | "iterate" | "iterates") => {
+                    eval_generator(name, children, settings, mode, &mut remarks.warnings)?
+                }
+                "solve" => super::commands::eval_solve(children, settings, bound, remarks)?,
                 "factor" => super::commands::eval_factor(children, settings)?,
                 "expand" => super::commands::eval_expand(children, settings)?,
                 extremum @ ("maximize" | "minimize") => super::optimize::eval(
@@ -181,7 +252,7 @@ fn walk(
                     } else {
                         Direction::Minimize
                     },
-                    &mut remarks.notes,
+                    remarks,
                 )?,
                 _ => None,
             }
@@ -199,8 +270,13 @@ fn walk(
 /// `b`; the empty list `[]` when the range never reaches `b`. `None` — the call stays
 /// unchanged — when the arguments have another shape or a bound or step does not reduce to an
 /// exact number. A binder inside `e` that binds `k` is evaluated once before the loop (see
-/// [`evaluate_inner_binders`]).
-fn eval_vector(children: &[Expr], settings: &EvalSettings) -> Result<Option<Expr>, EngineError> {
+/// [`evaluate_inner_binders`]). The warnings the elements' simplifications collect go to
+/// `warnings`.
+fn eval_vector(
+    children: &[Expr],
+    settings: &EvalSettings,
+    warnings: &mut Vec<String>,
+) -> Result<Option<Expr>, EngineError> {
     let [body, var, rest @ ..] = children else {
         return Ok(None);
     };
@@ -221,7 +297,7 @@ fn eval_vector(children: &[Expr], settings: &EvalSettings) -> Result<Option<Expr
         return Ok(Some(list_node(Vec::new())));
     }
     let count = capped_count(&count, "vector", "element")?;
-    let Some(body) = evaluate_inner_binders(body, var, settings) else {
+    let Some(body) = evaluate_inner_binders(body, var, settings, warnings) else {
         return Ok(None);
     };
     let mut elements = Vec::with_capacity(count);
@@ -230,7 +306,7 @@ fn eval_vector(children: &[Expr], settings: &EvalSettings) -> Result<Option<Expr
         let substituted = substitute(&body, &[(Expr::Sym(var.clone()), rational_literal(&value))]);
         // The element is simplified, which evaluates the body at each
         // value (`x^1` folds to `x`), so the operation mapping over the list sees plain entries.
-        elements.push(simplify_one(&substituted, settings)?);
+        elements.push(simplify_one(&substituted, settings, warnings)?);
         value += &step;
     }
     Ok(Some(list_node(elements)))
@@ -281,10 +357,17 @@ pub(crate) fn capped_count(count: &BigInt, what: &str, unit: &str) -> Result<usi
     })
 }
 
-/// `expr` simplified with the default options (see [`super::simplify::simplify`]); the warning
-/// the simplification collects is dropped — no caller has a channel for it.
-pub(crate) fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let (result, _) = super::simplify::simplify(expr, &SimplifyOptions::default(), settings)?;
+/// `expr` simplified with the default options (see [`super::simplify::simplify`]); the
+/// simplification's warnings go to `warnings` — a caller with no channel for them passes a
+/// throwaway vector.
+pub(crate) fn simplify_one(
+    expr: &Expr,
+    settings: &EvalSettings,
+    warnings: &mut Vec<String>,
+) -> Result<Expr, EngineError> {
+    let (result, collected) =
+        super::simplify::simplify_collect(expr, &SimplifyOptions::default(), settings)?;
+    warnings.extend(collected);
     Ok(result)
 }
 
@@ -294,18 +377,20 @@ pub(crate) fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr,
 /// call this on their body before substituting their value for `var`, because [`substitute`]
 /// keeps `var` bound inside a binder and never reaches its body. `None` when a `diff`, `taylor`
 /// or indefinite `int` on `var` stays: its result depends on `var`, so a substitution would
-/// drop the value, and the generator call has to stay as it is.
+/// drop the value, and the generator call has to stay as it is. The simplifications' warnings
+/// go to `warnings`.
 pub(crate) fn evaluate_inner_binders(
     body: &Expr,
     var: &Name,
     settings: &EvalSettings,
+    warnings: &mut Vec<String>,
 ) -> Option<Expr> {
     let evaluated = body.map_bottom_up(|node| {
         let Expr::Node(head, ..) = &node else {
             return node;
         };
         if head.is_binder() && node.bound_variable() == Some(var) {
-            simplify_one(&node, settings).unwrap_or(node)
+            simplify_one(&node, settings, warnings).unwrap_or(node)
         } else {
             node
         }
@@ -315,7 +400,7 @@ pub(crate) fn evaluate_inner_binders(
 
 /// Whether `expr` holds a `diff`, `taylor` or indefinite `int` on `var` that a value given to
 /// `var` belongs to: one that is not inside the body of another binder of `var`.
-fn holds_open_binder(expr: &Expr, var: &Name) -> bool {
+pub(crate) fn holds_open_binder(expr: &Expr, var: &Name) -> bool {
     let Expr::Node(head, children) = expr else {
         return false;
     };
@@ -341,7 +426,7 @@ pub(crate) fn reduce_number(expr: &Expr, settings: &EvalSettings) -> Option<BigR
         return Some(value);
     }
     let radian = radian_settings(settings);
-    let result = simplify_one(&to_radians(expr, settings), &radian).ok()?;
+    let result = simplify_one(&to_radians(expr, settings), &radian, &mut Vec::new()).ok()?;
     numeric_value(&result)
 }
 

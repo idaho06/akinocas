@@ -28,10 +28,11 @@ use super::simplify::numeric_value;
 /// `iterate(f, x, x0, n)`: the `n`-th term of `x0, f(x0), f(f(x0)), …` — one expression, not a
 /// list; `n = 0` is `x0`. `None` — the call stays unchanged — when the arguments do not have
 /// its shape or `n` does not reduce to a non-negative integer; past the cap it is refused like
-/// `iterates` (see [`step_count`]).
+/// `iterates` (see [`step_count`]). The terms' simplification warnings go to `warnings`.
 pub(crate) fn eval_iterate(
     children: &[Expr],
     settings: &EvalSettings,
+    warnings: &mut Vec<String>,
 ) -> Result<Option<Expr>, EngineError> {
     let Some((body, var, start, Some(count))) = iter_args(children) else {
         return Ok(None);
@@ -39,12 +40,12 @@ pub(crate) fn eval_iterate(
     let Some(steps) = step_count(count, "iterate", settings)? else {
         return Ok(None);
     };
-    let Some(body) = evaluate_inner_binders(body, var, settings) else {
+    let Some(body) = evaluate_inner_binders(body, var, settings, warnings) else {
         return Ok(None);
     };
-    let mut term = simplify_one(start, settings)?;
+    let mut term = simplify_one(start, settings, warnings)?;
     for _ in 0..steps {
-        term = next_term(&body, var, &term, settings)?;
+        term = next_term(&body, var, &term, settings, warnings)?;
     }
     Ok(Some(term))
 }
@@ -53,11 +54,13 @@ pub(crate) fn eval_iterate(
 /// [`iterate_terms`]); `iterates(f, x, x0)` without a count runs until a term repeats an
 /// earlier one, the repeating term included as the last element (see [`eval_iterates_open`]).
 /// `None` — the call stays unchanged — when the arguments do not have its shape or the count
-/// does not reduce to a non-negative integer.
+/// does not reduce to a non-negative integer. The terms' simplification warnings go to
+/// `warnings`.
 pub(crate) fn eval_iterates(
     children: &[Expr],
     settings: &EvalSettings,
     mode: EvalMode,
+    warnings: &mut Vec<String>,
 ) -> Result<Option<Expr>, EngineError> {
     let Some((body, var, start, count)) = iter_args(children) else {
         return Ok(None);
@@ -67,9 +70,9 @@ pub(crate) fn eval_iterates(
             let Some(steps) = step_count(count, "iterates", settings)? else {
                 return Ok(None);
             };
-            Ok(iterate_terms(body, var, start, steps, settings)?.map(list_node))
+            Ok(iterate_terms(body, var, start, steps, settings, warnings)?.map(list_node))
         }
-        None => eval_iterates_open(body, var, start, settings, mode),
+        None => eval_iterates_open(body, var, start, settings, mode, warnings),
     }
 }
 
@@ -102,17 +105,18 @@ fn eval_iterates_open(
     start: &Expr,
     settings: &EvalSettings,
     mode: EvalMode,
+    warnings: &mut Vec<String>,
 ) -> Result<Option<Expr>, EngineError> {
-    let Some(body) = evaluate_inner_binders(body, var, settings) else {
+    let Some(body) = evaluate_inner_binders(body, var, settings, warnings) else {
         return Ok(None);
     };
     let cap = MAX_ELEMENTS as usize;
     let mut terms = Vec::with_capacity(cap);
-    terms.push(simplify_one(start, settings)?);
+    terms.push(simplify_one(start, settings, warnings)?);
     let mut keys = vec![term_key(&terms[0], mode)];
     while terms.len() < cap {
         // The current term is the last one built; the next one joins `terms` by move.
-        let next = next_term(&body, var, &terms[terms.len() - 1], settings)?;
+        let next = next_term(&body, var, &terms[terms.len() - 1], settings, warnings)?;
         let key = term_key(&next, mode);
         let repeated = terms
             .iter()
@@ -156,28 +160,31 @@ fn iterate_terms(
     start: &Expr,
     steps: usize,
     settings: &EvalSettings,
+    warnings: &mut Vec<String>,
 ) -> Result<Option<Vec<Expr>>, EngineError> {
-    let Some(body) = evaluate_inner_binders(body, var, settings) else {
+    let Some(body) = evaluate_inner_binders(body, var, settings, warnings) else {
         return Ok(None);
     };
     let mut terms = Vec::with_capacity(steps + 1);
-    terms.push(simplify_one(start, settings)?);
+    terms.push(simplify_one(start, settings, warnings)?);
     for _ in 0..steps {
-        let next = next_term(&body, var, &terms[terms.len() - 1], settings)?;
+        let next = next_term(&body, var, &terms[terms.len() - 1], settings, warnings)?;
         terms.push(next);
     }
     Ok(Some(terms))
 }
 
-/// One iteration step: `body` with `var` at `term`, simplified.
+/// One iteration step: `body` with `var` at `term`, simplified; the simplification's warnings
+/// go to `warnings`.
 fn next_term(
     body: &Expr,
     var: &Name,
     term: &Expr,
     settings: &EvalSettings,
+    warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
     let substituted = substitute(body, &[(Expr::Sym(var.clone()), term.clone())]);
-    simplify_one(&substituted, settings)
+    simplify_one(&substituted, settings, warnings)
 }
 
 /// Whether two terms of a count-less `iterates` count as the same value: equal rounded keys

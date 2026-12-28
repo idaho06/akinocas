@@ -261,7 +261,7 @@ fn is_one(e: &Expr) -> bool {
 }
 
 /// Whether `e` is the rational literal `1/2`.
-fn is_half(e: &Expr) -> bool {
+pub(crate) fn is_half(e: &Expr) -> bool {
     matches!(e, Expr::Rational(q) if as_u64(q.numer()) == Some(1) && as_u64(q.denom()) == Some(2))
 }
 

@@ -28,8 +28,8 @@ use super::angle_scale::AngleScale;
 use super::declared::{Declared, complex_for, declared_answer};
 use super::families;
 use super::solve::{
-    self, Equation, equation, is_periodic, is_vector, no_solutions, readable, refuse_held_list,
-    solution_output, substitute_constants, unknown_of,
+    self, Equation, SystemAnalysis, equation, is_periodic, is_vector, no_solutions, readable,
+    refuse_held_list, single_analysis, solution_output, substitute_constants, unknown_of,
 };
 
 /// What this operation adds to the engine's capabilities: the operation itself.
@@ -55,11 +55,17 @@ const MAX_INTERVAL_SOLUTIONS: usize = 1000;
 /// its families through the declaration (see [`super::declared`]), and a non-periodic one what
 /// [`solve::run`] answers, as does a periodic one whose families the general solver
 /// does not give or cannot write (see [`solve_answer`]).
+///
+/// `analysis` is handed the built system the special-values analysis reads (see
+/// [`super::special_values::solve_warning`]) on every answering path: the families, the lists
+/// and the no-solution answer hand over the prepared equation, and the paths falling back to
+/// Solve's answer hand over Solve's own.
 pub(crate) fn run(
     expr: &Expr,
     var: Option<&Name>,
     interval: Option<&(Expr, Expr)>,
     settings: &EvalSettings,
+    analysis: &mut Option<SystemAnalysis>,
 ) -> EngineResponse {
     let equation_ast = one_equation(expr)?;
     refuse_held_list(expr)?;
@@ -76,25 +82,59 @@ pub(crate) fn run(
     let vars: Vec<Name> = var.cloned().into_iter().collect();
     let unknown = unknown_of(expr, &vars)?;
     if let Some((lower, upper)) = interval {
-        return solve_in_interval(expr, &equation_ast, unknown, lower, upper, settings);
+        let answer = solve_in_interval(expr, &equation_ast, unknown, lower, upper, settings)?;
+        // The list holds the solutions for general parameter values, so the equation goes to
+        // the special-values analysis. Without a parameter there is nothing to analyse, and an
+        // equation that cannot be prepared hands over nothing: the analysis never fails the
+        // request.
+        if free_names(expr).iter().any(|name| *name != unknown)
+            && let Ok((ctx, equation_ex)) = prepare(expr, &equation_ast, unknown, settings, false)
+        {
+            *analysis = Some(prepared_analysis(expr, unknown, &ctx, &equation_ex));
+        }
+        return Ok(answer);
     }
     let Some(periodic) = periodic_equation(expr, &equation_ast, unknown, settings)? else {
         // Solve's own answer cuts by the declaration itself.
-        return solve::run(expr, expr, &vars, settings);
+        return solve::run_with_analysis(expr, expr, &vars, settings, analysis);
     };
+    // The prepared equation, handed to the special-values analysis on every answer below but
+    // the fall-back to Solve's, which hands over its own.
+    let prepared = prepared_analysis(expr, unknown, &periodic.0, &periodic.1);
     // A range with two finite ends declared for the unknown is the interval to list the
     // solutions in; when they cannot be listed there, the answer falls through.
     if let Some(answer) = solve_in_declared(expr, &equation_ast, unknown, settings)? {
+        *analysis = Some(prepared);
         return Ok(answer);
     }
     match general_solution(expr, &equation_ast, unknown, settings, periodic)? {
         (ctx, Ok(general)) if readable(&general.solutions) => {
             let (values, _) = family_values(&ctx, &general, expr)?;
+            *analysis = Some(prepared);
             declared_answer(&ctx, settings, unknown, values, None, solution_output)
         }
-        (_, Err(SymplexError::NoSolution { .. })) => no_solutions(),
-        _ => solve_answer(expr, &vars, settings),
+        (_, Err(SymplexError::NoSolution { .. })) => {
+            *analysis = Some(prepared);
+            no_solutions()
+        }
+        _ => solve_answer(expr, &vars, settings, analysis),
     }
+}
+
+/// [`single_analysis`] of an equation the general solver prepared in `ctx`.
+fn prepared_analysis(
+    expr: &Expr,
+    unknown: &str,
+    ctx: &Context,
+    equation_ex: &Ex,
+) -> SystemAnalysis {
+    single_analysis(
+        expr,
+        unknown,
+        ctx.clone(),
+        equation_ex.clone(),
+        ctx.symbol(unknown),
+    )
 }
 
 /// The general solver's answer and the context its values live in.
@@ -456,9 +496,15 @@ fn one_equation(expr: &Expr) -> Result<Equation<'_>, EngineError> {
 
 /// Solve's own answer for a periodic equation the general solver refuses, with this
 /// operation's own periodic text (see [`PRINCIPAL_ONLY_WARNING`]) in place of Solve's. The
-/// input is one equation, so [`solve::solve_equation`] answers what [`solve::run`] would.
-fn solve_answer(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
-    solve::solve_equation(expr, vars, settings, PRINCIPAL_ONLY_WARNING, &mut None)
+/// input is one equation, so [`solve::solve_equation`] answers what [`solve::run`] would and
+/// hands over its own built system to `analysis`.
+fn solve_answer(
+    expr: &Expr,
+    vars: &[Name],
+    settings: &EvalSettings,
+    analysis: &mut Option<SystemAnalysis>,
+) -> EngineResponse {
+    solve::solve_equation(expr, vars, settings, PRINCIPAL_ONLY_WARNING, analysis)
 }
 
 /// The cleaned family values of a general solution and the integer parameter they are

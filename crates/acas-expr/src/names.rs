@@ -356,6 +356,31 @@ pub const INVERSE_ANGLE_FUNCTIONS: [&str; 6] = ["asin", "acos", "atan", "acot", 
 /// `phase` — also listed in [`BUILTIN_FUNCTIONS`].
 pub const COMPLEX_PART_FUNCTIONS: &[&str] = &["re", "im", "conj", "phase"];
 
+/// The built-in functions that take a number and never a list or a matrix: the elementary and
+/// rounding functions, the trigonometric, inverse trigonometric and hyperbolic ones, the complex
+/// parts and the integer functions. Matrix functions and the functions that take a list are not
+/// among them.
+#[rustfmt::skip]
+const NUMBER_FUNCTIONS: &[&str] = &[
+    // elementary and rounding
+    "abs", "sqrt", "exp", "ln", "log", "sign", "floor", "ceil",
+    // trigonometric and inverse trigonometric
+    "sin", "cos", "tan", "cot", "sec", "csc",
+    "asin", "acos", "atan", "acot", "asec", "acsc",
+    // hyperbolic and inverse hyperbolic
+    "sinh", "cosh", "tanh", "coth", "sech", "csch",
+    "asinh", "acosh", "atanh", "acoth", "asech", "acsch",
+    // complex parts
+    "re", "im", "conj", "phase",
+    // integers
+    "mod", "gcd", "lcm", "comb", "perm",
+];
+
+/// Whether `name` is a built-in function that takes a number and never a list or a matrix.
+pub fn is_number_function(name: &str) -> bool {
+    NUMBER_FUNCTIONS.contains(&name)
+}
+
 /// All lowercase Greek letter names; every one is recognised in word mode.
 pub const GREEK_NAMES: &[&str] = &[
     "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa",

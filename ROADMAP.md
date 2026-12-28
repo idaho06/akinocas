@@ -39,17 +39,11 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Better solving**: more closed forms, nonlinear and parametric inequality systems.
 - **Optimization with parameters**: `maximize(x+y, [x+y<=k, x>=0, y>=0])` answering `k` where
   `k >= 0`; every free name is an unknown.
-- **Warnings from inside `solve`**: `solve(x*int(a/t^2, t, -1, 1) = 0, x)`, written inside another
-  expression, answers `[x = 0]` without saying that the integral diverges.
-- **Logarithms with a rational exponent**: `log(8, 4)` answering `3/2`, as `log(8, 2)` answers `3`.
 - **Complex solutions over the reals**: `solve(cos(x)^2 + 1 = 0)` lists them and points to General
   solve, which answers "No solutions found"; the two commands can agree.
 - **Identities in a variable**: the unknown coefficients that make an equation hold for every
   `x`, as in `a*sin(x) + b*cos(x) = 0` or two polynomials compared coefficient by coefficient.
 - **Systems of trigonometric equations**.
-- **Special values of a parameter in nonlinear solutions**: `a x^2 = a` answers `x = 1` and
-  `x = -1` with no warning that every `x` solves it at `a = 0`, and the same holds for `solve`
-  written inside another expression.
 - **Calculus in the MCP `plot`**: `g(2x)`, with `g(x) := diff(x^3, x)`, plots in the window, while
   the MCP tool runs no engine job and asks for `simplify` first.
 - **Row operations and LU**: swap, scale and add rows to follow Gaussian elimination by hand.

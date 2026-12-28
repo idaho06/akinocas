@@ -344,19 +344,29 @@ fn build_equation(
 }
 
 /// The built system of a single-equation request, for the special-values analysis (see
-/// [`super::special_values::solve_warning`]): the equation and unknown [`build_equation`]
-/// built, and the free names that are not the unknown as parameters.
-fn single_system(expr: &Expr, unknown: &str, built: BuiltEquation) -> SystemInput {
-    SystemInput {
-        ctx: built.ctx,
-        unknowns: vec![unknown.to_owned()],
-        equations: vec![built.equation_ex],
-        var_exs: vec![built.var],
-        parameters: free_names(expr)
-            .into_iter()
-            .filter(|name| *name != unknown)
-            .map(str::to_owned)
-            .collect(),
+/// [`super::special_values::solve_warning`]): the equation and unknown in `ctx`, and the free
+/// names that are not the unknown as parameters. The gate is untried, since no `linsolve` runs
+/// for one equation.
+pub(crate) fn single_analysis(
+    expr: &Expr,
+    unknown: &str,
+    ctx: Context,
+    equation_ex: Ex,
+    var_ex: Ex,
+) -> SystemAnalysis {
+    SystemAnalysis {
+        input: SystemInput {
+            ctx,
+            unknowns: vec![unknown.to_owned()],
+            equations: vec![equation_ex],
+            var_exs: vec![var_ex],
+            parameters: free_names(expr)
+                .into_iter()
+                .filter(|name| *name != unknown)
+                .map(str::to_owned)
+                .collect(),
+        },
+        gate: Gate::Untried,
     }
 }
 
@@ -441,10 +451,13 @@ pub(crate) fn solve_equation(
     // Hand the built equation to the special-values analysis (see
     // [`super::special_values::solve_warning`]), for an empty answer and a solved one alike:
     // the operation runs no `linsolve`, so the analysis runs it on this very equation.
-    *analysis = Some(SystemAnalysis {
-        input: single_system(expr, unknown, built),
-        gate: Gate::Untried,
-    });
+    *analysis = Some(single_analysis(
+        expr,
+        unknown,
+        built.ctx,
+        built.equation_ex,
+        built.var,
+    ));
     response
 }
 
