@@ -9,11 +9,13 @@
   `x = 1`. The reply counts what is left out.
 - With the unknown declared real, or narrower, the equation is read over the reals: `ln(x) = ln(2x+1)`
   has no solution, and `sqrt(3x+4) + sqrt(x-4) = 2 sqrt(x)` answers only `x = 4`. An unknown with no
-  declaration keeps every solution, as before.
+  declaration keeps its complex solutions.
 - An inequality keeps the domain of its terms: `x/x > 0` answers `x < 0` and `x > 0`, and
   `sqrt(x) - sqrt(x) >= 0` answers `x >= 0`.
 - An equation that is an identity says where it holds: `x/x = 1` answers
   `x = piecewise(@1, @1 /= 0)`, and `ln(x) - ln(x) = 0`, with `x` declared real, answers `x > 0`.
+- An identity with a declared range answers within it, `coth` and `csch` poles and a logarithm base of 1
+  count as undefined, and an answer in the parameters says when its domain could not be checked.
 - Words that read as products are warned about: `range(x^3)` and other runs of four or more letters
   before `(`, `ilog`, `nsolve`, `rsolve`, and `and`, `or`, `xor`, `not` between operands.
 - A command written inside an expression keeps its warnings: `simplify(solve([a x+y=1, x+a y=1], [x,y]))`
