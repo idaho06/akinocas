@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.1 — unreleased
+
+### Fixed
+
+- A command written inside an expression keeps its warnings: `simplify(solve([a x+y=1, x+a y=1], [x,y]))`
+  says "check a = 1 separately" as Solve does, and `solve`, `vector`, `iterate`, `iterates`,
+  `maximize` and `minimize` no longer drop the warning of a divergent integral.
+- `solve` and General solve name the parameter values at which every value of the unknown is a
+  solution: `a x^2 = a` answers `x = 1` and `x = -1` with "check a = 0 separately", and so do
+  `a e^x = 0` (no solutions) and `a sin(x) = a`.
+- A call left unevaluated over an argument of the wrong kind says why: `abs([3, 4])` warns that
+  `abs` takes a number and that the length of a vector is `norm`, and `vector`, `iterate` and
+  `iterates` name a bound or count that cannot work.
+
 ## 1.3.0 — 2026-12-28
 
 ### Added
