@@ -1,11 +1,11 @@
 //! Check: decides whether a relation holds. The verdict is `true`, `false`, or undecided with a
 //! note — "undefined" when a side is undefined, "depends on …" when it fails at some value of its
 //! variables, "could not decide" otherwise; the engine echoes the relation as asked for an
-//! undecided verdict. A relation with a free variable is decided from what the request's
-//! declarations prove — the sign of the sides' difference, then the declared range of the one
-//! variable (see [`decide_declared`], [`check_eq`]) — and stays undecided when they prove neither
-//! it nor its negation. A vector or matrix has no symplex tree, so list relations are decided from
-//! the shapes.
+//! undecided verdict. A relation with a free variable is decided by a proof that the sides are
+//! equal (see [`proves_zero`]) or by what the request's declarations prove — the sign of the
+//! sides' difference, then the declared range of the one variable (see [`decide_declared`],
+//! [`check_eq`]) — and stays undecided when neither proves it or its negation. A vector or
+//! matrix has no symplex tree, so list relations are decided from the shapes.
 
 use acas_engine::{Capability, EngineError, EvalSettings, OpKind};
 use acas_expr::build::eq;
@@ -250,10 +250,10 @@ fn proves_zero(expr: &Expr, difference: &Ex, ctx: &symplex::context::Context) ->
         })
 }
 
-/// `≠`: with a list on either side, the negation of [`check_equality`]; an undecided `=` keeps
-/// its note. Between numbers: a NaN side is undecided with [`UNDEFINED`]; with a free variable,
-/// [`decide_declared`] decides what the declarations prove, else "could not decide"; without
-/// one, decided from the sides' equality.
+/// `≠`: with a list on either side, the negation of [`check_equality`]; an undecided `=` keeps its
+/// note. Between numbers: a NaN side is undecided with [`UNDEFINED`]; with a free variable,
+/// [`decide_declared`] decides what it can prove, else "could not decide"; without one, decided
+/// from the sides' equality.
 fn check_ne(
     expr: &Expr,
     lhs: &Expr,
@@ -289,8 +289,8 @@ fn check_ne(
 /// `<`, `≤`, `>`, `≥`: refused when a side is a vector or matrix — vectors and matrices have no
 /// order. A side that merely holds a list where a scalar is expected (a node the matrix pass
 /// left unevaluated) is undecided with "could not decide". Between numbers: a NaN side is
-/// undecided with [`UNDEFINED`]; with a free variable, [`decide_declared`] decides what the
-/// declarations prove, else "could not decide"; without one, symplex's `True`/`False` is the
+/// undecided with [`UNDEFINED`]; with a free variable, [`decide_declared`] decides what it can
+/// prove, else "could not decide"; without one, symplex's `True`/`False` is the
 /// verdict, else equal sides decide (see [`proves_zero`]) or it is "could not decide".
 fn check_order(
     expr: &Expr,

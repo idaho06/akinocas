@@ -358,7 +358,8 @@ impl Expr {
     /// ([`Head::is_binder`]) or a binder function application ([`is_binder_function`]): the one
     /// `Sym` in child 1 or, only for `solve` ([`is_solve_function`]), when child 1 is a
     /// `Vector` whose items are all `Sym`s (the unknowns of `solve(eq, [x, y])`), every one of
-    /// them. Empty when it is not a binder or child 1 is neither a `Sym` nor such a vector.
+    /// them. Empty when it is not a binder or child 1 is neither a `Sym` nor such a vector. A
+    /// `RootOf` binds the variable [`Expr::bound_variable`] gives.
     ///
     /// ```
     /// use acas_expr::{Expr, Head, Name, build};

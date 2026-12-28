@@ -1,6 +1,6 @@
 //! Our AST → `symplex::tree::ExprTree`.
 
-use acas_expr::names::{ROOT_OF, TRANSPOSE_FUNCTION, is_piecewise_function};
+use acas_expr::names::{ATAN2, ROOT_OF, TRANSPOSE_FUNCTION, is_piecewise_function};
 use acas_expr::{Decimal, Expr, Head, Name, free_variable_names};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -271,7 +271,7 @@ fn engine_node(
             var: Some(tree(var)?),
             index: tree(index)?,
         },
-        ("Atan2", [y, x]) => ExprTree::Atan2 {
+        (ATAN2, [y, x]) => ExprTree::Atan2 {
             y: tree(y)?,
             x: tree(x)?,
         },

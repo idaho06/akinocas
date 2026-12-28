@@ -18,14 +18,14 @@ use super::inequality::{SetPieces, cut_pieces, pieces_answer, relation_context};
 use super::simplify::joined_options;
 use super::solve::presented_entry;
 
-/// The answer of an identity — an equation whose simplified form is structurally zero: the
-/// values of the unknown where the typed equation holds, read off its conditions (see
-/// [`super::conditions`]). A real condition applies only when the request declares the
-/// unknown real or narrower, a defined one always. When a real condition applies, the answer is the domain as
-/// interval pieces, like an inequality's (see [`super::inequality`]): the intersection of
-/// every applicable condition set, with the warning when one cannot be listed. Otherwise the
-/// answer names the excluded values (see [`identity_exclusions`]), and with nothing left to
-/// exclude, every value: `unknown = @1`. Only the conditions that hold the unknown shape it.
+/// The answer of an identity — an equation whose simplified form is structurally zero: the values
+/// of the unknown where the typed equation holds, read off its conditions (see
+/// [`super::conditions`]). A real condition applies only when the request declares the unknown real
+/// or narrower, a defined one always. When a real condition applies, the answer is the domain as
+/// interval pieces, like an inequality's (see [`super::inequality`]): the intersection of every
+/// applicable condition set, with the warning when one cannot be listed. Otherwise the answer names
+/// the excluded values (see [`identity_exclusions`]), and with nothing left to exclude, every
+/// value: `unknown = @1`. Only the conditions that hold the unknown shape it.
 pub(crate) fn identity_answer(
     expr: &Expr,
     unknown: &str,

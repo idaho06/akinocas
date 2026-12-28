@@ -53,7 +53,6 @@ use crate::ops::solve::{
     GENERIC_CALLS, Gate, PERIODIC_WARNING, SystemAnalysis, SystemInput, run as solve_run,
 };
 use crate::present::present;
-use acas_expr::names::ROOT_OF;
 
 /// The largest matrix the analysis reads in either direction; above it the work is not bounded
 /// well enough, so the warning falls back to the general wording.
@@ -1251,9 +1250,8 @@ fn matrix_undefined(m: &Matrix) -> Option<bool> {
 /// expensive.
 fn holds_radical(expr: &Expr) -> bool {
     expr.any(|node| match node {
-        Expr::Node(Head::Fn(name), _) if name.as_str() == ROOT_OF || name.as_str() == "sqrt" => {
-            true
-        }
+        Expr::Node(head, _) if head.is_root_of() => true,
+        Expr::Node(Head::Fn(name), _) if name.as_str() == "sqrt" => true,
         Expr::Node(Head::Pow, args) => matches!(args.as_slice(), [_, exponent]
             if numeric_value(exponent).is_some_and(|value| !value.is_integer())),
         _ => false,

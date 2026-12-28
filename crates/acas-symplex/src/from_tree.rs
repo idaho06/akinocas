@@ -5,7 +5,9 @@
 //! cannot classify become `Opaque` nodes.
 
 use acas_expr::build::{func, node, sym};
-use acas_expr::names::{PIECEWISE_FUNCTION, ROOT_OF, TRANSPOSE_FUNCTION, is_builtin_function};
+use acas_expr::names::{
+    ATAN2, PIECEWISE_FUNCTION, ROOT_OF, TRANSPOSE_FUNCTION, is_builtin_function,
+};
 use acas_expr::{Expr, Head, Name, has_free_variable};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -81,7 +83,7 @@ pub fn from_tree(tree: &ExprTree) -> Result<Expr, ConvertError> {
         ExprTree::DiracDelta { arg } => func1("DiracDelta", arg),
         ExprTree::Beta { a, b } => Ok(func("Beta", all(&[a, b])?)),
         ExprTree::Polygamma { n, arg } => Ok(func("Polygamma", all(&[n, arg])?)),
-        ExprTree::Atan2 { y, x } => Ok(func("Atan2", all(&[y, x])?)),
+        ExprTree::Atan2 { y, x } => Ok(func(ATAN2, all(&[y, x])?)),
         ExprTree::KroneckerDelta { i, j } => Ok(func("KroneckerDelta", all(&[i, j])?)),
         ExprTree::RootOf { poly, var, index } => root_of(poly, var.as_deref(), index),
         ExprTree::Apply { name, args } => apply(name, args),

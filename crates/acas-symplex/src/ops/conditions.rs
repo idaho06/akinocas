@@ -4,9 +4,11 @@
 //! which the typed equation is undefined — a vanishing denominator, logarithm argument or
 //! trigonometric or hyperbolic pole — is left out for every unknown, declared or not. A
 //! condition is evaluated at candidate values ([`condition_verdict`]) or listed as a set that
-//! cuts a solution set ([`domain_sets`]); only one whose argument holds an unknown counts, as
-//! one on parameters alone says nothing about the solutions. A binder's body over its bound variable and a `piecewise` value branch
-//! are skipped: their conditions hold per iteration or per branch, not for the whole equation.
+//! cuts a solution set ([`domain_sets`]); only one whose argument holds an unknown shapes the
+//! solutions. A definedness condition on parameters alone is named in a warning instead (see
+//! [`holds_only_where`]). A binder's body over its bound variable and a `piecewise` value
+//! branch are skipped: their conditions hold per iteration or per branch, not for the whole
+//! equation.
 
 use std::cell::LazyCell;
 use std::collections::BTreeSet;
