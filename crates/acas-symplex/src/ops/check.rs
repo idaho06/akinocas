@@ -244,7 +244,10 @@ fn proves_zero(expr: &Expr, difference: &Ex, ctx: &symplex::context::Context) ->
         })
     };
     vanishes(difference)
-        || (has_angle_function() && vanishes(&super::trig::expand(ctx, difference)))
+        || (has_angle_function() && {
+            let expanded = super::trig::expand(ctx, difference);
+            expanded != *difference && vanishes(&expanded)
+        })
 }
 
 /// `≠`: with a list on either side, the negation of [`check_equality`]; an undecided `=` keeps
@@ -278,6 +281,7 @@ fn check_ne(
     match lhs_ex.equals(&rhs_ex) {
         Some(true) => Ok(Verdict::False),
         Some(false) => Ok(Verdict::True),
+        None if proves_zero(expr, &(lhs_ex - rhs_ex), ctx) => Ok(Verdict::False),
         None => Ok(Verdict::Undecided("could not decide".to_owned())),
     }
 }
@@ -287,7 +291,7 @@ fn check_ne(
 /// left unevaluated) is undecided with "could not decide". Between numbers: a NaN side is
 /// undecided with [`UNDEFINED`]; with a free variable, [`decide_declared`] decides what the
 /// declarations prove, else "could not decide"; without one, symplex's `True`/`False` is the
-/// verdict, anything else "could not decide".
+/// verdict, else equal sides decide (see [`proves_zero`]) or it is "could not decide".
 fn check_order(
     expr: &Expr,
     lhs: &Expr,
@@ -316,15 +320,30 @@ fn check_order(
     match simplified.to_tree() {
         ExprTree::BoolTrue => Ok(Verdict::True),
         ExprTree::BoolFalse => Ok(Verdict::False),
-        _ => Ok(Verdict::Undecided("could not decide".to_owned())),
+        _ => match expr {
+            Expr::Node(head, _) if proves_zero(expr, &(lhs_ex - rhs_ex), ctx) => {
+                Ok(of_equal_sides(head))
+            }
+            _ => Ok(Verdict::Undecided("could not decide".to_owned())),
+        },
+    }
+}
+
+/// The verdict of an ordering or `≠` whose sides are equal: `≥` and `≤` hold, the others do
+/// not.
+fn of_equal_sides(head: &Head) -> Verdict {
+    if matches!(head, Head::Ge | Head::Le) {
+        Verdict::True
+    } else {
+        Verdict::False
     }
 }
 
 /// What the declarations prove for a relation with a free variable: by the sign of the sides'
-/// difference `d` in the declared context (zero by [`proves_zero`]), then by the declared range of the one free variable
-/// (see [`by_range`]); "could not decide" when neither proves the relation or its negation —
-/// only a `Some(true)` answer counts, a sign query's `Some(false)` may just mean the value is
-/// not real.
+/// difference `d` in the declared context, then by `d` being zero (see [`proves_zero`]), then
+/// by the declared range of the one free variable (see [`by_range`]); "could not decide" when
+/// none proves the relation or its negation — only a `Some(true)` answer counts, a sign query's
+/// `Some(false)` may just mean the value is not real.
 fn decide_declared(
     expr: &Expr,
     lhs_ex: &Ex,
@@ -339,26 +358,24 @@ fn decide_declared(
     let d = (lhs_ex.clone() - rhs_ex.clone()).simplify();
     let positive = d.is_positive() == Some(true);
     let negative = d.is_negative() == Some(true);
-    let zero = !positive && !negative && proves_zero(expr, &d, ctx);
     // Certainly positive implies certainly nonnegative, and likewise negative and nonpositive.
-    let nonnegative = positive || zero || d.is_nonnegative() == Some(true);
-    let nonpositive = negative || zero || d.is_nonpositive() == Some(true);
+    let nonnegative = positive || d.is_nonnegative() == Some(true);
+    let nonpositive = negative || d.is_nonpositive() == Some(true);
     // What the sign of the difference proves for the head: the relation holds, or it fails.
     let (holds, fails) = match head {
         Head::Gt => (positive, nonpositive),
         Head::Ge => (nonnegative, negative),
         Head::Lt => (negative, nonnegative),
         Head::Le => (nonpositive, positive),
-        Head::Ne => (
-            positive || negative,
-            zero || lhs_ex.equals(rhs_ex) == Some(true),
-        ),
+        Head::Ne => (positive || negative, lhs_ex.equals(rhs_ex) == Some(true)),
         _ => (false, false),
     };
     if holds {
         Verdict::True
     } else if fails {
         Verdict::False
+    } else if proves_zero(expr, &d, ctx) {
+        of_equal_sides(head)
     } else {
         by_range(expr, settings).unwrap_or_else(undecided)
     }
