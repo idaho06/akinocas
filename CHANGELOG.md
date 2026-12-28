@@ -30,6 +30,17 @@
 - The functions page of the help gives its signatures the same column width as the library page.
 - A plot of an equation in `y` alone is horizontal: `2y = 6` draws the line `y = 3`, not `x = 3`,
   and `y^2 = 4` the lines `y = -2` and `y = 2`.
+- A definition of `x` no longer rewrites the roots of a polynomial in `x`: with `x := 3`,
+  `x = RootOf(x^5+3x-5, 4)` keeps its polynomial.
+- `solve`, General solve, inequalities and systems say where their answer holds when a parameter
+  must not take some value and the answer does not show it: `x/a = 1` answers `x = a` with
+  "holds only where a /= 0".
+- When `solve` shows an equation or inequality back unsolved, it says so, and that this does not
+  mean there are no solutions.
+- `approximate`, and the decimal precisions, give numbers for the `RootOf` roots of a polynomial
+  without parameters, and results holding `RootOf` or `Atan2` can be worked with again.
+- `check` combines fractions before it gives up: `(x^2-y^2)/(x-y) = x+y` and
+  `1/x + 1/y = (x+y)/(x*y)` answer `true`, and `>=`, `<=` and `≠` agree with `=`.
 
 ## 1.3.0 — 2026-12-28
 
