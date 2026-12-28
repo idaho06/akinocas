@@ -5,18 +5,8 @@
 mod common;
 use common::*;
 
-use acas_engine::{AngleUnit, Assumption, EngineOp, EngineOutput, EvalSettings, SimplifyOptions};
+use acas_engine::{AngleUnit, EngineOp, EngineOutput, EvalSettings, SimplifyOptions};
 use acas_expr::{Name, print_canonical};
-
-fn declared(base: EvalSettings, assumptions: &[&str]) -> EvalSettings {
-    EvalSettings {
-        assumptions: assumptions
-            .iter()
-            .map(|text| Assumption::parse(text).expect("assumption"))
-            .collect(),
-        ..base
-    }
-}
 
 /// The solutions as canonical texts, then the note, then the warning.
 type Answer = (Vec<String>, Option<String>, Option<String>);

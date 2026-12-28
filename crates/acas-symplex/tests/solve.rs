@@ -602,13 +602,7 @@ fn an_unknown_outside_row_reduce_is_solved() {
 
 /// The warning and the note of `op` under `assumptions`.
 fn messages(op: EngineOp, assumptions: &[&str]) -> (Option<String>, Option<String>) {
-    let settings = EvalSettings {
-        assumptions: assumptions
-            .iter()
-            .map(|text| acas_engine::Assumption::parse(text).expect("assumption"))
-            .collect(),
-        ..EvalSettings::default()
-    };
+    let settings = declared(EvalSettings::default(), assumptions);
     let out = common::run(op, settings).unwrap_or_else(|e| panic!("{e:?}"));
     (out.warning, out.note)
 }
