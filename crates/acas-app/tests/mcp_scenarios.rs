@@ -978,10 +978,11 @@ fn solve_inequalities_give_the_expected_answers() {
     // A chain is an expression of its own: typed, stored and simplified part by part.
     let text = chat.ok("simplify", json!({"expr": "1+1 <= x < 2*3"}));
     assert_eq!(text, "2 <= x < 6");
-    // An inequality the engine cannot solve comes back as typed.
-    assert_eq!(
-        chat.ok("solve", json!({"expr": "sin(x)>1/2"})),
-        "sin(x) > 1/2"
+    // An inequality the engine cannot solve comes back as typed, with a warning.
+    let text = chat.ok("solve", json!({"expr": "sin(x)>1/2"}));
+    assert!(
+        text.starts_with("sin(x) > 1/2\nwarning: could not solve"),
+        "{text}"
     );
     // `≠` and systems stay refused.
     assert!(chat.tool("solve", json!({"expr": "x /= 3"})).error);

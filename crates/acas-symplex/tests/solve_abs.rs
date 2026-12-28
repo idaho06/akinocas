@@ -27,10 +27,15 @@ fn solve_in(settings: EvalSettings, text: &str, vars: &[&str]) -> Vec<String> {
         Ok(EngineOutput {
             results,
             note: None,
-            warning: None,
+            warning,
         }) => {
             let mut texts: Vec<String> = results.iter().map(print_canonical).collect();
             texts.sort();
+            // An echo is told apart from roots by its warning.
+            if let Some(warning) = warning {
+                assert!(warning.starts_with("could not solve"), "{text}: {warning}");
+                texts.insert(0, "(echo)".to_string());
+            }
             texts
         }
         other => vec![format!("{other:?}")],
@@ -63,19 +68,22 @@ fn an_equation_without_a_solution_has_none() {
 #[test]
 fn a_root_that_cannot_be_checked_is_an_echo() {
     // `x = a + 1` fails for a < 0, so no root is claimed.
-    assert_eq!(solve("abs(x - 1) = a", &["x"]), ["abs(x - 1) - a = 0"]);
+    assert_eq!(
+        solve("abs(x - 1) = a", &["x"]),
+        ["(echo)", "abs(x - 1) - a = 0"]
+    );
 }
 
 #[test]
 fn an_identity_branch_is_an_echo() {
-    assert_eq!(solve("abs(x) = x", &[]), ["abs(x) - x = 0"]);
+    assert_eq!(solve("abs(x) = x", &[]), ["(echo)", "abs(x) - x = 0"]);
 }
 
 #[test]
 fn two_absolute_values_are_an_echo() {
     assert_eq!(
         solve("abs(x) + abs(x - 1) = 3", &[]),
-        ["abs(x) + abs(x - 1) - 3 = 0"]
+        ["(echo)", "abs(x) + abs(x - 1) - 3 = 0"]
     );
 }
 
@@ -87,6 +95,6 @@ fn over_the_complex_numbers_the_equation_is_a_circle_and_is_an_echo() {
     };
     assert_eq!(
         solve_in(settings, "abs(x - 1) = 3", &[]),
-        ["abs(x - 1) - 3 = 0"]
+        ["(echo)", "abs(x - 1) - 3 = 0"]
     );
 }
