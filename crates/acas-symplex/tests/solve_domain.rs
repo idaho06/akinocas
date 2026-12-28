@@ -292,3 +292,25 @@ fn a_parametric_system_names_its_condition() {
     assert_eq!(results, ["[x = @1, y = 1]"]);
     assert_eq!(warning.as_deref(), Some("holds only where @1 /= 0"));
 }
+
+#[test]
+fn an_identity_read_over_the_reals_keeps_the_declared_range() {
+    assert_answer("ln(x) - ln(x) = 0", &["x > 2"], &["x > 2"]);
+    assert_answer("sqrt(x) - sqrt(x) = 0", &["x < 3"], &["0 <= x < 3"]);
+    assert_answer("ln(x) - ln(x) = 0", &["x < -1"], &[]);
+}
+
+#[test]
+fn hyperbolic_poles_and_a_logarithm_base_of_one_are_undefined() {
+    assert_none("x*coth(x)/coth(x) = 0");
+    assert_none("x*csch(x)/csch(x) = 0");
+    assert_none("(x-1)*(log(5,x) - log(5,x) + 1) = 0");
+}
+
+#[test]
+fn a_symbolic_linear_answer_says_its_domain_was_not_checked() {
+    let (results, _, warning) = solve("x + a + 1/(x-1) > 1/(x-1)", &["x"], &[]);
+    assert_eq!(results, ["x > -a"]);
+    let warning = warning.expect("a warning");
+    assert!(warning.contains(UNCHECKED), "{warning}");
+}
