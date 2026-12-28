@@ -345,6 +345,21 @@ fn a_function_argument_replaces_the_parameter_inside_a_binder() {
 }
 
 #[test]
+fn a_root_of_keeps_its_variable_under_a_definition_or_declaration_of_that_name() {
+    let mut chat = Chat::new();
+    chat.ok("solve", json!({"expr": "x^5 + 3x - 5 = 0"}));
+    chat.ok(
+        "declare",
+        json!({"name": "x", "domain": "real", "interval": "(0, 1)"}),
+    );
+    let text = chat.ok("simplify", json!({"expr": "#5"}));
+    assert_eq!(text.trim(), "x = RootOf(x^5 + 3*x - 5, 4)");
+    chat.ok("define", json!({"lhs": "x", "rhs": "3"}));
+    let text = chat.ok("simplify", json!({"expr": "#5"}));
+    assert_eq!(text.trim(), "3 = RootOf(x^5 + 3*x - 5, 4)");
+}
+
+#[test]
 fn a_derivative_in_a_function_body_is_evaluated_at_the_argument() {
     let mut chat = Chat::new();
     for (name, params, body) in [

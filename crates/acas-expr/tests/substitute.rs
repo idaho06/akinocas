@@ -2,7 +2,9 @@
 //! substitution does not simplify and keeps inserted values as their own nodes.
 
 use acas_expr::build::*;
-use acas_expr::{Expr, Head, parse_canonical, print_canonical, substitute, substitute_text};
+use acas_expr::{
+    Expr, Head, free_variables, parse_canonical, print_canonical, substitute, substitute_text,
+};
 
 fn pairs(list: &[(Expr, Expr)]) -> Vec<(Expr, Expr)> {
     list.to_vec()
@@ -418,5 +420,51 @@ fn a_substituted_list_is_the_tree_its_text_reads_back_as() {
         let got = sub(&list(expr), &[(sym("y"), list(value))]);
         assert_eq!(print_canonical(&got), expected, "{expr}");
         assert_eq!(got, list(expected), "{expr} with y = {value}");
+    }
+}
+
+// ---------------------------------------------------------------- RootOf
+
+/// `text` as read back from canonical text, where an engine name is a `Call`, and as the engine
+/// builds it, where it is a `Fn`.
+fn both_heads(text: &str) -> [Expr; 2] {
+    let read = parse_canonical(text).expect(text);
+    let built = match &read {
+        Expr::Node(Head::Call(name), children) => func(name.as_str(), children.clone()),
+        other => panic!("{text} is not a call: {other:?}"),
+    };
+    [read, built]
+}
+
+fn free(expr: &Expr) -> Vec<String> {
+    free_variables(expr)
+        .iter()
+        .map(|name| name.as_str().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_root_of_binds_the_variable_of_its_polynomial() {
+    for text in ["RootOf(x^5 + 3*x - 5, 4)", "RootOf(x^5 + e*x - pi, 0)"] {
+        for root in both_heads(text) {
+            assert_eq!(free(&root), Vec::<String>::new(), "{text}");
+            assert_eq!(sub(&root, &[(sym("x"), int(2))]), root, "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_root_of_with_a_named_variable_leaves_the_parameters_free() {
+    for root in both_heads("RootOf(x^5 + a*x - 5, x, 1)") {
+        assert_eq!(free(&root), ["a"]);
+        let got = sub(&root, &[(sym("x"), int(2)), (sym("a"), int(3))]);
+        assert_eq!(print_canonical(&got), "RootOf(x^5 + 3*x - 5, x, 1)");
+    }
+}
+
+#[test]
+fn a_root_of_with_several_symbols_and_no_variable_binds_nothing() {
+    for root in both_heads("RootOf(x^5 + a*x - 5, 1)") {
+        assert_eq!(free(&root), ["a", "x"]);
     }
 }

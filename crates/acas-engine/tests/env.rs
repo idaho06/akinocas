@@ -910,3 +910,26 @@ fn a_variable_of_the_bodys_own_is_the_one_the_argument_is_written_in() {
         "int(t^2, t, 0, 1)",
     );
 }
+
+// ---------------------------------------------------------------- RootOf
+
+#[test]
+fn a_definition_does_not_reach_the_variable_of_a_root_of() {
+    let defs = [(sym("x"), int(3))];
+    for root in [
+        canon("RootOf(x^5 + 3*x - 5, 4)"),
+        canon("RootOf(x^5 + 3*x - 5, x, 4)"),
+    ] {
+        let e = add(vec![root.clone(), sym("x")]);
+        assert_eq!(expand(&defs, &e), Ok(add(vec![root, int(3)])));
+    }
+}
+
+#[test]
+fn a_definition_reaches_the_parameters_of_a_root_of() {
+    let defs = [(sym("x"), int(3)), (sym("a"), int(2))];
+    assert_eq!(
+        expand(&defs, &canon("RootOf(x^5 + a*x - 5, x, 1)")),
+        Ok(canon("RootOf(x^5 + 2*x - 5, x, 1)"))
+    );
+}
