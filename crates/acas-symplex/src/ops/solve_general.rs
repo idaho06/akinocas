@@ -57,9 +57,9 @@ const MAX_INTERVAL_SOLUTIONS: usize = 1000;
 /// does not give or cannot write (see [`solve_answer`]).
 ///
 /// `analysis` is handed the built system the special-values analysis reads (see
-/// [`super::special_values::solve_warning`]) on every answering path but the interval and
-/// declared-range ones: the families and the no-solution answer hand over the prepared
-/// equation, and the paths falling back to Solve's answer hand over Solve's own.
+/// [`super::special_values::solve_warning`]) on every answering path: the families, the lists
+/// and the no-solution answer hand over the prepared equation, and the paths falling back to
+/// Solve's answer hand over Solve's own.
 pub(crate) fn run(
     expr: &Expr,
     var: Option<&Name>,
@@ -82,7 +82,9 @@ pub(crate) fn run(
     let vars: Vec<Name> = var.cloned().into_iter().collect();
     let unknown = unknown_of(expr, &vars)?;
     if let Some((lower, upper)) = interval {
-        return solve_in_interval(expr, &equation_ast, unknown, lower, upper, settings);
+        let answer = solve_in_interval(expr, &equation_ast, unknown, lower, upper, settings)?;
+        hand_over_listed(analysis, expr, &equation_ast, unknown, settings);
+        return Ok(answer);
     }
     let Some(periodic) = periodic_equation(expr, &equation_ast, unknown, settings)? else {
         // Solve's own answer cuts by the declaration itself.
@@ -91,6 +93,7 @@ pub(crate) fn run(
     // A range with two finite ends declared for the unknown is the interval to list the
     // solutions in; when they cannot be listed there, the answer falls through.
     if let Some(answer) = solve_in_declared(expr, &equation_ast, unknown, settings)? {
+        hand_over_listed(analysis, expr, &equation_ast, unknown, settings);
         return Ok(answer);
     }
     // The prepared equation, handed to the special-values analysis on the families and the
@@ -107,6 +110,21 @@ pub(crate) fn run(
             no_solutions()
         }
         _ => solve_answer(expr, &vars, settings, analysis),
+    }
+}
+
+/// Hands the equation of a listed answer to the special-values analysis: the list holds the
+/// solutions for general parameter values, like the families do. An equation that cannot be
+/// prepared hands over nothing, since the analysis never fails the request.
+fn hand_over_listed(
+    analysis: &mut Option<SystemAnalysis>,
+    expr: &Expr,
+    equation_ast: &Equation,
+    unknown: &str,
+    settings: &EvalSettings,
+) {
+    if let Ok((ctx, equation_ex)) = prepare(expr, equation_ast, unknown, settings, false) {
+        *analysis = Some(single_analysis(expr, unknown, &ctx, &equation_ex));
     }
 }
 
