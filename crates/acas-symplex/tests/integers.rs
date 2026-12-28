@@ -299,3 +299,36 @@ fn a_perm_of_a_rational_is_its_falling_factorial() {
         assert_eq!(canonical_one(run_simplify(input)), expected, "{input}");
     }
 }
+
+#[test]
+fn a_logarithm_of_an_exact_power_of_its_base_is_the_exponent() {
+    for (input, expected) in [
+        ("log(10^100, 10)", "100"),
+        ("log(3^200, 3)", "200"),
+        ("log(2^500, 2)", "500"),
+        ("log(3^100, 3)", "100"),
+        ("log(2^200, 2)", "200"),
+        ("log(1/8, 2)", "-3"),
+        ("log(8, 1/2)", "-3"),
+        ("log(1/10^100, 10)", "-100"),
+        ("log(1, 7)", "0"),
+    ] {
+        assert_eq!(canonical_one(run_simplify(input)), expected, "{input}");
+    }
+}
+
+#[test]
+fn other_logarithms_are_not_rounded_to_an_integer() {
+    for input in [
+        "log(10^100 + 1, 10)",
+        "log(10, 1)",
+        "log(-8, 2)",
+        "log(12, 2)",
+        "log(x, 10)",
+    ] {
+        let response = run_simplify(input);
+        let Ok(output) = &response else { continue };
+        let result = print_canonical(&output.results[0]);
+        assert!(result.parse::<i64>().is_err(), "{input}: {result}");
+    }
+}
