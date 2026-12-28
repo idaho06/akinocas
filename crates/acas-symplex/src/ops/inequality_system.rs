@@ -16,7 +16,7 @@ use symplex::expr::{Ex, SetEx};
 
 use crate::context::{free_names, to_ex};
 
-use super::conditions::{cut_by_domain, domain_sets, intersect_all};
+use super::conditions::{cut_by_domain, domain_sets, intersect_all, with_parameter_conditions};
 use super::declared::Declared;
 use super::inequality::{
     SetPieces, cut_pieces, echo, pieces_answer, relation_context, relation_set,
@@ -92,6 +92,18 @@ pub(crate) fn solve_relations(
         return super::region::solve_region(asked, items, &unknowns, settings);
     }
     let unknown = system_unknown(&unknowns, vars)?;
+    let pieces = system_pieces(whole, asked, items, unknown, settings);
+    with_parameter_conditions(pieces, whole, unknown, settings)
+}
+
+/// The pieces of a relation system in one unknown: the relations' solution sets intersected.
+fn system_pieces(
+    whole: &Expr,
+    asked: &Expr,
+    items: &[Expr],
+    unknown: &str,
+    settings: &EvalSettings,
+) -> EngineResponse {
     let ctx = relation_context(whole, unknown, settings)?;
     let var = ctx.symbol(unknown);
     let declaration = Declared::of(settings, unknown);

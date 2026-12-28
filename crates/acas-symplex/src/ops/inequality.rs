@@ -18,7 +18,7 @@ use symplex::{Interval, IntervalKind};
 use crate::context::{declare, declare_forced, declared_in_request, from_ex, new_context, to_ex};
 use crate::present::{infinity, present};
 
-use super::conditions::{cut_by_domain, domain_sets, has_conditions};
+use super::conditions::{cut_by_domain, domain_sets, has_conditions, with_parameter_conditions};
 use super::declared::{Declared, could_not_check_domain, range_relation};
 use super::simplify::joined_options;
 use super::solve::{no_solutions, solution_entry, unknown_of};
@@ -127,6 +127,19 @@ pub(crate) fn solve_inequality(
         ));
     };
     let unknown = unknown_of(expr, vars)?;
+    let pieces = inequality_pieces(expr, unknown, head, l, r, settings);
+    with_parameter_conditions(pieces, expr, unknown, settings)
+}
+
+/// The pieces of [`solve_inequality`], cut by the conditions that hold the unknown.
+fn inequality_pieces(
+    expr: &Expr,
+    unknown: &str,
+    head: &Head,
+    l: &Expr,
+    r: &Expr,
+    settings: &EvalSettings,
+) -> EngineResponse {
     let ctx = relation_context(expr, unknown, settings)?;
     let f = to_ex(&ctx, l)? - to_ex(&ctx, r)?;
     let var = ctx.symbol(unknown);

@@ -17,11 +17,8 @@ use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
 
 use crate::context::{from_ex, to_ex};
-use crate::present::present;
 
-use super::conditions::{
-    self, Condition, Kind, Verdict, applicable_conditions, can_vanish, condition_verdict,
-};
+use super::conditions::{self, Condition, Kind, Verdict, applicable_conditions, condition_verdict};
 use super::simplify::joined_warnings;
 
 /// What the request declares for one unknown: the integer requirement and the optional lower
@@ -371,6 +368,12 @@ pub(crate) struct Checked {
     left_out: Option<LeftOut>,
     /// The warning texts: the counts left out and the values the checks could not decide.
     warnings: Vec<String>,
+    /// The values that must not vanish for the answer to hold, on arbitrary constants and
+    /// parameters.
+    held: Vec<Ex>,
+    /// Which values of `held` the answer shows by itself is read from its results, under
+    /// these settings.
+    settings: EvalSettings,
 }
 
 /// The counts of the candidates each check left out, with the declaration's words for the
@@ -437,6 +440,11 @@ impl Checked {
         }
         let mut answer = output(&self.keep)?;
         let mut warnings = self.warnings;
+        warnings.extend(conditions::holds_only_where(
+            self.held,
+            &answer.results,
+            &self.settings,
+        ));
         warnings.extend(periodic.map(str::to_owned));
         answer.warning = joined_warnings(&warnings);
         Ok(answer)
@@ -489,9 +497,9 @@ impl Checked {
 /// conditions — each only on the candidates the earlier ones keep, so a candidate left out is
 /// counted by one check only. The realness conditions apply only where their argument holds a
 /// declared unknown; the definedness conditions apply where their argument holds any unknown,
-/// declared or not — one on parameters alone says nothing about the solutions. A defined
-/// condition that a staying candidate's arbitrary constants leave undecided and that can
-/// vanish (see [`can_vanish`]) adds the warning naming where the answer holds. One declared
+/// declared or not. A definedness condition on parameters alone, and one a staying candidate
+/// leaves undecided on its arbitrary constants or the parameters, name where the answer holds
+/// (see [`conditions::holds_only_where`]). One declared
 /// unknown names its own declaration in the messages, two or more read `the declared domains`.
 pub(crate) fn check_solutions(
     ctx: &Context,
@@ -526,12 +534,16 @@ pub(crate) fn check_solutions(
     // The definedness conditions that apply — their argument holds an unknown, declared or
     // not.
     let defined = applicable_conditions(ctx, &defined, |name| unknowns.contains(name));
+    // The definedness conditions on parameters alone hold for every candidate or for none.
+    let mut held_conditions = conditions::on_parameters(ctx, expr, &unknowns);
     if declared.is_empty() && defined.is_empty() {
-        // Nothing declared and no definedness condition applies: every candidate stays.
+        // Nothing declared and no definedness condition on an unknown: every candidate stays.
         return Checked {
             keep: vec![true; candidates.len()],
             left_out: None,
             warnings: Vec::new(),
+            held: held_conditions,
+            settings: settings.clone(),
         };
     }
     // The realness conditions that apply — their argument holds a declared unknown; none can
@@ -544,10 +556,6 @@ pub(crate) fn check_solutions(
     let mut keep = Vec::with_capacity(candidates.len());
     let mut undecided = false;
     let mut domain_undecided = false;
-    // The substituted arguments of the defined conditions a staying candidate leaves
-    // undecided on its arbitrary constants and that can vanish — what the answer holds only
-    // where they are nonzero.
-    let mut held_conditions: Vec<Ex> = Vec::new();
     let mut left_out = LeftOut {
         declared: 0,
         undefined: 0,
@@ -599,14 +607,16 @@ pub(crate) fn check_solutions(
                             break;
                         }
                         Verdict::Holds => {}
+                        Verdict::OnParameters(value) => {
+                            if defined_class {
+                                held.push(value);
+                            }
+                        }
                         Verdict::UndecidedConstant(value) => {
                             candidate_undecided = true;
-                            // A defined condition the arbitrary constants leave undecided and
-                            // that can vanish names where the answer holds.
-                            if defined_class
-                                && !held.contains(&value)
-                                && can_vanish(&value, settings)
-                            {
+                            // A defined condition the arbitrary constants leave undecided
+                            // names where the answer holds.
+                            if defined_class {
                                 held.push(value);
                             }
                         }
@@ -651,22 +661,12 @@ pub(crate) fn check_solutions(
     if domain_undecided {
         warnings.push(could_not_check_domain());
     }
-    let printed = held_conditions
-        .iter()
-        .filter_map(|value| {
-            from_ex(value)
-                .ok()
-                .map(|expr| format!("{} /= 0", print_canonical(&present(expr))))
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    if !printed.is_empty() {
-        warnings.push(format!("holds only where {printed}"));
-    }
     Checked {
         keep,
         left_out: Some(left_out),
         warnings,
+        held: held_conditions,
+        settings: settings.clone(),
     }
 }
 
