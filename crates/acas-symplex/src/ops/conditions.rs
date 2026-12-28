@@ -386,18 +386,18 @@ pub(crate) fn holds_only_where(
     (!printed.is_empty()).then(|| format!("holds only where {}", printed.join(", ")))
 }
 
-/// `response`, an answer in one `unknown`, with the warning naming the parameter values it
+/// `response`, an answer in the `unknowns`, with the warning naming the parameter values it
 /// needs (see [`on_parameters`] and [`holds_only_where`]). An answer without results keeps its
 /// message.
 pub(crate) fn with_parameter_conditions(
     response: EngineResponse,
     expr: &Expr,
-    unknown: &str,
+    unknowns: &[&str],
     settings: &EvalSettings,
 ) -> EngineResponse {
     let mut output = response?;
     let conditions = of(expr);
-    let unknowns = BTreeSet::from([unknown]);
+    let unknowns: BTreeSet<&str> = unknowns.iter().copied().collect();
     if !output.results.is_empty()
         && conditions
             .iter()

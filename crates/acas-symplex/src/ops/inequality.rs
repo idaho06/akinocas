@@ -128,7 +128,7 @@ pub(crate) fn solve_inequality(
     };
     let unknown = unknown_of(expr, vars)?;
     let pieces = inequality_pieces(expr, unknown, head, l, r, settings);
-    with_parameter_conditions(pieces, expr, unknown, settings)
+    with_parameter_conditions(pieces, expr, &[unknown], settings)
 }
 
 /// The pieces of [`solve_inequality`], cut by the conditions that hold the unknown.

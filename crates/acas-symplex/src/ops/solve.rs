@@ -430,7 +430,7 @@ pub(crate) fn solve_equation(
     // An identity `0 = 0` answers the values of the unknown where the typed equation holds.
     if simplified.is_zero_structural() {
         let values = identity::identity_answer(expr, unknown, settings);
-        return with_parameter_conditions(values, expr, unknown, settings);
+        return with_parameter_conditions(values, expr, &[unknown], settings);
     }
     let roots = match found_roots(equation_ex, var)? {
         Some(roots) => roots,

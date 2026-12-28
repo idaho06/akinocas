@@ -1186,7 +1186,8 @@ pub(crate) fn readable_condition(ex: &Ex) -> Ex {
         .filter(|(factor, _)| !factor.free_symbols().is_empty())
         .collect();
     match factors.as_slice() {
-        [] | [(_, 1)] => ex.expand(),
+        [] => ex.expand(),
+        [(_, 1)] if ex.expr_type() != ExprType::Mul => ex.expand(),
         _ => factors
             .into_iter()
             .map(|(factor, _)| factor)

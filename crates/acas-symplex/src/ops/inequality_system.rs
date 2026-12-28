@@ -89,11 +89,12 @@ pub(crate) fn solve_relations(
     };
     // Several unknowns: the corner points of the region (see [`super::region`]).
     if unknowns.len() > 1 {
-        return super::region::solve_region(asked, items, &unknowns, settings);
+        let corners = super::region::solve_region(asked, items, &unknowns, settings);
+        return with_parameter_conditions(corners, whole, &unknowns, settings);
     }
     let unknown = system_unknown(&unknowns, vars)?;
     let pieces = system_pieces(whole, asked, items, unknown, settings);
-    with_parameter_conditions(pieces, whole, unknown, settings)
+    with_parameter_conditions(pieces, whole, &[unknown], settings)
 }
 
 /// The pieces of a relation system in one unknown: the relations' solution sets intersected.
