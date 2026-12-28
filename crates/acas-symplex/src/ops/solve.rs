@@ -27,7 +27,7 @@ use symplex::expr::Ex;
 use symplex::polysys::{LinearSolution, linsolve, solve_system_ex};
 
 use super::angle_scale::AngleScale;
-use super::conditions::with_parameter_conditions;
+use super::conditions::{of, on_parameters, with_parameter_conditions};
 use super::declared::{Declared, check_solutions, declared_answer};
 use super::identity;
 use crate::context::{
@@ -360,6 +360,7 @@ pub(crate) fn single_analysis(
     equation_ex: Ex,
     var_ex: Ex,
 ) -> SystemAnalysis {
+    let excluded = on_parameters(&ctx, &of(expr), &BTreeSet::from([unknown]));
     SystemAnalysis {
         input: SystemInput {
             ctx,
@@ -371,6 +372,7 @@ pub(crate) fn single_analysis(
                 .filter(|name| *name != unknown)
                 .map(str::to_owned)
                 .collect(),
+            excluded,
         },
         gate: Gate::Untried,
     }
@@ -615,6 +617,9 @@ pub(crate) struct SystemInput {
     /// The parameters: the free names of the system and of `asked` that are not unknowns, in
     /// name order.
     pub(crate) parameters: Vec<String>,
+    /// The values on parameters alone that must not vanish for the typed equations to be
+    /// defined (see [`on_parameters`]).
+    pub(crate) excluded: Vec<Ex>,
 }
 
 impl SystemInput {
@@ -683,7 +688,9 @@ fn build_system(
         .filter(|name| !unknowns.contains(*name))
         .map(|name| (*name).to_owned())
         .collect();
+    let excluded = on_parameters(&ctx, &of(system), &unknowns.iter().copied().collect());
     Ok(SystemInput {
+        excluded,
         ctx,
         unknowns: unknowns.iter().map(|name| (*name).to_owned()).collect(),
         equations,

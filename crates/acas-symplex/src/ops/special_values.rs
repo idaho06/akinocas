@@ -44,6 +44,7 @@ use symplex::expr::{Ex, ExprType};
 use symplex::matrix::Matrix;
 use symplex::polysys::{LinearSolution, linsolve};
 
+use super::conditions::same_zeros;
 use crate::context::{free_names, from_ex, math, new_context, to_ex};
 use crate::ops::declared::{complex_for, holds_symbol};
 use crate::ops::evaluate_operands;
@@ -197,11 +198,46 @@ pub(crate) fn solve_warning(
         // nothing exact to say.
         (Some(_), _) => None,
     };
+    let kind = kind.and_then(|kind| defined_only(input, kind));
     kind.map(|kind| CallWarning {
         call: "solve".to_owned(),
         parameters: input.parameters.clone(),
         kind,
     })
+}
+
+/// `kind` without what lies only where the typed equations are undefined (see
+/// [`SystemInput::excluded`]), which leaves nothing to check; `None` when nothing is left.
+fn defined_only(input: &SystemInput, kind: Kind) -> Option<Kind> {
+    if input.excluded.is_empty() {
+        return Some(kind);
+    }
+    let undefined = |value: &Expr| {
+        let [parameter] = input.parameters.as_slice() else {
+            return false;
+        };
+        let Ok(value) = to_ex(&input.ctx, value) else {
+            return false;
+        };
+        let parameter = input.ctx.symbol(parameter);
+        input
+            .excluded
+            .iter()
+            .any(|ex| ex.subs(&parameter, &value).simplify().is_zero() == Some(true))
+    };
+    let named = |condition: &Expr| {
+        to_ex(&input.ctx, condition)
+            .is_ok_and(|condition| input.excluded.iter().any(|ex| same_zeros(&condition, ex)))
+    };
+    let kept = |mut exprs: Vec<Expr>, drop: &dyn Fn(&Expr) -> bool| {
+        exprs.retain(|expr| !drop(expr));
+        (!exprs.is_empty()).then_some(exprs)
+    };
+    match kind {
+        Kind::Values(values) => kept(values, &undefined).map(Kind::Values),
+        Kind::Condition(conditions) => kept(conditions, &named).map(Kind::Condition),
+        Kind::General => Some(Kind::General),
+    }
 }
 
 /// Whether `linsolve` answers the handed-over system with a solution (`true`) or Inconsistent

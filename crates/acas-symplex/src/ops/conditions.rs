@@ -414,7 +414,7 @@ pub(crate) fn with_parameter_conditions(
 }
 
 /// Whether `a` and `b` certainly vanish at the same values: their ratio is a nonzero number.
-fn same_zeros(a: &Ex, b: &Ex) -> bool {
+pub(crate) fn same_zeros(a: &Ex, b: &Ex) -> bool {
     let ratio = (a / b).simplify().ratsimp();
     ratio.free_symbols().is_empty() && ratio.is_zero() == Some(false)
 }
