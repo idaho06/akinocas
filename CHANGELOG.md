@@ -4,6 +4,18 @@
 
 ### Fixed
 
+- `solve` and General solve leave out a solution at which the typed equation is undefined, even
+  when the terms that say so cancel: `x + 1/(x-1) = 1 + 1/(x-1)` has no solution, where it answered
+  `x = 1`. The reply counts what is left out.
+- With the unknown declared real, or narrower, the equation is read over the reals: `ln(x) = ln(2x+1)`
+  has no solution, and `sqrt(3x+4) + sqrt(x-4) = 2 sqrt(x)` answers only `x = 4`. An unknown with no
+  declaration keeps every solution, as before.
+- An inequality keeps the domain of its terms: `x/x > 0` answers `x < 0` and `x > 0`, and
+  `sqrt(x) - sqrt(x) >= 0` answers `x >= 0`.
+- An equation that is an identity says where it holds: `x/x = 1` answers
+  `x = piecewise(@1, @1 /= 0)`, and `ln(x) - ln(x) = 0`, with `x` declared real, answers `x > 0`.
+- Words that read as products are warned about: `range(x^3)` and other runs of four or more letters
+  before `(`, `ilog`, `nsolve`, `rsolve`, and `and`, `or`, `xor`, `not` between operands.
 - A command written inside an expression keeps its warnings: `simplify(solve([a x+y=1, x+a y=1], [x,y]))`
   says "check a = 1 separately" as Solve does, and `solve`, `vector`, `iterate`, `iterates`,
   `maximize` and `minimize` no longer drop the warning of a divergent integral.

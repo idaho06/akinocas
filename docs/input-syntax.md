@@ -65,7 +65,10 @@ gives the built-in function names, constants, Greek names and the session's **us
   product" when the parentheses hold one variable or number, or when the call is inside a `diff`,
   `int` or `lim` over a variable that occurs in them; with several arguments, which do not parse,
   the warning says how to define the function. A name that a library topic defines is named with
-  its topic instead.
+  its topic instead. A run of four or more letters that splits into single letters warns whatever
+  the parentheses hold (`range(x^3)`), and so do `ilog`, `nsolve` and `rsolve`. The words `and`,
+  `or`, `xor` and `not` between operands are products too, and the input carries the warning "there
+  are no boolean operators".
 - **N3** In character mode a name containing `_` is never split: `v_0`, `my_rate` are single names.
   Its subscript is part of the name, not an index: inside a `sum`, `prod`, `vector` or `lim` over
   `k`, `a_k` is the same for every `k`, and the input carries a warning.
@@ -102,7 +105,7 @@ gives the built-in function names, constants, Greek names and the session's **us
   `{ab}`, which N2 then matches in later input.
 - **N8** **Arbitrary constants and integer parameters.** `@` followed by one or more ASCII digits (`@1`, `@23`) is one name, in both
   input modes, and is never split: `2@1` = `2·@1`, `@1+@2` is a sum. So is `@n` followed by digits (`@n1`, `@n12`). `@` anywhere
-  else is an error. `@1` stands for any value: `solve` of a dependent system returns its free unknowns as `@1`, `@2`, … `@n1`
+  else is an error. `@1` stands for any value: `solve` of a dependent system returns its free unknowns as `@1`, `@2`, …, and an identity that is not defined everywhere answers `x = piecewise(@1, @1 /= 0)`; `@n1`
   stands for any integer, and the engine takes it as one unless a declaration says otherwise: General solve writes the families
   of a periodic equation with it (`x = 2*pi*@n1 + pi/6`), and `sin(pi/6 + 2*pi*@n1)` simplifies to `1/2`.
 

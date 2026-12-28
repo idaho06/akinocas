@@ -120,7 +120,7 @@ pub fn syntax_page() -> HelpPage {
             ("1.5e3", "Scientific notation: 1500.", "L2"),
             ("0ff", "With the input base 16 (Session ▸ Radix…): the number 255; a number starts with a digit, a name with a letter.", "L2c"),
             ("x_1", "One name with a subscript; a name with `_` is never split.", "N3"),
-            ("2xy", "Character mode splits a run of letters: 2·x·y.", "N2"),
+            ("2xy", "Character mode splits a run of letters: 2·x·y. A word splits too: there is no `and` or `or`.", "N2"),
             ("xtg(x)", "In character mode a spelling before `(` ends a longer letter run: x·tan(x); without `(` the letters stay letters, tg = t·g.", "N6"),
             ("x2", "Digits after a letter are a number factor: x·2.", "N4"),
             ("alpha", "A Greek letter name in character mode: α.", "N6"),
@@ -424,7 +424,8 @@ fn define_and_declare_section() -> HelpSection {
                 detail: "Real, Integer or Complex, with an optional interval: \
                          `x :∈ Real (0, inf)`; Complex takes no interval. Also typed \
                          `x :epsilon Real (0, inf)`. Solve leaves out the solutions \
-                         outside the declaration, and a plot shows only the declared range."
+                         outside the declaration and reads the equation over the reals for an unknown \
+                         declared real, and a plot shows only the declared range."
                     .to_string(),
             },
             HelpRow {
