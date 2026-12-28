@@ -165,14 +165,15 @@ fn optimize(
         return Ok(vector(Vec::new()));
     }
     if status == LpStatus::Unbounded {
-        let (result, note) = match direction {
-            Direction::Maximize => (sym("inf"), "the objective has no maximum over the region"),
-            Direction::Minimize => (
-                neg(sym("inf")),
-                "the objective has no minimum over the region",
-            ),
+        let (result, extremum) = match direction {
+            Direction::Maximize => (sym("inf"), "maximum"),
+            Direction::Minimize => (neg(sym("inf")), "minimum"),
         };
-        notes.push(note.into());
+        // A name meant as a parameter is an unknown too, and can be why there is no optimum.
+        notes.push(format!(
+            "the objective has no {extremum} over the region; unknowns: {}",
+            unknowns.join(", ")
+        ));
         return Ok(result);
     }
     if status == LpStatus::BudgetExhausted {
