@@ -426,3 +426,12 @@ fn a_generator_names_at_most_three_distinct_warnings() {
     let warning = warning(text, Default::default()).expect("a warning");
     assert_eq!(warning.split("; ").count(), 3, "{warning}");
 }
+
+#[test]
+fn the_solve_command_keeps_the_warnings_of_a_generator_in_its_equation() {
+    let equation = "x = iterate(int(1/t^2, t, -1, 1) + int(a/t^2, t, -1, 1), u, 0, 1)";
+    assert_eq!(
+        solve_command_warning(equation, &["x"], Default::default()).as_deref(),
+        Some(DIVERGES)
+    );
+}
