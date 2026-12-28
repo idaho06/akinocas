@@ -155,3 +155,51 @@ fn a_solve_inside_an_expression_leaves_the_pole_out() {
     assert_eq!(results, ["[]"]);
     assert_eq!(note.as_deref(), Some(NONE_UNDEFINED));
 }
+
+fn assert_pieces(text: &str, assumptions: &[&str], pieces: &[&str]) {
+    let (results, _, warning) = solve(text, &[], assumptions);
+    assert_eq!(results, pieces, "{text} {assumptions:?}");
+    assert_eq!(warning, None, "{text} {assumptions:?}");
+}
+
+#[test]
+fn an_inequality_leaves_out_the_points_where_it_is_undefined() {
+    for (text, pieces) in [
+        ("x/x > 0", &["x < 0", "x > 0"][..]),
+        ("(x-3)/(x-3) >= 1", &["x < 3", "x > 3"]),
+        ("x^2/x < 1", &["x < 0", "0 < x < 1"]),
+        ("x^2/x <= 0", &["x < 0"]),
+        ("(2-x)x/x > x + (1-3x)/4", &["x < 0", "0 < x < 7/5"]),
+        ("x + 1/(x-1) > 1/(x-1)", &["0 < x < 1", "x > 1"]),
+        ("[x/x > 0, x < 5]", &["x < 0", "0 < x < 5"]),
+        ("0 <= x/x < 2", &["x < 0", "x > 0"]),
+        ("x/x < 0", &[]),
+    ] {
+        assert_pieces(text, &[], pieces);
+    }
+}
+
+#[test]
+fn an_inequality_is_read_over_the_reals() {
+    assert_pieces("sqrt(x) - sqrt(x) >= 0", &[], &["x >= 0"]);
+    assert_pieces("ln(x-1) - ln(x-1) > -1", &[], &["x > 1"]);
+    assert_pieces("[sqrt(x) - sqrt(x) >= 0, x < 2]", &[], &["0 <= x < 2"]);
+}
+
+#[test]
+fn an_inequality_cuts_the_declared_range_too() {
+    assert_pieces("x/x > 0", &["x > -1"], &["-1 < x < 0", "x > 0"]);
+}
+
+#[test]
+fn an_inequality_that_keeps_its_denominator_answers_as_usual() {
+    assert_pieces("(x^2-1)/(x-1) > 0", &[], &["-1 < x < 1", "x > 1"]);
+    assert_pieces("(x^2-1)/(x-1) <= 2", &[], &["x < 1"]);
+}
+
+#[test]
+fn a_domain_that_cannot_be_listed_is_warned_about() {
+    let (_, _, warning) = solve("tan(x) - tan(x) >= 0", &[], &[]);
+    let warning = warning.expect("a warning");
+    assert!(warning.contains(UNCHECKED), "{warning}");
+}
