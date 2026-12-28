@@ -189,3 +189,37 @@ fn a_fallback_with_no_principal_solution_left_asks_for_an_interval() {
     );
     assert_eq!(warning, None);
 }
+
+#[test]
+fn a_declared_real_reads_the_equation_over_the_reals() {
+    let real = &["x real"];
+    let not_real = "No solutions found (1 left out where the equation is not real)";
+    let (results, note, _) = solve("sqrt(x) = sqrt(2x+1)", None, real);
+    assert!(results.is_empty(), "{results:?}");
+    assert_eq!(note.as_deref(), Some(not_real));
+
+    let (results, _, warning) = solve("sqrt(x+1)*sin(x) = 0", Some(("-4", "4")), real);
+    assert_eq!(results, ["x = -1", "x = 0", "x = pi"]);
+    assert_eq!(
+        warning.as_deref(),
+        Some("1 solution left out where the equation is not real")
+    );
+}
+
+#[test]
+fn a_family_partly_outside_the_domain_stays_with_a_warning() {
+    let (results, _, warning) = solve("sqrt(x+1)*sin(x) = 0", None, &["x real"]);
+    assert_eq!(results, ["x = -1", "x = pi*@n1"]);
+    let warning = warning.expect("a warning");
+    assert!(
+        warning.contains("could not check every solution against the domain of the equation"),
+        "{warning}"
+    );
+}
+
+#[test]
+fn an_undeclared_unknown_keeps_the_solutions_in_an_interval() {
+    let (results, _, warning) = solve("sqrt(x+1)*sin(x) = 0", Some(("-4", "4")), &[]);
+    assert_eq!(results, ["x = -pi", "x = -1", "x = 0", "x = pi"]);
+    assert_eq!(warning, None);
+}

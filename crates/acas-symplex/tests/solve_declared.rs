@@ -366,3 +366,61 @@ fn principal_solutions_outside_are_not_the_only_solutions() {
     );
     assert_eq!(warning, None);
 }
+
+#[test]
+fn a_declared_real_leaves_out_a_negative_radicand() {
+    let real = &["x real"];
+    assert_kept(
+        "sqrt(3x+4) + sqrt(x-4) = 2sqrt(x)",
+        real,
+        &["x = 4"],
+        "1 solution left out where the equation is not real",
+    );
+    for text in [
+        "sqrt(x-4) = sqrt(2x-3)",
+        "sqrt(x-5) = sqrt(2x-3)",
+        "sqrt(x) = sqrt(2x+1)",
+    ] {
+        assert_kept(
+            text,
+            real,
+            &[],
+            "No solutions found (1 left out where the equation is not real)",
+        );
+    }
+}
+
+#[test]
+fn a_declared_real_leaves_out_a_logarithm_of_a_negative_number() {
+    let none = "No solutions found (1 left out where the equation is not real)";
+    assert_kept("ln(x) = ln(2x+1)", &["x real"], &[], none);
+    assert_kept("log(x, 2) = log(2x+1, 2)", &["x real"], &[], none);
+}
+
+#[test]
+fn a_declared_real_keeps_roots_inside_the_domain() {
+    assert_kept("sqrt(x-4) = 1", &["x real"], &["x = 5"], "");
+    assert_kept("sqrt(x) = sqrt(2-x)", &["x real"], &["x = 1"], "");
+    assert_kept("ln(x) = 1", &["x real"], &["x = e"], "");
+    // A zero radicand is inside.
+    assert_kept("sqrt(x-2) = 0", &["x real"], &["x = 2"], "");
+}
+
+#[test]
+fn an_undeclared_unknown_is_not_read_over_the_reals() {
+    assert_kept("ln(x) = ln(2x+1)", &[], &["x = -1"], "");
+    assert_kept("sqrt(x) = sqrt(2x+1)", &["x complex"], &["x = -1"], "");
+}
+
+#[test]
+fn a_declared_real_keeps_inverse_functions_inside_their_domain() {
+    let one = "1 solution left out where the equation is not real";
+    for (text, kept) in [
+        ("(x-2)*asin(x) = 0", "x = 0"),
+        ("(x-2)*acos(x) = 0", "x = 1"),
+        ("(x-2)*atanh(x) = 0", "x = 0"),
+        ("(x+1)*acosh(x) = 0", "x = 1"),
+    ] {
+        assert_kept(text, &["x real"], &[kept], one);
+    }
+}
