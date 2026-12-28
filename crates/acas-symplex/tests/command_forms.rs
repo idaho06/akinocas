@@ -342,10 +342,21 @@ fn solve_command_warning(text: &str, vars: &[&str], settings: EvalSettings) -> O
     }
 }
 
+/// The Solve command's warning for an equation holding a divergent integral.
+fn diverging_solve_warning() -> String {
+    let equation = "x*int(a/t^2, t, -1, 1) = 0";
+    let warning = solve_command_warning(equation, &["x"], Default::default()).expect("a warning");
+    assert!(warning.starts_with(DIVERGES), "{warning}");
+    warning
+}
+
 #[test]
 fn a_solve_call_keeps_the_calculus_warnings_of_its_equation() {
     let text = "solve(x*int(a/t^2, t, -1, 1) = 0, x)";
-    assert_eq!(warning(text, Default::default()).as_deref(), Some(DIVERGES));
+    assert_eq!(
+        warning(text, Default::default()),
+        Some(diverging_solve_warning())
+    );
 }
 
 #[test]
@@ -403,7 +414,10 @@ fn a_solve_call_says_nothing_about_an_index_bound_around_it() {
 #[test]
 fn a_repeated_warning_is_given_once() {
     let text = "vector(solve(x*int(a/t^2, t, -1, 1) = 0, x), k, 1, 3)";
-    assert_eq!(warning(text, Default::default()).as_deref(), Some(DIVERGES));
+    assert_eq!(
+        warning(text, Default::default()),
+        Some(diverging_solve_warning())
+    );
 }
 
 #[test]
