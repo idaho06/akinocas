@@ -1,0 +1,157 @@
+//! Solve where the typed equation is undefined — a vanishing denominator, logarithm argument
+//! or pole of a trigonometric function, in terms that cancel: such a solution is left out and
+//! counted in the message, for every unknown, declared or not.
+
+mod common;
+use common::*;
+
+use acas_engine::{EngineOp, EngineOutput, EvalSettings, SimplifyOptions};
+use acas_expr::{Name, print_canonical};
+
+/// The solutions as canonical texts, then the note, then the warning.
+type Answer = (Vec<String>, Option<String>, Option<String>);
+
+const UNDEFINED: &str = "1 solution left out where the equation is undefined";
+const NONE_UNDEFINED: &str = "No solutions found (1 left out where the equation is undefined)";
+const UNCHECKED: &str = "could not check every solution against the domain of the equation";
+
+fn answer(op: EngineOp, assumptions: &[&str]) -> Answer {
+    let shown = format!("{op:?}");
+    let EngineOutput {
+        results,
+        note,
+        warning,
+    } = run(op, declared(EvalSettings::default(), assumptions))
+        .unwrap_or_else(|error| panic!("{shown}: {error:?}"));
+    (results.iter().map(print_canonical).collect(), note, warning)
+}
+
+fn solve(text: &str, vars: &[&str], assumptions: &[&str]) -> Answer {
+    let op = EngineOp::Solve {
+        expr: typed(text),
+        vars: vars.iter().map(|var| Name::new(*var)).collect(),
+    };
+    answer(op, assumptions)
+}
+
+fn general(text: &str, limits: Option<(&str, &str)>) -> Answer {
+    let op = EngineOp::SolveGeneral {
+        expr: typed(text),
+        var: Some(Name::new("x")),
+        interval: limits.map(|(lower, upper)| (typed(lower), typed(upper))),
+    };
+    answer(op, &[])
+}
+
+fn assert_none(text: &str) {
+    let (results, note, warning) = solve(text, &[], &[]);
+    assert!(results.is_empty(), "{text}: {results:?}");
+    assert_eq!(note.as_deref(), Some(NONE_UNDEFINED), "{text}");
+    assert_eq!(warning, None, "{text}");
+}
+
+#[test]
+fn a_pole_cancelled_between_the_sides_is_no_solution() {
+    assert_none("x + 1/(x-1) = 1 + 1/(x-1)");
+    assert_none("5 - 3x - 1/(x-1) = 2x - 1/(x-1)");
+    assert_none("x^2/x = 0");
+}
+
+#[test]
+fn the_other_solutions_stay() {
+    let (results, note, warning) = solve("x^2 + 1/(x-2) = 4 + 1/(x-2)", &[], &[]);
+    assert_eq!(results, ["x = -2"]);
+    assert_eq!(note, None);
+    assert_eq!(warning.as_deref(), Some(UNDEFINED));
+}
+
+#[test]
+fn a_logarithm_of_zero_and_a_trigonometric_pole_are_undefined() {
+    assert_none("(x-1)*(ln(x-1) - ln(x-1) + 1) = 0");
+    assert_none("(x - pi/2)*(tan(x) - tan(x) + 1) = 0");
+    assert_none("x*tan(x)/tan(x) = 0");
+}
+
+#[test]
+fn an_equation_that_keeps_its_denominator_answers_as_usual() {
+    for text in [
+        "(x^2-1)/(x-1) = 2",
+        "(x^2-4)/(x-2) = 4",
+        "x + 1/(x-1) = 1 + 2/(2x-2)",
+        "x/x = 0",
+    ] {
+        let (results, _, warning) = solve(text, &[], &[]);
+        assert!(results.is_empty(), "{text}: {results:?}");
+        assert_eq!(warning, None, "{text}");
+    }
+    let (results, _, warning) = solve("log(x, 2) = log(2x+1, 2)", &[], &[]);
+    assert_eq!((results, warning), (vec!["x = -1".to_owned()], None));
+}
+
+#[test]
+fn a_value_near_a_pole_stays() {
+    let (results, _, warning) = solve("(x - 1 - 10^(-20))/(x-1) = 0", &[], &[]);
+    assert_eq!(results.len(), 1, "{results:?}");
+    assert_eq!(warning, None);
+}
+
+#[test]
+fn a_parameter_is_dropped_only_when_the_pole_is_certain() {
+    let (results, note, _) = solve("(x-a)*(1/(x-a) - 1/(x-a) + 1) = 0", &["x"], &[]);
+    assert!(results.is_empty(), "{results:?}");
+    assert_eq!(note.as_deref(), Some(NONE_UNDEFINED));
+    let (results, _, warning) = solve("a/(x-1) = 2", &["x"], &[]);
+    assert_eq!(results.len(), 1, "{results:?}");
+    let warning = warning.unwrap_or_default();
+    assert!(!warning.contains("domain"), "{warning}");
+    assert!(!warning.contains("left out"), "{warning}");
+}
+
+#[test]
+fn a_system_is_checked_in_every_equation() {
+    let (results, note, _) = solve("[y = x + 1/x - 1/x, y = 0]", &["x", "y"], &[]);
+    assert!(results.is_empty(), "{results:?}");
+    assert_eq!(note.as_deref(), Some(NONE_UNDEFINED));
+}
+
+#[test]
+fn a_declaration_and_the_domain_are_counted_apart() {
+    let (results, note, _) = solve("x^2 + 1/(x-2) = 4 + 1/(x-2)", &[], &["x > 0"]);
+    assert!(results.is_empty(), "{results:?}");
+    assert_eq!(
+        note.as_deref(),
+        Some(
+            "No solutions with x > 0 (1 left out); \
+             1 solution left out where the equation is undefined"
+        )
+    );
+}
+
+#[test]
+fn general_solve_leaves_the_pole_out() {
+    let (results, note, _) = general("x + 1/(x-1) = 1 + 1/(x-1)", None);
+    assert!(results.is_empty(), "{results:?}");
+    assert_eq!(note.as_deref(), Some(NONE_UNDEFINED));
+    let (results, _, warning) = general("x*sin(x)/x = 0", Some(("-4", "4")));
+    assert_eq!(results, ["x = -pi", "x = pi"]);
+    assert_eq!(warning.as_deref(), Some(UNDEFINED));
+}
+
+#[test]
+fn a_family_that_may_meet_a_pole_stays_with_a_warning() {
+    let (results, _, warning) = general("x*sin(x)/x = 0", None);
+    assert_eq!(results, ["x = pi*@n1"]);
+    let warning = warning.expect("a warning");
+    assert!(warning.contains(UNCHECKED), "{warning}");
+}
+
+#[test]
+fn a_solve_inside_an_expression_leaves_the_pole_out() {
+    let op = EngineOp::Simplify {
+        expr: typed("solve(x + 1/(x-1) = 1 + 1/(x-1), x)"),
+        options: SimplifyOptions::default(),
+    };
+    let (results, note, _) = answer(op, &[]);
+    assert_eq!(results, ["[]"]);
+    assert_eq!(note.as_deref(), Some(NONE_UNDEFINED));
+}
