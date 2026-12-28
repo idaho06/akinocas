@@ -727,33 +727,19 @@ fn function_topics() -> &'static BTreeMap<String, Vec<&'static Topic>> {
 }
 
 /// Names that are no library function themselves but stand for the library functions a
-/// student likely means, each name with the functions it stands for. A call of an alias
-/// gets the hint of those functions instead of a product or definition warning.
+/// student likely means, each name with the several functions it stands for, every one
+/// defined by a topic of the catalog. A call of an alias gets the hint of those functions
+/// instead of a product or definition warning.
 const ALIASES: &[(&str, &[&str])] = &[("fit", &["fit_line", "fit_poly"])];
-
-/// The functions `name` stands for, when it is an alias in [`ALIASES`]; `None` otherwise.
-fn alias_functions(name: &str) -> Option<&'static [&'static str]> {
-    ALIASES
-        .iter()
-        .find(|(alias, _)| *alias == name)
-        .map(|(_, functions)| *functions)
-}
 
 /// The menu paths of `topics`, each `Library ▸ area ▸ title`, joined by ` or ` as the hint
 /// sentences read them.
 fn topic_paths(topics: &[&Topic]) -> String {
-    let mut paths = String::new();
-    for (position, topic) in topics.iter().enumerate() {
-        if position == 0 {
-            paths.push_str("Library ▸ ");
-        } else {
-            paths.push_str(" or Library ▸ ");
-        }
-        paths.push_str(&topic.area);
-        paths.push_str(" ▸ ");
-        paths.push_str(&topic.title);
-    }
-    paths
+    topics
+        .iter()
+        .map(|topic| format!("Library ▸ {} ▸ {}", topic.area, topic.title))
+        .collect::<Vec<_>>()
+        .join(" or ")
 }
 
 /// The hint for the calls of `text` whose names a library topic defines as a function, or
@@ -770,7 +756,7 @@ fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
     let topics = function_topics();
     let mut sentences: Vec<String> = Vec::new();
     for call in &calls {
-        if let Some(functions) = alias_functions(&call.name) {
+        if let Some(&(_, functions)) = ALIASES.iter().find(|(alias, _)| *alias == call.name) {
             let mut alias_topics: Vec<&Topic> = Vec::new();
             for &function in functions {
                 let Some(defined_in) = topics.get(function) else {
@@ -782,17 +768,13 @@ fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
                     }
                 }
             }
-            if alias_topics.is_empty() {
-                continue;
-            }
             let names = functions
                 .iter()
                 .map(|function| format!("`{function}`"))
                 .collect::<Vec<_>>()
                 .join(" or ");
-            let pronoun = if functions.len() == 1 { "it" } else { "them" };
             sentences.push(format!(
-                "did you mean the function {names}? Load {pronoun} from {}",
+                "did you mean the function {names}? Load them from {}",
                 topic_paths(&alias_topics)
             ));
             continue;
@@ -828,7 +810,10 @@ pub fn call_warnings(ctx: &ParseContext, text: &str, bound: Option<&str>) -> Cal
     let topics = function_topics();
     let (definitions, products): (Vec<_>, Vec<_>) = product_calls(text, ctx, bound)
         .into_iter()
-        .filter(|call| !topics.contains_key(&call.name) && alias_functions(&call.name).is_none())
+        .filter(|call| {
+            !topics.contains_key(&call.name)
+                && !ALIASES.iter().any(|(alias, _)| *alias == call.name)
+        })
         .partition(|call| call.several);
     CallWarnings {
         product: products.iter().map(ToString::to_string).collect(),
