@@ -369,13 +369,17 @@ fn a_condition_is_printed_as_its_factors() {
 // ---- values at which every value of the unknown is a solution ----
 
 /// The warning of a successful General solve.
-fn general_warning(text: &str, var: &str) -> Option<String> {
+fn general_warning(
+    text: &str,
+    interval: Option<(&str, &str)>,
+    settings: EvalSettings,
+) -> Option<String> {
     let op = EngineOp::SolveGeneral {
         expr: typed(text),
-        var: Some(Name::new(var)),
-        interval: None,
+        var: Some(Name::new("x")),
+        interval: interval.map(|(lower, upper)| (typed(lower), typed(upper))),
     };
-    match run(op, EvalSettings::default()) {
+    match run(op, settings) {
         Ok(output) => output.warning,
         Err(error) => panic!("{text}: {error:?}"),
     }
@@ -416,7 +420,8 @@ fn a_periodic_equation_keeps_both_warnings() {
 #[test]
 fn general_solve_names_the_parameter_factor() {
     for text in ["a x = a", "a x^2 = a", "a sin(x) = a"] {
-        assert_eq!(general_warning(text, "x").as_deref(), Some(ZERO), "{text}");
+        let warning = general_warning(text, None, EvalSettings::default());
+        assert_eq!(warning.as_deref(), Some(ZERO), "{text}");
     }
 }
 
@@ -455,25 +460,14 @@ fn a_declaration_silences_a_common_factor_that_cannot_vanish() {
 
 #[test]
 fn general_solve_in_an_interval_names_the_parameter_factor() {
-    let interval = Some((typed("0"), typed("10")));
     for text in ["a sin(x) = a", "a x^2 = a", "a x = a"] {
-        let op = EngineOp::SolveGeneral {
-            expr: typed(text),
-            var: Some(Name::new("x")),
-            interval: interval.clone(),
-        };
-        let output = run(op, EvalSettings::default()).expect("an answer");
-        assert_eq!(output.warning.as_deref(), Some(ZERO), "{text}");
+        let warning = general_warning(text, Some(("0", "10")), EvalSettings::default());
+        assert_eq!(warning.as_deref(), Some(ZERO), "{text}");
     }
 }
 
 #[test]
 fn general_solve_in_a_declared_range_names_the_parameter_factor() {
-    let op = EngineOp::SolveGeneral {
-        expr: typed("a sin(x) = a"),
-        var: Some(Name::new("x")),
-        interval: None,
-    };
-    let output = run(op, assuming(&["x > 0", "x < 10"])).expect("an answer");
-    assert_eq!(output.warning.as_deref(), Some(ZERO));
+    let warning = general_warning("a sin(x) = a", None, assuming(&["x > 0", "x < 10"]));
+    assert_eq!(warning.as_deref(), Some(ZERO));
 }
