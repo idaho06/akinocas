@@ -164,8 +164,8 @@ pub(crate) fn warnings(asked: &Expr, settings: &EvalSettings) -> Vec<CallWarning
 /// answered path never falls back to the general wording: any error and the size caps stay
 /// silent.
 /// Where `linsolve` refuses the system — a nonlinear equation — neither linear path reads it,
-/// and the common-factor rule takes over (see [`common_factor_kind`]), so a linear equation
-/// keeps its present warning and never warns twice.
+/// and the common-factor rule takes over (see [`common_factor_kind`]), so an equation gets at
+/// most one of these warnings.
 /// `results` are the printed results as the engine reads them at the warning point, simplified
 /// relations `unknown = value` or vectors of them. `None` when there is nothing to warn about:
 /// no parameter, a `linsolve` answer that does not match the answer's shape, or no candidate
@@ -179,32 +179,24 @@ pub(crate) fn solve_warning(
     if input.parameters.is_empty() {
         return None;
     }
-    let kind = if results.is_empty() {
-        match is_solvable(analysis) {
-            Some(true) => return None,
-            Some(false) => analyze_system(input, settings).unwrap_or(Some(Kind::General)),
-            None => common_factor_kind(input, settings),
-        }
-    } else {
-        match is_solvable(analysis) {
-            Some(true) => {
-                // The cheap exit first: without a parameter in the coefficient matrix no value
-                // can change its rank, whatever `linsolve` says.
-                let m = coefficient_matrix(input).ok()?;
-                if m.iter()
-                    .all(|entry| !holds_parameter(entry, &input.parameters))
-                {
-                    return None;
-                }
-                analyze_solved_system(input, &m, results, settings)
-                    .ok()
-                    .flatten()
+    let kind = match (is_solvable(analysis), results.is_empty()) {
+        (None, _) => common_factor_kind(input, settings),
+        (Some(false), true) => analyze_system(input, settings).unwrap_or(Some(Kind::General)),
+        (Some(true), false) => {
+            // Without a parameter in the coefficient matrix no value can change its rank.
+            let m = coefficient_matrix(input).ok()?;
+            if m.iter()
+                .all(|entry| !holds_parameter(entry, &input.parameters))
+            {
+                return None;
             }
-            // An answered system `linsolve` finds inconsistent contradicts the answer, so it
-            // stays silent, as the linear path did.
-            Some(false) => None,
-            None => common_factor_kind(input, settings),
+            analyze_solved_system(input, &m, results, settings)
+                .ok()
+                .flatten()
         }
+        // A solvable system with no answer, or an inconsistent one with an answer, has
+        // nothing exact to say.
+        (Some(_), _) => None,
     };
     kind.map(|kind| CallWarning {
         call: "solve".to_owned(),
@@ -228,14 +220,6 @@ fn is_solvable(analysis: &SystemAnalysis) -> Option<bool> {
             _ => None,
         },
     }
-}
-
-/// Whether `ex` holds one of the system's unknowns: a free symbol of theirs, so a constant
-/// like `pi` or `2` does not count.
-fn holds_unknown(ex: &Ex, input: &SystemInput) -> bool {
-    holds_symbol(ex, |name| {
-        input.unknowns.iter().any(|unknown| unknown == name)
-    })
 }
 
 /// The atomic multiplicative factors of `ex`, collected from its factored form: the factors of
@@ -279,14 +263,11 @@ fn common_factor_kind(input: &SystemInput, settings: &EvalSettings) -> Option<Ki
         let mut factors: Vec<Ex> = Vec::new();
         collect_factors(&numerator.factor_all(), &mut factors);
         for factor in factors {
-            if !holds_parameter(&factor, &input.parameters) || holds_unknown(&factor, input) {
-                continue;
-            }
-            if factor.is_zero() == Some(false) {
-                continue;
-            }
-            if push_candidate(&mut candidates, &factor).is_err() {
-                return None;
+            if holds_parameter(&factor, &input.parameters)
+                && !holds_parameter(&factor, &input.unknowns)
+                && factor.is_zero() != Some(false)
+            {
+                push_candidate(&mut candidates, &factor).ok()?;
             }
         }
     }
@@ -314,28 +295,19 @@ fn common_factor_values(
     settings: &EvalSettings,
     candidates: &[Candidate],
 ) -> Option<Kind> {
-    let values = match collect_values(parameter, settings, candidates) {
-        Collected::Values(values) => values,
-        Collected::Condition => return condition_form(candidates),
+    let Some(values) = collect_values(parameter, settings, candidates) else {
+        return condition_form(candidates);
     };
-    let ctx = &input.ctx;
-    let parameter_ex = ctx.symbol(parameter);
-    let mut kept: Vec<Expr> = Vec::new();
-    for value in values {
-        // An unreadable value stays (an undecided check keeps).
-        let Ok(value_ex) = to_ex(ctx, &value) else {
-            kept.push(value);
-            continue;
-        };
-        if common_factor_keeps(&input.equations, &parameter_ex, &value_ex) {
-            kept.push(value);
-        }
-    }
-    if kept.is_empty() {
-        return None;
-    }
-    kept.sort_by(compare_values);
-    Some(Kind::Values(kept))
+    let parameter_ex = input.ctx.symbol(parameter);
+    kept_values(&input.ctx, values, |value_ex| {
+        Ok(common_factor_keeps(
+            &input.equations,
+            &parameter_ex,
+            value_ex,
+        ))
+    })
+    .ok()
+    .flatten()
 }
 
 /// Whether the value stays for the common-factor rule: every equation substituted at the
@@ -816,24 +788,20 @@ fn augmented_matrix(input: &SystemInput) -> Result<Matrix, EngineError> {
 }
 
 /// The outcome of collecting the candidate values of a one-parameter analysis.
-enum Collected {
-    /// The values to check, in the candidates' order.
-    Values(Vec<Expr>),
-    /// A candidate cannot be solved completely, or a value is in radicals: the whole warning
-    /// switches to the condition form.
-    Condition,
-}
-
 /// Solve each candidate for the one parameter and collect the values, with the filtering every
 /// one-parameter analysis shares: non-real values dropped when the parameter is real for the
-/// session, duplicates dropped, and a value in radicals — or a candidate that cannot be solved
-/// completely — switching the whole warning to the condition form.
-fn collect_values(parameter: &str, settings: &EvalSettings, candidates: &[Candidate]) -> Collected {
+/// session and duplicates dropped. `None` — a candidate cannot be solved completely, or a value
+/// is in radicals — switches the whole warning to the condition form.
+fn collect_values(
+    parameter: &str,
+    settings: &EvalSettings,
+    candidates: &[Candidate],
+) -> Option<Vec<Expr>> {
     let mut values: Vec<Expr> = Vec::new();
     for candidate in candidates {
         match solve_candidate(&candidate.equation, parameter, settings) {
             SolveOutcome::Values(found) => values.extend(found),
-            SolveOutcome::Unsolved => return Collected::Condition,
+            SolveOutcome::Unsolved => return None,
         }
     }
     // Non-real values are dropped when the parameter is real for the session.
@@ -848,9 +816,9 @@ fn collect_values(parameter: &str, settings: &EvalSettings, candidates: &[Candid
     // Checking a value in radicals costs far more than the answer, and it reads worse than
     // the condition it solves.
     if values.iter().any(holds_radical) {
-        return Collected::Condition;
+        return None;
     }
-    Collected::Values(values)
+    Some(values)
 }
 
 /// The one-parameter path: solve each candidate and keep the values whose check proves the
@@ -869,24 +837,32 @@ fn one_parameter(
     keep: impl Fn(&Ex, &Ex, &Matrix) -> Result<bool, EngineError>,
 ) -> Result<Option<Kind>, EngineError> {
     let ctx = m.context();
-    let values = match collect_values(parameter, settings, candidates) {
-        Collected::Values(values) => values,
-        Collected::Condition => return matrix_condition_form(call, m, rank, candidates),
+    let Some(values) = collect_values(parameter, settings, candidates) else {
+        return matrix_condition_form(call, m, rank, candidates);
     };
     let parameter_ex = ctx.symbol(parameter);
+    // A value where the matrix itself is undefined says nothing about the answer.
+    kept_values(&ctx, values, |value_ex| {
+        let substituted = m.subs(&parameter_ex, value_ex);
+        Ok(matrix_undefined(&substituted) != Some(true)
+            && keep(&parameter_ex, value_ex, &substituted)?)
+    })
+}
+
+/// The values `keep` accepts, in order, as the warning names them; `None` when it accepts none.
+/// A value that cannot be read back stays, since an undecided check keeps.
+fn kept_values(
+    ctx: &Context,
+    values: Vec<Expr>,
+    keep: impl Fn(&Ex) -> Result<bool, EngineError>,
+) -> Result<Option<Kind>, EngineError> {
     let mut kept: Vec<Expr> = Vec::new();
     for value in values {
-        // An unreadable value stays (an undecided check keeps); a value where the matrix
-        // itself is undefined says nothing about the answer, so it is dropped.
-        let Ok(value_ex) = to_ex(&ctx, &value) else {
-            kept.push(value);
-            continue;
+        let stays = match to_ex(ctx, &value) {
+            Ok(value_ex) => keep(&value_ex)?,
+            Err(_) => true,
         };
-        let substituted = m.subs(&parameter_ex, &value_ex);
-        if matrix_undefined(&substituted) == Some(true) {
-            continue;
-        }
-        if keep(&parameter_ex, &value_ex, &substituted)? {
+        if stays {
             kept.push(value);
         }
     }
