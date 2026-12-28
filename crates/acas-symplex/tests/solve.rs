@@ -252,15 +252,6 @@ fn an_answer_that_is_not_a_partial_list_has_no_warning() {
     }
 }
 
-#[test]
-fn solve_inside_an_expression_has_no_warning() {
-    let got = canonical_one(run_default(EngineOp::Simplify {
-        expr: typed("solve(sin(x) = 1/2, x)"),
-        options: Default::default(),
-    }));
-    assert_eq!(got, "[x = pi/6, x = 5*pi/6]");
-}
-
 // Matrix arithmetic, matrix functions, integrals and list generators are evaluated before the
 // equation is solved, both by the operation and by a `solve` call inside an expression.
 
@@ -680,4 +671,14 @@ fn a_solve_inside_an_expression_counts_what_its_declaration_leaves_out() {
 #[test]
 fn a_complete_solve_inside_an_expression_is_silent() {
     assert_eq!(simplify_messages("solve(x^2 = 4, x)", &[]), (None, None));
+}
+
+#[test]
+fn two_solves_that_leave_the_same_out_give_one_note() {
+    let text = "[solve(x^2 = 4, x), solve(x^2 = 9, x)]";
+    let (_, note) = simplify_messages(text, &["x > 10"]);
+    assert_eq!(
+        note.as_deref(),
+        Some("No solutions with x > 10 (2 left out)")
+    );
 }

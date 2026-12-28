@@ -239,12 +239,20 @@ fn solve_iterate_factor_and_expand_are_expressions_as_they_are_typed() {
     let mut chat = Chat::new();
     // Solving sin x = 1/2 symbolically, then approximating the solutions.
     let text = chat.ok("simplify", json!({"expr": "solve(sin x = 1/2, x)"}));
-    assert_eq!(text, "[x = pi/6, x = 5*pi/6]");
+    assert_eq!(
+        text,
+        "[x = pi/6, x = 5*pi/6]\nwarning: periodic equation: only its principal solutions are \
+         listed; try General solve"
+    );
     let text = chat.ok(
         "approximate",
         json!({"expr": "solve(sin x = 1/2, x)", "digits": 10}),
     );
-    assert_eq!(text, "[x = 0.5235987756, x = 2.617993878]");
+    assert_eq!(
+        text,
+        "[x = 0.5235987756, x = 2.617993878]\nwarning: periodic equation: only its principal \
+         solutions are listed; try General solve"
+    );
     // The entry composes: `append` stores the call, a later command refers to it by `#n`.
     let appended = chat.ok("append", json!({"expr": "solve(x^2 = 4, x)"}));
     assert!(appended.contains("solve(x^2 = 4, x)"), "{appended}");

@@ -33,6 +33,10 @@ fn every_example_of_the_functions_page_gives_its_stated_result() {
                 .map_or(text, |(answer, _)| answer),
             _ => text,
         };
+        // A list of principal solutions comes with a line that says so.
+        let answer = answer
+            .split_once("\nwarning: periodic equation:")
+            .map_or(answer, |(answer, _)| answer);
         if reply["result"]["isError"] == json!(true) || answer != expected {
             wrong.push(format!("{example} → {expected}, the engine says: {text}"));
         }
