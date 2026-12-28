@@ -288,7 +288,7 @@ struct Words {
 
 /// The warning that not every solution could be checked against `outside` — a declaration's
 /// words or the equation's domain.
-fn could_not_check_against(outside: &str) -> String {
+pub(crate) fn could_not_check_against(outside: &str) -> String {
     format!("could not check every solution against {outside}")
 }
 
