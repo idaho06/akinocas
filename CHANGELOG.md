@@ -34,7 +34,8 @@
   `x = RootOf(x^5+3x-5, 4)` keeps its polynomial.
 - `solve`, General solve, inequalities and systems say where their answer holds when a parameter
   must not take some value and the answer does not show it: `x/a = 1` answers `x = a` with
-  "holds only where a /= 0".
+  "holds only where a /= 0". They no longer ask to check a value at which the equation is
+  undefined.
 - When `solve` shows an equation or inequality back unsolved, it says so, and that this does not
   mean there are no solutions.
 - `approximate`, and the decimal precisions, give numbers for the `RootOf` roots of a polynomial
