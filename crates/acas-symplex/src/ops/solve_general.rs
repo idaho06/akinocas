@@ -28,8 +28,8 @@ use super::angle_scale::AngleScale;
 use super::declared::{Declared, complex_for, declared_answer};
 use super::families;
 use super::solve::{
-    self, Equation, Gate, SystemAnalysis, equation, is_periodic, is_vector, no_solutions, readable,
-    refuse_held_list, single_system, solution_output, substitute_constants, unknown_of,
+    self, Equation, SystemAnalysis, equation, is_periodic, is_vector, no_solutions, readable,
+    refuse_held_list, single_analysis, solution_output, substitute_constants, unknown_of,
 };
 
 /// What this operation adds to the engine's capabilities: the operation itself.
@@ -83,22 +83,30 @@ pub(crate) fn run(
     let unknown = unknown_of(expr, &vars)?;
     if let Some((lower, upper)) = interval {
         let answer = solve_in_interval(expr, &equation_ast, unknown, lower, upper, settings)?;
-        hand_over_listed(analysis, expr, &equation_ast, unknown, settings);
+        // The list holds the solutions for general parameter values, so the equation goes to
+        // the special-values analysis. Without a parameter there is nothing to analyse, and an
+        // equation that cannot be prepared hands over nothing: the analysis never fails the
+        // request.
+        if free_names(expr).iter().any(|name| *name != unknown)
+            && let Ok((ctx, equation_ex)) = prepare(expr, &equation_ast, unknown, settings, false)
+        {
+            *analysis = Some(prepared_analysis(expr, unknown, &ctx, &equation_ex));
+        }
         return Ok(answer);
     }
     let Some(periodic) = periodic_equation(expr, &equation_ast, unknown, settings)? else {
         // Solve's own answer cuts by the declaration itself.
         return solve::run_with_analysis(expr, expr, &vars, settings, analysis);
     };
+    // The prepared equation, handed to the special-values analysis on every answer below but
+    // the fall-back to Solve's, which hands over its own.
+    let prepared = prepared_analysis(expr, unknown, &periodic.0, &periodic.1);
     // A range with two finite ends declared for the unknown is the interval to list the
     // solutions in; when they cannot be listed there, the answer falls through.
     if let Some(answer) = solve_in_declared(expr, &equation_ast, unknown, settings)? {
-        hand_over_listed(analysis, expr, &equation_ast, unknown, settings);
+        *analysis = Some(prepared);
         return Ok(answer);
     }
-    // The prepared equation, handed to the special-values analysis on the families and the
-    // no-solution answer; the fall-back to Solve's answer hands over Solve's own.
-    let prepared = single_analysis(expr, unknown, &periodic.0, &periodic.1);
     match general_solution(expr, &equation_ast, unknown, settings, periodic)? {
         (ctx, Ok(general)) if readable(&general.solutions) => {
             let (values, _) = family_values(&ctx, &general, expr)?;
@@ -113,36 +121,20 @@ pub(crate) fn run(
     }
 }
 
-/// Hands the equation of a listed answer to the special-values analysis: the list holds the
-/// solutions for general parameter values, like the families do. An equation that cannot be
-/// prepared hands over nothing, since the analysis never fails the request.
-fn hand_over_listed(
-    analysis: &mut Option<SystemAnalysis>,
+/// [`single_analysis`] of an equation the general solver prepared in `ctx`.
+fn prepared_analysis(
     expr: &Expr,
-    equation_ast: &Equation,
     unknown: &str,
-    settings: &EvalSettings,
-) {
-    if let Ok((ctx, equation_ex)) = prepare(expr, equation_ast, unknown, settings, false) {
-        *analysis = Some(single_analysis(expr, unknown, &ctx, &equation_ex));
-    }
-}
-
-/// The built system of a general-solve request, for the special-values analysis (see
-/// [`super::special_values::solve_warning`]): the equation and unknown the general solver
-/// prepared, and the free names that are not the unknown as parameters. The gate is untried —
-/// the general solver runs no `linsolve`, so the analysis runs the gate itself.
-fn single_analysis(expr: &Expr, unknown: &str, ctx: &Context, equation_ex: &Ex) -> SystemAnalysis {
-    SystemAnalysis {
-        input: single_system(
-            expr,
-            unknown,
-            ctx.clone(),
-            equation_ex.clone(),
-            ctx.symbol(unknown),
-        ),
-        gate: Gate::Untried,
-    }
+    ctx: &Context,
+    equation_ex: &Ex,
+) -> SystemAnalysis {
+    single_analysis(
+        expr,
+        unknown,
+        ctx.clone(),
+        equation_ex.clone(),
+        ctx.symbol(unknown),
+    )
 }
 
 /// The general solver's answer and the context its values live in.

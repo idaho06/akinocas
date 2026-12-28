@@ -343,26 +343,30 @@ fn build_equation(
     })
 }
 
-/// The built input of a single-equation request, for the special-values analysis (see
+/// The built system of a single-equation request, for the special-values analysis (see
 /// [`super::special_values::solve_warning`]): the equation and unknown in `ctx`, and the free
-/// names that are not the unknown as parameters.
-pub(crate) fn single_system(
+/// names that are not the unknown as parameters. The gate is untried, since no `linsolve` runs
+/// for one equation.
+pub(crate) fn single_analysis(
     expr: &Expr,
     unknown: &str,
     ctx: Context,
     equation_ex: Ex,
     var_ex: Ex,
-) -> SystemInput {
-    SystemInput {
-        ctx,
-        unknowns: vec![unknown.to_owned()],
-        equations: vec![equation_ex],
-        var_exs: vec![var_ex],
-        parameters: free_names(expr)
-            .into_iter()
-            .filter(|name| *name != unknown)
-            .map(str::to_owned)
-            .collect(),
+) -> SystemAnalysis {
+    SystemAnalysis {
+        input: SystemInput {
+            ctx,
+            unknowns: vec![unknown.to_owned()],
+            equations: vec![equation_ex],
+            var_exs: vec![var_ex],
+            parameters: free_names(expr)
+                .into_iter()
+                .filter(|name| *name != unknown)
+                .map(str::to_owned)
+                .collect(),
+        },
+        gate: Gate::Untried,
     }
 }
 
@@ -447,10 +451,13 @@ pub(crate) fn solve_equation(
     // Hand the built equation to the special-values analysis (see
     // [`super::special_values::solve_warning`]), for an empty answer and a solved one alike:
     // the operation runs no `linsolve`, so the analysis runs it on this very equation.
-    *analysis = Some(SystemAnalysis {
-        input: single_system(expr, unknown, built.ctx, built.equation_ex, built.var),
-        gate: Gate::Untried,
-    });
+    *analysis = Some(single_analysis(
+        expr,
+        unknown,
+        built.ctx,
+        built.equation_ex,
+        built.var,
+    ));
     response
 }
 
