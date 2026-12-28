@@ -283,3 +283,17 @@ fn a_sentence_shared_by_two_arguments_is_carried_once() {
         engine_warning(answered(binder_tool("f(t)", op), output(None))).expect("a warning");
     assert_eq!(warning.matches("is not a function").count(), 1, "{warning}");
 }
+
+#[test]
+fn append_warns_about_words_read_as_products() {
+    let reply = text(append("range(x^3)"));
+    assert!(
+        reply.contains("warning: `range` is not a function, so `range(x^3)` is a product"),
+        "{reply}"
+    );
+    let reply = text(append("sin(x) or cos(x)"));
+    assert!(
+        reply.contains("warning: there are no boolean operators: `or` is a product"),
+        "{reply}"
+    );
+}
