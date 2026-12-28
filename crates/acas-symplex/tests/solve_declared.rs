@@ -5,18 +5,8 @@
 mod common;
 use common::*;
 
-use acas_engine::{AngleUnit, Assumption, EngineOp, EngineOutput, EvalSettings, SimplifyOptions};
+use acas_engine::{AngleUnit, EngineOp, EngineOutput, EvalSettings, SimplifyOptions};
 use acas_expr::{Name, print_canonical};
-
-fn declared(base: EvalSettings, assumptions: &[&str]) -> EvalSettings {
-    EvalSettings {
-        assumptions: assumptions
-            .iter()
-            .map(|text| Assumption::parse(text).expect("assumption"))
-            .collect(),
-        ..base
-    }
-}
 
 /// The solutions as canonical texts, then the note, then the warning.
 type Answer = (Vec<String>, Option<String>, Option<String>);
@@ -335,22 +325,32 @@ fn a_linear_system_is_checked_too() {
 }
 
 #[test]
-fn the_solve_function_filters_silently() {
+fn the_solve_function_reports_what_it_filters() {
     let simplify = |text: &str| {
-        canonical_one(run(
+        let out = run(
             EngineOp::Simplify {
                 expr: typed(text),
                 options: SimplifyOptions::default(),
             },
             declared(EvalSettings::default(), &["x > 0"]),
-        ))
+        )
+        .unwrap_or_else(|error| panic!("{text}: {error:?}"));
+        (print_canonical(&out.results[0]), out.warning, out.note)
     };
-    assert_eq!(simplify("solve(x^2 = 4, x)"), "[x = 2]");
-    assert_eq!(simplify("solve(x^2 = -4, x)"), "[]");
+    let (result, warning, _) = simplify("solve(x^2 = 4, x)");
+    assert_eq!(result, "[x = 2]");
     assert_eq!(
-        simplify("solve([x^2 = 4, y = x + 1], [x, y])"),
-        "[x = 2, y = 3]"
+        warning.as_deref(),
+        Some("1 solution outside x > 0 left out")
     );
+    let (result, _, note) = simplify("solve(x^2 = -4, x)");
+    assert_eq!(result, "[]");
+    assert_eq!(
+        note.as_deref(),
+        Some("No solutions with x > 0 (2 left out)")
+    );
+    let (result, _, _) = simplify("solve([x^2 = 4, y = x + 1], [x, y])");
+    assert_eq!(result, "[x = 2, y = 3]");
 }
 
 #[test]

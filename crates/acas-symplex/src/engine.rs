@@ -15,7 +15,7 @@ use crate::context::{
     in_radians, interval_bound_in_radians, radian_settings, rescaled_variables, resolve_units,
     result_to_degrees, to_degrees, to_radians,
 };
-use crate::ops::lists::EvalMode;
+use crate::ops::lists::{EvalMode, Remarks};
 use crate::present::present;
 use crate::{ConvertError, ops};
 
@@ -88,7 +88,7 @@ impl Engine for SymplexEngine {
 /// The rest of the request boundary, under the settings the operation runs with: the units
 /// resolve, the degree-mode boundary converts every expression to radians and each result
 /// back, the plan's list, operand and integer passes run, the operation itself runs, the
-/// notes of the optimization calls the list pass evaluates join the output's note, the
+/// notes and warnings the command walks collect join the output's note and warning, the
 /// special-values warnings of the matrix calls in the expression as asked join the output's
 /// warning (Check excepted), and a successful output is expanded with `env`'s definitions
 /// again and precision-applied.
@@ -129,10 +129,10 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     // pass, which can expand a generator around a call and so hide it; every operation that
     // reads `asked` runs no list pass, so the position changes nothing for them.
     let asked = op.expr().clone();
-    // The notes of the optimization calls the list pass evaluates: the expression form has no
-    // channel of its own, so the engine hands the collected notes to the output below.
-    let mut notes = Vec::new();
-    let op = evaluate_lists(op, &plan, settings, &mut notes)?;
+    // The notes and warnings the command walks collect: the expression form has no channel
+    // of its own, so the engine hands them to the output below.
+    let mut remarks = Remarks::default();
+    let op = evaluate_lists(op, &plan, settings, &mut remarks)?;
     let mut warnings = Vec::new();
     let op = evaluate_operands(op, &plan, settings, &mut warnings)?;
     let op = evaluate_integers(op, &plan, settings);
@@ -144,14 +144,14 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
         EngineOp::Simplify { expr, options } => evaluate_deferred(
             ops::simplify::run(expr, options, settings)?,
             settings,
-            &mut notes,
+            &mut remarks,
         ),
         EngineOp::Expand { expr, vars } => ops::expand::run(expr, vars, settings),
         EngineOp::Factor { expr, amount, vars } => ops::factor::run(expr, *amount, vars, settings),
         EngineOp::Approximate { expr, digits } => {
             match ops::approximate::run(expr, *digits, settings) {
                 Err(error @ (EngineError::Unsupported(_) | EngineError::Math(_))) => {
-                    approximate_simplified(expr, *digits, settings, &mut notes).map_err(|_| error)
+                    approximate_simplified(expr, *digits, settings, &mut remarks).map_err(|_| error)
                 }
                 output => output,
             }
@@ -188,15 +188,16 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             })
         }
     }?;
-    // The notes the command evaluation collected: an optimization call's answer carries one,
-    // and the expression form has no channel of its own.
-    if !notes.is_empty() {
-        let collected = notes.join("; ");
+    // The notes the command walks collected: a solve or optimization call's answer carries
+    // one, and the expression form has no channel of its own.
+    if let Some(collected) = ops::simplify::joined_warnings(&remarks.notes) {
         output.note = Some(match output.note.take() {
             Some(existing) => format!("{existing}; {collected}"),
             None => collected,
         });
     }
+    // The warnings the command walks collected join the operation's own.
+    warnings.append(&mut remarks.warnings);
     // The matrix calls whose answer is the one for general parameter values name the values to
     // check. Check is left out: it already says it cannot decide such a call.
     if !matches!(&op, EngineOp::Check(_)) {
@@ -416,21 +417,21 @@ impl OpPlan {
 /// expanded. In degree mode only Approximate reaches here with the session's settings — the
 /// other operations are already in radians (see [`Engine::run`]) — and only an expression
 /// holding a command form takes the angle bracket around the evaluation (see
-/// [`with_angle_bracket`]), so any other expression keeps the user's notation. The notes of
-/// the optimization calls the walk evaluates are collected in `notes`.
+/// [`with_angle_bracket`]), so any other expression keeps the user's notation. The notes and
+/// warnings of the command calls the walk evaluates are collected in `remarks`.
 fn evaluate_lists(
     mut op: EngineOp,
     plan: &OpPlan,
     settings: &EvalSettings,
-    notes: &mut Vec<String>,
+    remarks: &mut Remarks,
 ) -> Result<EngineOp, EngineError> {
     if let Some(mode) = plan.list_mode {
         let expr = if ops::lists::contains_command(op.expr()) {
             with_angle_bracket(op.expr(), settings, |expr, settings| {
-                ops::lists::evaluate(expr, settings, mode, notes)
+                ops::lists::evaluate(expr, settings, mode, remarks)
             })?
         } else {
-            ops::lists::evaluate(op.expr(), settings, mode, notes)?
+            ops::lists::evaluate(op.expr(), settings, mode, remarks)?
         };
         *op.expr_mut() = expr;
     }
@@ -459,15 +460,15 @@ fn with_angle_bracket(
 /// Simplify's second phase: the command calls the first phase kept (a `factor` call outside
 /// every command argument, see [`EvalMode::DeferFactor`]) are evaluated in every result, a
 /// relation result included; a form that cannot evaluate stays as it is. The value is final
-/// and is not simplified again, so a factored form survives the Simplify. The notes of the
-/// optimization calls the walk evaluates are collected in `notes`.
+/// and is not simplified again, so a factored form survives the Simplify. The notes and
+/// warnings of the command calls the walk evaluates are collected in `remarks`.
 fn evaluate_deferred(
     mut output: EngineOutput,
     settings: &EvalSettings,
-    notes: &mut Vec<String>,
+    remarks: &mut Remarks,
 ) -> Result<EngineOutput, EngineError> {
     for result in &mut output.results {
-        let evaluated = ops::lists::evaluate(result, settings, EvalMode::Exact, notes)?;
+        let evaluated = ops::lists::evaluate(result, settings, EvalMode::Exact, remarks)?;
         *result = evaluated;
     }
     Ok(output)
@@ -477,25 +478,26 @@ fn evaluate_deferred(
 /// of a derivative: it is simplified as a Simplify request is, angle bracket included (see
 /// [`with_angle_bracket`]), the command calls the simplification kept are evaluated (Simplify's
 /// second phase, see [`evaluate_deferred`]), and that result is approximated. The simplification's
-/// warning stays on the answer.
+/// warning joins the ones the command walks collected in `remarks`.
 fn approximate_simplified(
     expr: &Expr,
     digits: u32,
     settings: &EvalSettings,
-    notes: &mut Vec<String>,
+    remarks: &mut Remarks,
 ) -> EngineResponse {
     let mut warning = None;
     let simplified = with_angle_bracket(expr, settings, |expr, settings| {
         let (result, simplified_warning) =
             ops::simplify::simplify(expr, &SimplifyOptions::default(), settings)?;
         warning = simplified_warning;
-        ops::lists::evaluate(&result, settings, EvalMode::Exact, notes)
+        ops::lists::evaluate(&result, settings, EvalMode::Exact, remarks)
     })?;
     let result = ops::approximate::approximate(&simplified, digits, settings)?;
+    remarks.warnings.extend(warning);
     Ok(EngineOutput {
         results: vec![result],
         note: None,
-        warning,
+        warning: None,
     })
 }
 

@@ -132,7 +132,14 @@ fn iterates_with_no_repeat_is_an_error_that_asks_for_a_count() {
 
 #[test]
 fn solve_of_one_equation_is_the_list_of_its_solutions() {
-    assert_eq!(simplify("solve(sin(x) = 1/2, x)"), "[x = pi/6, x = 5*pi/6]");
+    let periodic = canonical_warned(
+        run_default(EngineOp::Simplify {
+            expr: typed("solve(sin(x) = 1/2, x)"),
+            options: SimplifyOptions::default(),
+        }),
+        &["periodic equation", "try General solve"],
+    );
+    assert_eq!(periodic, "[x = pi/6, x = 5*pi/6]");
     assert_eq!(simplify("solve(x^2 = 4, x)"), "[x = 2, x = -2]");
 }
 
@@ -169,10 +176,14 @@ fn several_solutions_of_a_system_are_a_list_of_vectors() {
 
 #[test]
 fn approximate_evaluates_solve_then_approximates_each_equation() {
-    assert_eq!(
-        approximate("solve(sin(x) = 1/2, x)", 10),
-        "[x = 0.5235987756, x = 2.617993878]"
+    let periodic = canonical_warned(
+        run_default(EngineOp::Approximate {
+            expr: typed("solve(sin(x) = 1/2, x)"),
+            digits: 10,
+        }),
+        &["periodic equation", "try General solve"],
     );
+    assert_eq!(periodic, "[x = 0.5235987756, x = 2.617993878]");
     assert_eq!(approximate("solve(x = x + 1, x)", 10), "[]");
 }
 

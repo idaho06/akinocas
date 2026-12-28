@@ -97,6 +97,20 @@ fn an_unbounded_objective_is_infinite() {
 }
 
 #[test]
+fn an_unbounded_objective_names_the_unknowns() {
+    let (_, note) = answer("maximize(x + y, [x + y <= k, x >= 0, y >= 0])");
+    assert_eq!(
+        note,
+        "the objective has no maximum over the region; unknowns: k, x, y"
+    );
+    let (_, note) = answer("minimize(x, [x <= 1])");
+    assert_eq!(
+        note,
+        "the objective has no minimum over the region; unknowns: x"
+    );
+}
+
+#[test]
 fn an_optimal_ray_is_noted() {
     let (result, note) = answer("minimize(y, [y >= 0, x >= 0])");
     assert_eq!(result, "[[x = 0, y = 0], 0]");

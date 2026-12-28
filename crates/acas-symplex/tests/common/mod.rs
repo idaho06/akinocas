@@ -82,3 +82,14 @@ pub fn canonical_warned(response: EngineResponse, expected: &[&str]) -> String {
 
 /// The starts of the warnings for an unbounded and for an undefined result.
 pub const SPECIAL_VALUES: [&str; 2] = ["`±∞`", "`?`"];
+
+/// `base` with `assumptions`, each written as a declaration.
+pub fn declared(base: EvalSettings, assumptions: &[&str]) -> EvalSettings {
+    EvalSettings {
+        assumptions: assumptions
+            .iter()
+            .map(|text| acas_engine::Assumption::parse(text).expect("assumption"))
+            .collect(),
+        ..base
+    }
+}

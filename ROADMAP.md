@@ -37,6 +37,13 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Expression parts and list editing**: `numerator`, `denominator`, `lhs`, `rhs`, `terms`,
   `factors`, and `append`, `select`, `insert_element`, `replace_element`, `reverse_vector`.
 - **Better solving**: more closed forms, nonlinear and parametric inequality systems.
+- **Optimization with parameters**: `maximize(x+y, [x+y<=k, x>=0, y>=0])` answering `k` where
+  `k >= 0`; every free name is an unknown.
+- **Warnings from inside `solve`**: `solve(x*int(a/t^2, t, -1, 1) = 0, x)`, written inside another
+  expression, answers `[x = 0]` without saying that the integral diverges.
+- **Logarithms with a rational exponent**: `log(8, 4)` answering `3/2`, as `log(8, 2)` answers `3`.
+- **Complex solutions over the reals**: `solve(cos(x)^2 + 1 = 0)` lists them and points to General
+  solve, which answers "No solutions found"; the two commands can agree.
 - **Identities in a variable**: the unknown coefficients that make an equation hold for every
   `x`, as in `a*sin(x) + b*cos(x) = 0` or two polynomials compared coefficient by coefficient.
 - **Systems of trigonometric equations**.
@@ -78,6 +85,14 @@ frozen. Anything that would break either of them waits for 2.0.
 - **More guided demos**: further topics beyond the seven bundled ones (Help ▸ Demos), as the
   capabilities they show land — [docs/demo-gaps.md](docs/demo-gaps.md) registers what blocks
   them; eventually user-authored demo files.
+
+## Internals
+
+- **Exact logarithms**: an evaluation step of their own, apart from the integer functions, and a
+  faster search for huge powers (`log(2^100000, 2)` takes about half a second).
+- **Symbols internal to the engine**: one check where the engine answers, covering systems and the
+  scaled retry of General solve as well.
+- **Aliases of library functions** such as `fit`, declared in the topic files.
 
 ## Extensibility
 

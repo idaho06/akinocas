@@ -59,7 +59,7 @@ pub(crate) fn eval(
     };
     // The operand passes first: a vector relation such as `A . [x, y] <= b` reads element by
     // element only once the dot product is its vector. The calculus warnings have no channel
-    // here, as the solve call has none.
+    // here.
     let objective = super::evaluate_operands(objective, settings, Some(&mut Vec::new()))?;
     let constraints = super::evaluate_operands(constraints, settings, Some(&mut Vec::new()))?;
     // The constraints as items: a vector's entries, or the one relation or chain itself.
@@ -165,14 +165,15 @@ fn optimize(
         return Ok(vector(Vec::new()));
     }
     if status == LpStatus::Unbounded {
-        let (result, note) = match direction {
-            Direction::Maximize => (sym("inf"), "the objective has no maximum over the region"),
-            Direction::Minimize => (
-                neg(sym("inf")),
-                "the objective has no minimum over the region",
-            ),
+        let (result, extremum) = match direction {
+            Direction::Maximize => (sym("inf"), "maximum"),
+            Direction::Minimize => (neg(sym("inf")), "minimum"),
         };
-        notes.push(note.into());
+        // A name meant as a parameter is an unknown too, and can be why there is no optimum.
+        notes.push(format!(
+            "the objective has no {extremum} over the region; unknowns: {}",
+            unknowns.join(", ")
+        ));
         return Ok(result);
     }
     if status == LpStatus::BudgetExhausted {

@@ -28,7 +28,7 @@ use super::angle_scale::AngleScale;
 use super::declared::{Declared, complex_for, declared_answer};
 use super::families;
 use super::solve::{
-    self, Equation, equation, is_periodic, is_vector, no_solutions, refuse_held_list,
+    self, Equation, equation, is_periodic, is_vector, no_solutions, readable, refuse_held_list,
     solution_output, substitute_constants, unknown_of,
 };
 
@@ -53,8 +53,8 @@ const MAX_INTERVAL_SOLUTIONS: usize = 1000;
 /// Without one, a periodic equation whose unknown declares a range with two finite ends lists
 /// the solutions in that range (see [`solve_in_declared`]); any other periodic equation gives
 /// its families through the declaration (see [`super::declared`]), and a non-periodic one what
-/// [`solve::run`] answers, as does a periodic one the general solver refuses (see
-/// [`solve_answer`]).
+/// [`solve::run`] answers, as does a periodic one whose families the general solver
+/// does not give or cannot write (see [`solve_answer`]).
 pub(crate) fn run(
     expr: &Expr,
     var: Option<&Name>,
@@ -88,12 +88,12 @@ pub(crate) fn run(
         return Ok(answer);
     }
     match general_solution(expr, &equation_ast, unknown, settings, periodic)? {
-        (ctx, Ok(general)) => {
+        (ctx, Ok(general)) if readable(&general.solutions) => {
             let (values, _) = family_values(&ctx, &general, expr)?;
             declared_answer(&ctx, settings, unknown, values, None, solution_output)
         }
         (_, Err(SymplexError::NoSolution { .. })) => no_solutions(),
-        (_, Err(_)) => solve_answer(expr, &vars, settings),
+        _ => solve_answer(expr, &vars, settings),
     }
 }
 
@@ -251,26 +251,22 @@ fn solve_in_declared(
     }
 }
 
-/// The listed solutions of a window answered: the no-solutions note when empty, else one
-/// result per solution, cut by what the request declares for the unknown.
+/// The listed solutions of a window answered: one result per solution, cut by what the
+/// request declares for the unknown, or the no-solutions note when none stays.
 fn listed_answer(
     window: &Window,
     unknown: &str,
     values: Vec<Ex>,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    if values.is_empty() {
-        no_solutions()
-    } else {
-        declared_answer(
-            &window.ctx,
-            settings,
-            unknown,
-            values,
-            None,
-            interval_results,
-        )
-    }
+    declared_answer(
+        &window.ctx,
+        settings,
+        unknown,
+        values,
+        None,
+        interval_results,
+    )
 }
 
 /// A window solve's context and its equation and two ends converted in it.
@@ -345,7 +341,8 @@ fn list_solutions(
 }
 
 /// The solutions of `equation_ex = 0` in the window from `lo_ex` to `hi_ex` of `kind`, when
-/// symplex can list them.
+/// symplex can list them. Solutions that can only be written with one of symplex's own symbols
+/// count as not listed.
 fn finite_solutions(
     ctx: &Context,
     equation_ex: &Ex,
@@ -360,6 +357,7 @@ fn finite_solutions(
         .intersection(&window)
         .simplify()
         .as_finite_set()
+        .filter(|values| readable(values))
 }
 
 /// The limits checked in order — a real number, then finite, then lower not above upper — each

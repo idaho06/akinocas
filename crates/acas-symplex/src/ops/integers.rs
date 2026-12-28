@@ -1,5 +1,5 @@
 //! Evaluation of the integer function calls `mod`, `gcd`, `lcm`, `comb` and `perm` on exact
-//! numbers.
+//! numbers, and of the two-argument `log` on exact powers of its base.
 //!
 //! [`eval`] rewrites one call whose children are already evaluated, and [`evaluate`] walks a
 //! whole tree bottom-up with it: Simplify's walk calls [`eval`] on every node (see
@@ -15,7 +15,11 @@
 //! when the number of factors multiplied exceeds [`MAX_COMB_K`], and `perm(n, k)` is the
 //! falling factorial `n(n-1)…(n-k+1)`: `0` for `k > n` when `n` is a whole number, without computing
 //! anything, unevaluated for a `k` beyond [`MAX_COMB_K`], a negative `k` and a negative
-//! integer `n` (a negative non-integer `n` still has its falling factorial).
+//! integer `n` (a negative non-integer `n` still has its falling factorial). `log(x, b)` of
+//! positive rationals with `b ≠ 1` and `x` an exact power `b^k` is the exponent `k` — zero for
+//! `x = 1`, negative on opposite sides of 1 — found by repeated multiplication, with the work
+//! bounded by the size of `x` however close `b` is to 1; `log` is not one of the integer calls
+//! [`is_integer_call`] reports, and [`eval`] handles it apart from [`evaluator`].
 
 use std::borrow::Cow;
 
@@ -34,9 +38,10 @@ use crate::context::all_names;
 /// call needing more stays unevaluated.
 pub(crate) const MAX_COMB_K: u64 = 1000;
 
-/// Replaces every evaluable integer call of `expr` by its value, walking bottom-up (children
-/// first); every other node keeps its shape with its children evaluated. `None` when no call
-/// was evaluable, so the caller keeps `expr` as it is instead of rebuilding it.
+/// Replaces every evaluable integer call and every evaluable two-argument `log` of `expr` by
+/// its value, walking bottom-up (children first); every other node keeps its shape with its
+/// children evaluated. `None` when no call was evaluable, so the caller keeps `expr` as it is
+/// instead of rebuilding it.
 pub(crate) fn evaluate(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
     match walk(expr, settings) {
         Cow::Owned(expr) => Some(expr),
@@ -66,13 +71,18 @@ fn walk<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a, Expr> {
     }
 }
 
-/// Evaluates one `mod`, `gcd`, `lcm`, `comb` or `perm` node of `expr` — its children are already
-/// evaluated — to its exact value; `None` for every other node and every call whose arguments
-/// do not fit its function's form. Infallible: a call that cannot be evaluated is not an error.
+/// Evaluates one `mod`, `gcd`, `lcm`, `comb`, `perm` or two-argument `log` node of `expr` — its
+/// children are already evaluated — to its exact value; `None` for every other node and every
+/// call whose arguments do not fit its function's form. Infallible: a call that cannot be
+/// evaluated is not an error.
 pub(crate) fn eval(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
     match expr {
         Expr::Node(Head::Fn(name), children) => {
-            evaluator(name.as_str()).and_then(|eval_call| eval_call(children, settings))
+            if name.as_str() == "log" {
+                eval_log(children, settings)
+            } else {
+                evaluator(name.as_str()).and_then(|eval_call| eval_call(children, settings))
+            }
         }
         _ => None,
     }
@@ -82,7 +92,9 @@ pub(crate) fn eval(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
 /// evaluated children, or `None` when the arguments do not fit.
 type EvalCall = fn(&[Expr], &EvalSettings) -> Option<Expr>;
 
-/// Whether `name` is one of the integer functions this module evaluates.
+/// Whether `name` is one of the integer functions this module evaluates through [`evaluator`]
+/// — `mod`, `gcd`, `lcm`, `comb`, `perm`. `log` is not one: Approximate must not treat it as
+/// an integer function.
 pub(crate) fn is_integer_call(name: &str) -> bool {
     evaluator(name).is_some()
 }
@@ -225,6 +237,49 @@ fn falling_factorial(n: &BigRational, k: u64) -> BigRational {
         numer *= n.numer() - n.denom() * BigInt::from(i);
     }
     BigRational::new(numer, n.denom().pow(u32::try_from(k).unwrap_or(u32::MAX)))
+}
+
+// ---------------------------------------------------------------- log
+
+/// `log(x, b)` with two arguments reducing to positive rationals, `b ≠ 1` and `x` an exact
+/// power of `b`: the exponent `k` with `x = b^k`. `None` for any other shape, so the call
+/// stays as typed.
+fn eval_log(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
+    let numbers = reduce_numbers(children, settings)?;
+    let [x, b] = numbers.as_slice() else {
+        return None;
+    };
+    if x.numer().sign() != Sign::Plus || b.numer().sign() != Sign::Plus || b.numer() == b.denom() {
+        return None;
+    }
+    exact_log(x, b).map(int_literal)
+}
+
+/// The exponent `k` with `x = b^k` for positive rationals `x` and `b`, `b ≠ 1`, when `x` is an
+/// exact power of `b`; `None` otherwise. Both are taken above 1 — each inverted when below 1,
+/// `k` negated when exactly one lies below 1 — and an accumulator multiplied by `b` walks up
+/// to `x`. With `x = p/q` and `b = r/s` in lowest terms the accumulator at step `k` is `r^k/s^k`,
+/// so once its numerator or denominator grows past `p` or `q` no later step reaches `x`: the
+/// work stays bounded by the size of `x` however close `b` is to 1.
+fn exact_log(x: &BigRational, b: &BigRational) -> Option<BigInt> {
+    let one = BigRational::from_integer(BigInt::ONE);
+    // log_b(x) = log_{1/b}(1/x): each argument below 1 is inverted, and k negates when exactly
+    // one of the two is, so both end above 1.
+    let negative = (x > &one) != (b > &one);
+    let x = if x < &one { x.recip() } else { x.clone() };
+    let b = if b < &one { b.recip() } else { b.clone() };
+    let mut acc = one;
+    let mut k = BigInt::ZERO;
+    loop {
+        if acc == x {
+            return Some(if negative { -k } else { k });
+        }
+        if acc.numer() > x.numer() || acc.denom() > x.denom() {
+            return None;
+        }
+        acc *= &b;
+        k += 1;
+    }
 }
 
 // ---------------------------------------------------------------- helpers
