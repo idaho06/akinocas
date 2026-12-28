@@ -55,6 +55,8 @@
   `log(10^100, 10)` stayed `ln(10000…)/ln(10)`.
 - `solve` answers trigonometric equations such as
   `4 cos(x)^4 - 4 cos(x)^2 + 2 sin(x)^2 + 2 cos(x)^2 + 1 = 0` instead of giving an internal error.
+- An unbounded `maximize` or `minimize` lists its unknowns, so a parameter taken for one of them
+  shows.
 - General solve keeps an equation such as `sin(x)^3 + cos(x) = 1/3` unsolved, and says that
   its solutions in an interval are not known, instead of giving an internal error.
 - General solve says "No solutions found" for a periodic equation with complex roots only, such as

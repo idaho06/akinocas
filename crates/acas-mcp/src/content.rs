@@ -133,7 +133,8 @@ inequalities are superfluous. `A . [x, y] <= b` holds element by element. `≠` 
 
 `maximize(f, constraints)` and `minimize(f, constraints)` optimize a linear `f` under linear constraints:
 `simplify maximize(3x + 2y, [x + y <= 4, x >= 0, y >= 0])` is `[[x = 4, y = 0], 12]`, the optimal corner points then
-the value. No unknown is taken as non-negative.
+the value. No unknown is taken as non-negative. Every free name is an unknown: a parameter such as `k` in `x <= k` is
+optimized over too, so give it a number.
 
 `plot` shades the region of an inequality, a chain or a list of them in the plane, with strict boundaries dashed; a list
 with one equation draws that curve where the inequalities hold.
