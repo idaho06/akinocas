@@ -37,6 +37,8 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Expression parts and list editing**: `numerator`, `denominator`, `lhs`, `rhs`, `terms`,
   `factors`, and `append`, `select`, `insert_element`, `replace_element`, `reverse_vector`.
 - **Better solving**: more closed forms, nonlinear and parametric inequality systems.
+- **Optimization with parameters**: `maximize(x+y, [x+y<=k, x>=0, y>=0])` answering `k` where
+  `k >= 0`; every free name is an unknown.
 - **Identities in a variable**: the unknown coefficients that make an equation hold for every
   `x`, as in `a*sin(x) + b*cos(x) = 0` or two polynomials compared coefficient by coefficient.
 - **Systems of trigonometric equations**.
