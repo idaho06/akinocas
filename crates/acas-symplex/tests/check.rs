@@ -461,3 +461,46 @@ fn the_undecided_note_names_the_parameter() {
     let got = check("-", "rank([[m, 1], [1, 1]]) = 2");
     assert!(got.ends_with("the one for general m"), "{got}");
 }
+
+// ---- Sides that are equal once their fractions are combined ----
+
+/// Identities whose two sides differ until the difference is put over one denominator.
+const COMBINED_IDENTITIES: [&str; 6] = [
+    "(x^2 - y^2)/(x - y) = x + y",
+    "1/x + 1/y = (x + y)/(x*y)",
+    "a/(a + b) + b/(a + b) = 1",
+    "1/(sqrt(x) - sqrt(y)) = (sqrt(x) + sqrt(y))/(x - y)",
+    "1/(1 + e^x) + 1/(1 + e^(-x)) = 1",
+    "1/(x - y) - 1/(x + y) = 2*y/(x^2 - y^2)",
+];
+
+#[test]
+fn an_identity_of_fractions_holds_for_every_relation() {
+    for identity in COMBINED_IDENTITIES {
+        assert_eq!(check("-", identity), "true | -", "{identity}");
+        for (head, verdict) in [(">=", "true"), ("<=", "true"), ("/=", "false")] {
+            let relation = identity.replacen(" = ", &format!(" {head} "), 1);
+            assert_eq!(
+                check("-", &relation),
+                format!("{verdict} | -"),
+                "{relation}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_near_miss_is_not_proven() {
+    for relation in [
+        "(x^2 - y^2)/(x - y) = x - y",
+        "sqrt(x^2) = x",
+        "ln(x*y) = ln(x) + ln(y)",
+        "1/x + 1/y = 2/(x + y)",
+        // The common denominator is zero for every value, so neither side is defined.
+        "a/(sin(x)^2 + cos(x)^2 - 1) + b/(sin(x)^2 + cos(x)^2 - 1) = (a + b)/(sin(x)^2 + cos(x)^2 - 1)",
+        "(a + b + c)^40 = (a + b + c)^39*(a + b + c) + 1",
+    ] {
+        let got = check("-", relation);
+        assert!(!got.starts_with("true |"), "{relation}: {got}");
+    }
+}
