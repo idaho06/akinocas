@@ -27,6 +27,7 @@
 - A call left unevaluated over an argument of the wrong kind says why: `abs([3, 4])` warns that
   `abs` takes a number and that the length of a vector is `norm`, and `vector`, `iterate` and
   `iterates` name a bound or count that cannot work.
+- The functions page of the help gives its signatures the same column width as the library page.
 - A plot of an equation in `y` alone is horizontal: `2y = 6` draws the line `y = 3`, not `x = 3`,
   and `y^2 = 4` the lines `y = -2` and `y = 2`.
 
