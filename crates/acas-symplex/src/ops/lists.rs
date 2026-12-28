@@ -402,7 +402,7 @@ pub(crate) fn evaluate_inner_binders(
 
 /// Whether `expr` holds a `diff`, `taylor` or indefinite `int` on `var` that a value given to
 /// `var` belongs to: one that is not inside the body of another binder of `var`.
-fn holds_open_binder(expr: &Expr, var: &Name) -> bool {
+pub(crate) fn holds_open_binder(expr: &Expr, var: &Name) -> bool {
     let Expr::Node(head, children) = expr else {
         return false;
     };

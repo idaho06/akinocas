@@ -249,7 +249,11 @@ fn walk_node(
             let mut numeric = true;
             for child in children {
                 let child_walked = walk_node(child, value, digits, settings)?;
-                numeric &= !matches!(child_walked, Walked::Rewritten(_));
+                // A call of a function that takes a number, left holding a list, is
+                // kept as typed below, so it is never valued as a whole: no evaluation
+                // removes the list.
+                numeric &= !matches!(child_walked, Walked::Rewritten(_))
+                    && !(super::matrix::is_matrix(child) && keeps_list_argument(head));
                 walked.push(child_walked);
             }
             if numeric {
@@ -273,8 +277,10 @@ fn walk_node(
                         // symplex tree holds a list (see [`super::matrix::is_matrix`]).
                         Walked::Numeric
                             if super::matrix::is_matrix(child)
-                                && (matches!(head, Head::Fn(_) | Head::Call(_))
-                                    || sibling_holds_list) =>
+                                && (matches!(
+                                    head,
+                                    Head::Fn(_) | Head::Call(_) | Head::Factorial
+                                ) || sibling_holds_list) =>
                         {
                             Ok(child.clone())
                         }
@@ -291,6 +297,20 @@ fn walk_node(
                 Ok(Walked::Rewritten(leaf.clone()))
             }
         }
+    }
+}
+
+/// Whether a node with this head stays unevaluated holding a list argument, kept
+/// as typed: a function that takes a number
+/// ([`super::student_warnings::NUMBER_FUNCTIONS`]) and the factorial. No evaluation
+/// removes such a list, so valuing the node as a whole could only fail. A call that
+/// works on lists — a matrix function, say — is not kept: valuing it fails here,
+/// and the caller's simplify-first fallback evaluates it (see [`crate::engine`]).
+fn keeps_list_argument(head: &Head) -> bool {
+    match head {
+        Head::Fn(name) => super::student_warnings::NUMBER_FUNCTIONS.contains(&name.as_str()),
+        Head::Factorial => true,
+        _ => false,
     }
 }
 
