@@ -8,6 +8,7 @@
 //! one on parameters alone says nothing about the solutions. A binder's body over its bound variable and a `piecewise` value branch
 //! are skipped: their conditions hold per iteration or per branch, not for the whole equation.
 
+use std::cell::LazyCell;
 use std::collections::BTreeSet;
 
 use acas_engine::{Domain, EngineError, EngineResponse, EvalSettings};
@@ -30,6 +31,7 @@ use super::inequality::relation_set;
 use super::piecewise::is_piecewise_head;
 use super::simplify::{joined_options, numeric_value};
 use super::solve::substitute_constants;
+use super::special_values::{readable_condition, unsigned};
 
 /// One condition on the equation: at a solution the argument must have the kind's sign for
 /// the typed equation to be real there, or must be nonzero for it to be defined there.
@@ -301,19 +303,36 @@ pub(crate) fn applicable_conditions(
         .collect()
 }
 
-/// The definedness conditions of `expr` that hold no unknown but a parameter, converted in
-/// `ctx`: they say for which parameter values the answer holds at all.
-pub(crate) fn on_parameters(ctx: &Context, expr: &Expr, unknowns: &BTreeSet<&str>) -> Vec<Ex> {
-    of(expr)
+/// The arguments of the definedness conditions among `conditions` that `keep` accepts,
+/// converted in `ctx`: the values that must not vanish. One that does not convert is skipped.
+fn nonzero_arguments(
+    ctx: &Context,
+    conditions: &[Condition],
+    keep: impl Fn(&Condition) -> bool,
+) -> Vec<Ex> {
+    conditions
         .iter()
-        .filter(|condition| condition.kind == Kind::NonZero)
-        .filter(|condition| {
-            let names = free_names(&condition.argument);
-            !names.is_empty() && names.iter().all(|name| !unknowns.contains(name))
-        })
+        .filter(|condition| condition.kind == Kind::NonZero && keep(condition))
         .filter_map(|condition| to_ex(ctx, &condition.argument).ok())
-        .map(|argument| argument.simplify())
         .collect()
+}
+
+/// Whether the argument of `condition` holds parameters and none of the `unknowns`.
+fn on_parameters_alone(condition: &Condition, unknowns: &BTreeSet<&str>) -> bool {
+    let names = free_names(&condition.argument);
+    !names.is_empty() && names.is_disjoint(unknowns)
+}
+
+/// The values that must not vanish among the conditions that hold no unknown but a parameter,
+/// converted in `ctx`: they say for which parameter values the answer holds at all.
+pub(crate) fn on_parameters(
+    ctx: &Context,
+    conditions: &[Condition],
+    unknowns: &BTreeSet<&str>,
+) -> Vec<Ex> {
+    nonzero_arguments(ctx, conditions, |condition| {
+        on_parameters_alone(condition, unknowns)
+    })
 }
 
 /// The warning naming where an answer holds: each of `values`, which must not vanish, that the
@@ -325,36 +344,44 @@ pub(crate) fn holds_only_where(
     settings: &EvalSettings,
 ) -> Option<String> {
     let ctx = values.first()?.context();
-    // What each result requires by itself.
-    let shown: Vec<Vec<Ex>> = results
-        .iter()
-        .map(|result| {
-            of(result)
-                .iter()
-                .filter(|condition| condition.kind == Kind::NonZero)
-                .filter_map(|condition| to_ex(&ctx, &condition.argument).ok())
-                .collect()
-        })
-        .collect();
+    // What each result requires by itself, read only once a value gets that far.
+    let shown = LazyCell::new(|| {
+        results
+            .iter()
+            .map(|result| {
+                nonzero_arguments(&ctx, &of(result), |_| true)
+                    .iter()
+                    .map(readable_condition)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut seen: Vec<Ex> = Vec::new();
     let mut named: Vec<Ex> = Vec::new();
     for value in values {
+        if seen.contains(&value) {
+            continue;
+        }
+        seen.push(value.clone());
+        let value = readable_condition(&value.simplify());
+        if obviously_nonzero(&value)
+            || named.iter().any(|other| same_zeros(&value, other))
+            || !can_vanish(&value, settings)
+        {
+            continue;
+        }
         let in_every_result = !shown.is_empty()
             && shown
                 .iter()
                 .all(|required| required.iter().any(|other| same_zeros(&value, other)));
-        if in_every_result
-            || obviously_nonzero(&value)
-            || !can_vanish(&value, settings)
-            || named.iter().any(|other| same_zeros(&value, other))
-        {
-            continue;
+        if !in_every_result {
+            named.push(value);
         }
-        named.push(unpowered(&value));
     }
     let printed: Vec<String> = named
         .iter()
         .filter_map(|value| from_ex(value).ok())
-        .map(|expr| format!("{} /= 0", print_canonical(&present(expr))))
+        .map(|expr| format!("{} /= 0", print_canonical(&unsigned(present(expr)))))
         .collect();
     (!printed.is_empty()).then(|| format!("holds only where {}", printed.join(", ")))
 }
@@ -369,31 +396,25 @@ pub(crate) fn with_parameter_conditions(
     settings: &EvalSettings,
 ) -> EngineResponse {
     let mut output = response?;
-    if !output.results.is_empty() {
+    let conditions = of(expr);
+    let unknowns = BTreeSet::from([unknown]);
+    if !output.results.is_empty()
+        && conditions
+            .iter()
+            .any(|condition| on_parameters_alone(condition, &unknowns))
+    {
         let ctx = declared_context(expr, settings)?;
-        let values = on_parameters(&ctx, expr, &BTreeSet::from([unknown]));
+        let values = on_parameters(&ctx, &conditions, &unknowns);
         let warning = holds_only_where(values, &output.results, settings);
         output.warning = joined_options([output.warning, warning]);
     }
     Ok(output)
 }
 
-/// Whether `a` and `b` certainly vanish at the same values: their ratio, powers aside, is a
-/// nonzero number.
+/// Whether `a` and `b` certainly vanish at the same values: their ratio is a nonzero number.
 fn same_zeros(a: &Ex, b: &Ex) -> bool {
-    let ratio = (unpowered(a) / unpowered(b)).simplify().ratsimp();
+    let ratio = (a / b).simplify().ratsimp();
     ratio.free_symbols().is_empty() && ratio.is_zero() == Some(false)
-}
-
-/// The base of a nonzero power, else the value itself.
-fn unpowered(value: &Ex) -> Ex {
-    if value.expr_type() == ExprType::Pow
-        && let [base, exponent] = value.args().as_slice()
-        && exponent.as_rational().is_some()
-    {
-        return base.clone();
-    }
-    value.clone()
 }
 
 /// The verdict of one condition at one candidate.
@@ -514,11 +535,11 @@ pub(crate) fn zero_set_decided_empty(
     over.is_empty() == Some(true)
 }
 
-/// Whether the substituted condition argument `value` can vanish for some value of the
-/// arbitrary constants and parameters it holds: not proven nonzero for every value. The proof is a zero set
-/// decided empty — in one of its symbols, over the reals in the real domain — so an
-/// argument that cannot be decided counts as able to vanish.
-pub(crate) fn can_vanish(value: &Ex, settings: &EvalSettings) -> bool {
+/// Whether the condition value `value` can vanish for some value of the arbitrary constants
+/// and parameters it holds: not proven nonzero for every value. The proof is a zero set
+/// decided empty — in one of its symbols, over the reals in the real domain — so a value that
+/// cannot be decided counts as able to vanish.
+fn can_vanish(value: &Ex, settings: &EvalSettings) -> bool {
     let ctx = value.context();
     let proven = value
         .free_symbols()

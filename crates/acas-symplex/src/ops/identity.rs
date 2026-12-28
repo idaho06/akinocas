@@ -25,18 +25,12 @@ use super::solve::presented_entry;
 /// interval pieces, like an inequality's (see [`super::inequality`]): the intersection of
 /// every applicable condition set, with the warning when one cannot be listed. Otherwise the
 /// answer names the excluded values (see [`identity_exclusions`]), and with nothing left to
-/// exclude, every value: `unknown = @1`. A condition on parameters alone is named in a warning.
+/// exclude, every value: `unknown = @1`. Only the conditions that hold the unknown shape it.
 pub(crate) fn identity_answer(
     expr: &Expr,
     unknown: &str,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    let values = identity_values(expr, unknown, settings);
-    conditions::with_parameter_conditions(values, expr, unknown, settings)
-}
-
-/// The values of [`identity_answer`], read off the conditions that hold the unknown.
-fn identity_values(expr: &Expr, unknown: &str, settings: &EvalSettings) -> EngineResponse {
     let declaration = Declared::of(settings, unknown);
     let collected = conditions::of(expr);
     let (defined, real): (Vec<&Condition>, Vec<&Condition>) = collected

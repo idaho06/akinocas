@@ -27,6 +27,7 @@ use symplex::expr::Ex;
 use symplex::polysys::{LinearSolution, linsolve, solve_system_ex};
 
 use super::angle_scale::AngleScale;
+use super::conditions::with_parameter_conditions;
 use super::declared::{Declared, check_solutions, declared_answer};
 use super::identity;
 use crate::context::{
@@ -428,7 +429,8 @@ pub(crate) fn solve_equation(
     let simplified = equation_ex.simplify();
     // An identity `0 = 0` answers the values of the unknown where the typed equation holds.
     if simplified.is_zero_structural() {
-        return identity::identity_answer(expr, unknown, settings);
+        let values = identity::identity_answer(expr, unknown, settings);
+        return with_parameter_conditions(values, expr, unknown, settings);
     }
     let roots = match found_roots(equation_ex, var)? {
         Some(roots) => roots,
@@ -758,7 +760,7 @@ fn solve_system(
         .map(|solution| pair_solution(&unknowns, solution))
         .collect::<Result<Vec<_>, EngineError>>()?;
     let checked = check_solutions(ctx, settings, &candidates, system);
-    checked.answer(None, |keep| {
+    checked.answer(None, settings, |keep| {
         let results = candidates
             .iter()
             .zip(keep)
@@ -842,7 +844,7 @@ fn linear_solution(
     let candidates: Vec<Vec<(&str, &Ex)>> =
         vec![values.iter().map(|(name, value)| (*name, value)).collect()];
     let checked = check_solutions(ctx, settings, &candidates, system);
-    checked.answer(None, |_| {
+    checked.answer(None, settings, |_| {
         // The one candidate holds every value and stays whenever this runs — the note
         // intercepts the left-out case — so all the values are emitted.
         let entries = values

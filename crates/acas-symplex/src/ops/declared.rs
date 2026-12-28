@@ -371,9 +371,6 @@ pub(crate) struct Checked {
     /// The values that must not vanish for the answer to hold, on arbitrary constants and
     /// parameters.
     held: Vec<Ex>,
-    /// Which values of `held` the answer shows by itself is read from its results, under
-    /// these settings.
-    settings: EvalSettings,
 }
 
 /// The counts of the candidates each check left out, with the declaration's words for the
@@ -429,6 +426,7 @@ impl Checked {
     pub(crate) fn answer(
         self,
         periodic: Option<&str>,
+        settings: &EvalSettings,
         output: impl FnOnce(&[bool]) -> EngineResponse,
     ) -> EngineResponse {
         if let Some(note) = self.note(periodic) {
@@ -443,7 +441,7 @@ impl Checked {
         warnings.extend(conditions::holds_only_where(
             self.held,
             &answer.results,
-            &self.settings,
+            settings,
         ));
         warnings.extend(periodic.map(str::to_owned));
         answer.warning = joined_warnings(&warnings);
@@ -535,7 +533,7 @@ pub(crate) fn check_solutions(
     // not.
     let defined = applicable_conditions(ctx, &defined, |name| unknowns.contains(name));
     // The definedness conditions on parameters alone hold for every candidate or for none.
-    let mut held_conditions = conditions::on_parameters(ctx, expr, &unknowns);
+    let mut held_conditions = conditions::on_parameters(ctx, &collected, &unknowns);
     if declared.is_empty() && defined.is_empty() {
         // Nothing declared and no definedness condition on an unknown: every candidate stays.
         return Checked {
@@ -543,7 +541,6 @@ pub(crate) fn check_solutions(
             left_out: None,
             warnings: Vec::new(),
             held: held_conditions,
-            settings: settings.clone(),
         };
     }
     // The realness conditions that apply — their argument holds a declared unknown; none can
@@ -666,7 +663,6 @@ pub(crate) fn check_solutions(
         left_out: Some(left_out),
         warnings,
         held: held_conditions,
-        settings: settings.clone(),
     }
 }
 
@@ -689,7 +685,7 @@ pub(crate) fn declared_answer(
     let candidates: Vec<Vec<(&str, &Ex)>> =
         values.iter().map(|value| vec![(unknown, value)]).collect();
     let checked = check_solutions(ctx, settings, &candidates, expr);
-    checked.answer(periodic, |keep| {
+    checked.answer(periodic, settings, |keep| {
         let kept: Vec<Ex> = values
             .into_iter()
             .zip(keep)

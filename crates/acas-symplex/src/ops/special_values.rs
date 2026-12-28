@@ -1179,7 +1179,7 @@ fn push_candidate(candidates: &mut Vec<Candidate>, ex: &Ex) -> Result<(), Engine
 /// factors that hold a symbol, free of constants and repeated factors, so that each factor
 /// reads as a separate case. An `ex` that is no product or power is only expanded, which
 /// keeps the order of its terms.
-fn readable_condition(ex: &Ex) -> Ex {
+pub(crate) fn readable_condition(ex: &Ex) -> Ex {
     let (_, factors) = ex.factor_list_all();
     let factors: Vec<_> = factors
         .into_iter()
@@ -1215,7 +1215,7 @@ fn push_denominators<'a>(
 }
 
 /// `condition` without a leading minus, which says nothing about where it vanishes.
-fn unsigned(condition: Expr) -> Expr {
+pub(crate) fn unsigned(condition: Expr) -> Expr {
     match condition {
         Expr::Node(Head::Neg, mut inner) if inner.len() == 1 => inner.remove(0),
         other => other,
