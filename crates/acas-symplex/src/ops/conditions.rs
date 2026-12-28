@@ -1,26 +1,29 @@
-//! The conditions under which an equation is real, collected from its typed form before the
-//! conversion to symplex cancels terms. When the request declares an unknown real or
-//! narrower, a solution at which the typed equation is not real is left out: [`super::declared`]
+//! The conditions under which an equation is real or defined, collected from its typed form
+//! before the conversion to symplex cancels terms. When the request declares an unknown real
+//! or narrower, a solution at which the typed equation is not real is left out; a solution at
+//! which the typed equation is undefined — a vanishing denominator, logarithm argument or
+//! trigonometric pole — is left out for every unknown, declared or not. [`super::declared`]
 //! evaluates the conditions at the candidate values, in the context the solutions were
-//! computed in, keeping only a condition whose argument holds a declared unknown — one on
-//! parameters alone says nothing about the solutions. A binder's body over its bound variable
-//! and a `piecewise` value branch are skipped: their conditions hold per iteration or per
-//! branch, not for the whole equation.
+//! computed in, keeping only a condition whose argument holds an unknown — one on parameters
+//! alone says nothing about the solutions. A binder's body over its bound variable and a
+//! `piecewise` value branch are skipped: their conditions hold per iteration or per branch,
+//! not for the whole equation.
 
 use acas_expr::ast::BinderRole;
-use acas_expr::build::{add, int, neg, pow};
-use acas_expr::{Expr, Head};
+use acas_expr::build::{add, int, neg, node, pow};
+use acas_expr::{Expr, Head, Name};
+use num_bigint::Sign;
 use num_rational::BigRational;
 use symplex::num_integer::Integer;
 
 use super::piecewise::is_piecewise_head;
 use super::simplify::numeric_value;
 
-/// One condition under which the equation is real: at a solution the argument must have the
-/// kind's sign for the typed equation to be real there.
+/// One condition on the equation: at a solution the argument must have the kind's sign for
+/// the typed equation to be real there, or must be nonzero for it to be defined there.
 pub(crate) struct Condition {
-    /// The argument the sign is required of: a subexpression of the equation, or the domain
-    /// form of a function (`1 - u^2` for `asin(u)`).
+    /// The argument the condition is required of: a subexpression of the equation, or the
+    /// domain form of a function (`1 - u^2` for `asin(u)`, `cos(u)` for `tan(u)`).
     pub(crate) argument: Expr,
     /// The sign required of the argument.
     pub(crate) kind: Kind,
@@ -34,6 +37,10 @@ pub(crate) enum Kind {
     NonNegative,
     /// `> 0`: a logarithm's argument and base, the `1 - u^2` of `atanh`.
     Positive,
+    /// `/= 0`: a denominator, the base of a negative power, a logarithm's argument and base,
+    /// the `cos(u)` of `tan(u)` and `sec(u)`, the `sin(u)` of `cot(u)` and `csc(u)`. These
+    /// apply to every unknown, declared or not.
+    NonZero,
 }
 
 /// The conditions under which `expr` is real: each even root's radicand non-negative, each
@@ -42,14 +49,26 @@ pub(crate) enum Kind {
 /// caller's filter (see [`super::declared`]).
 pub(crate) fn of(expr: &Expr) -> Vec<Condition> {
     let mut conditions = Vec::new();
-    collect(expr, &mut conditions);
+    collect(expr, &mut conditions, own_conditions);
+    conditions
+}
+
+/// The conditions under which `expr` is defined: each denominator nonzero, the base of a
+/// power with a negative exponent nonzero, each logarithm's argument and base nonzero, and
+/// the poles of the trigonometric functions — `cos(u)` for `tan(u)` and `sec(u)`, `sin(u)`
+/// for `cot(u)` and `csc(u)`. All are collected; which of them count is the caller's filter
+/// (see [`super::declared`]).
+pub(crate) fn defined_of(expr: &Expr) -> Vec<Condition> {
+    let mut conditions = Vec::new();
+    collect(expr, &mut conditions, own_defined_conditions);
     conditions
 }
 
 /// Collects the conditions of `expr` and of the children that hold for the whole expression:
-/// not a binder's body over its bound variable, not a `piecewise` value branch.
-fn collect(expr: &Expr, conditions: &mut Vec<Condition>) {
-    conditions.extend(own_conditions(expr));
+/// not a binder's body over its bound variable, not a `piecewise` value branch. `own` gives
+/// the conditions a node itself imposes.
+fn collect(expr: &Expr, conditions: &mut Vec<Condition>, own: fn(&Expr) -> Vec<Condition>) {
+    conditions.extend(own(expr));
     let Expr::Node(head, children) = expr else {
         return;
     };
@@ -61,7 +80,7 @@ fn collect(expr: &Expr, conditions: &mut Vec<Condition>) {
         {
             continue;
         }
-        collect(child, conditions);
+        collect(child, conditions, own);
     }
 }
 
@@ -98,6 +117,44 @@ fn own_conditions(expr: &Expr) -> Vec<Condition> {
     }
 }
 
+/// The definedness conditions a node itself imposes, before its children's: a quotient
+/// `a / b` needs `b /= 0`; a power `b^e` with a negative exponent `e` needs `b /= 0`; `ln(u)`
+/// and one-argument `log(u)` need `u /= 0`, two-argument `log(u, b)` also `b /= 0`; `tan(u)`
+/// and `sec(u)` need `cos(u) /= 0`, `cot(u)` and `csc(u)` `sin(u) /= 0`.
+fn own_defined_conditions(expr: &Expr) -> Vec<Condition> {
+    let Expr::Node(head, children) = expr else {
+        return Vec::new();
+    };
+    let condition = |argument: &Expr| Condition {
+        argument: argument.clone(),
+        kind: Kind::NonZero,
+    };
+    match head {
+        Head::Div => match children.as_slice() {
+            [_, denominator] => vec![condition(denominator)],
+            _ => Vec::new(),
+        },
+        Head::Pow => match children.as_slice() {
+            [base, exponent] if negative_exponent(exponent) => vec![condition(base)],
+            _ => Vec::new(),
+        },
+        Head::Fn(name) => match (name.as_str(), children.as_slice()) {
+            ("ln" | "log", [u]) => vec![condition(u)],
+            ("log", [u, base]) => vec![condition(u), condition(base)],
+            ("tan" | "sec", [u]) => vec![condition(&angle_call("cos", u))],
+            ("cot" | "csc", [u]) => vec![condition(&angle_call("sin", u))],
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
+}
+
+/// `name(u)`, the domain form of a trigonometric pole: `cos(u)` for `tan(u)` and `sec(u)`,
+/// `sin(u)` for `cot(u)` and `csc(u)`.
+fn angle_call(name: &str, u: &Expr) -> Expr {
+    node(Head::Fn(Name::new(name)), vec![u.clone()])
+}
+
 /// `1 - u^2`, the domain form of `asin(u)`, `acos(u)` and `atanh(u)`.
 fn one_minus_square(u: &Expr) -> Expr {
     add(vec![int(1), neg(pow(u.clone(), int(2)))])
@@ -106,6 +163,15 @@ fn one_minus_square(u: &Expr) -> Expr {
 /// `u - 1`, the domain form of `acosh(u)`.
 fn minus_one(u: &Expr) -> Expr {
     add(vec![u.clone(), neg(int(1))])
+}
+
+/// Whether `exponent` is a negative rational number — a power whose base must be nonzero.
+fn negative_exponent(exponent: &Expr) -> bool {
+    match exponent {
+        Expr::Int(value) => value.sign() == Sign::Minus,
+        Expr::Rational(value) => value.numer().sign() == Sign::Minus,
+        _ => rational(exponent).is_some_and(|value| value.numer().sign() == Sign::Minus),
+    }
 }
 
 /// Whether `exponent` is a rational `p/q` in lowest terms with `q` even — an even root, whose
