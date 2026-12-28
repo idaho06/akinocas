@@ -15,6 +15,8 @@ use common::{registry, status};
 const MEAN: &str = "did you mean the function `mean`? Load it from \
 Library ▸ Statistics ▸ Descriptive statistics or Library ▸ Statistics ▸ Regression";
 const PROJECTION: &str = "did you mean the function `projection`? Load it from Library ▸ Vectors ▸ Vectors and rotations";
+const FIT: &str = "did you mean the function `fit_line` or `fit_poly`? Load them from \
+Library ▸ Statistics ▸ Regression";
 
 /// Accepts `line` from the author line.
 fn accept(state: &mut AppState, line: &str) {
@@ -145,4 +147,24 @@ fn every_mcp_tool_that_cannot_parse_a_call_names_its_topics() {
         panic!("a parse error expected");
     };
     assert!(error.contains(PROJECTION), "{error}");
+}
+
+#[test]
+fn fit_points_to_the_regression_functions() {
+    for line in ["fit([[x, a x+b], [2,3], [-1,1]])", "fit(x)", "y := fit(v)"] {
+        assert_eq!(after(&[line]), FIT, "{line}");
+    }
+}
+
+#[test]
+fn fit_in_a_line_that_does_not_parse_gets_only_the_regression_hint() {
+    let mut state = AppState::new();
+    accept(&mut state, "fit([1,2], [3,4])");
+    assert_eq!(state.session.entries().len(), 0);
+    assert_eq!(status(&state), FIT);
+}
+
+#[test]
+fn a_defined_fit_is_silent() {
+    assert!(!after(&["fit(v) := v", "fit([1,2])"]).contains("did you mean"));
 }
