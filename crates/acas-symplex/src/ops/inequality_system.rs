@@ -18,8 +18,8 @@ use crate::context::{free_names, to_ex};
 
 use super::declared::Declared;
 use super::inequality::{
-    SetPieces, cut_pieces, domain_sets, echo, intersect_all, pieces_answer, relation_context,
-    relation_set,
+    SetPieces, cut_by_domain, cut_pieces, domain_sets, echo, intersect_all, pieces_answer,
+    relation_context, relation_set,
 };
 use super::simplify::joined_options;
 use super::solve::{NE_REFUSAL, SYSTEM_INEQUALITY_REFUSAL};
@@ -106,21 +106,21 @@ pub(crate) fn solve_relations(
         }
     }
     // The domain conditions of every item, from the typed expression before conversion.
+    let mut cuts: Vec<SetEx> = Vec::new();
     let mut domain_warning: Option<String> = None;
     for item in items {
         let (item_sets, item_warning) = domain_sets(item, &ctx, &var, unknown)?;
-        sets.extend(item_sets);
-        if item_warning.is_some() {
-            domain_warning = item_warning;
-        }
+        cuts.extend(item_sets);
+        domain_warning = domain_warning.or(item_warning);
     }
-    // The intersection of all the sets, cut by the declared range.
+    // The intersection of the relations' sets, cut by the domain, then by the declared range.
     let Some((first, rest)) = sets.split_first() else {
         return Err(EngineError::Internal(
             "solve: a relation system has no relation".into(),
         ));
     };
-    let combined = intersect_all(first.clone(), rest);
+    let relations = intersect_all(first.clone(), rest);
+    let (combined, domain_warning) = cut_by_domain(relations, &cuts, domain_warning);
     match cut_pieces(&combined, declaration.as_ref(), &ctx) {
         SetPieces::Pieces(pieces, warning) => {
             let warning = joined_options([warning, domain_warning]);

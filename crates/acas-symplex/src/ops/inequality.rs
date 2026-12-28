@@ -126,6 +126,34 @@ pub(crate) fn intersect_all(base: SetEx, sets: &[SetEx]) -> SetEx {
     combined.simplify()
 }
 
+/// Whether `expr` imposes a domain condition on the unknown.
+fn has_conditions(expr: &Expr, unknown: &str) -> bool {
+    let collected = conditions::of(expr);
+    collected
+        .real
+        .iter()
+        .chain(&collected.defined)
+        .any(|condition| free_names(&condition.argument).contains(unknown))
+}
+
+/// `set` cut by the domain sets, with `warning`. A cut that leaves no intervals where `set`
+/// has them — a parameter can do that — is not applied, and the warning says the domain is
+/// unchecked: the domain never turns an answer into an echo.
+pub(crate) fn cut_by_domain(
+    set: SetEx,
+    cuts: &[SetEx],
+    warning: Option<String>,
+) -> (SetEx, Option<String>) {
+    let cut = intersect_all(set.clone(), cuts);
+    let lost =
+        (cut.has_unevaluated() || cut.as_intervals().is_none()) && set.as_intervals().is_some();
+    if lost {
+        (set, Some(could_not_check_domain()))
+    } else {
+        (cut, warning)
+    }
+}
+
 /// The outcome of cutting a solution set by the declared range of the unknown.
 pub(crate) enum SetPieces {
     /// The interval pieces of the set, ascending, and the warning that goes with them —
@@ -201,12 +229,13 @@ pub(crate) fn solve_inequality(
     let set = relation_set(&f, &var, head)?;
     let declaration = Declared::of(settings, unknown);
     // The domain conditions cut the set before the declared range does; an unevaluated set
-    // skips the cut — the fallback answer never reads the set.
+    // takes no cut, so the fallback answer says that its domain is unchecked.
     let (set, domain_warning) = if set.has_unevaluated() {
-        (set, None)
+        let unchecked = has_conditions(expr, unknown).then(could_not_check_domain);
+        (set, unchecked)
     } else {
         let (cuts, domain_warning) = domain_sets(expr, &ctx, &var, unknown)?;
-        (intersect_all(set, &cuts), domain_warning)
+        cut_by_domain(set, &cuts, domain_warning)
     };
     match cut_pieces(&set, declaration.as_ref(), &ctx) {
         SetPieces::Pieces(pieces, warning) => {

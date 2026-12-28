@@ -28,7 +28,10 @@ use symplex::polysys::{LinearSolution, linsolve, solve_system_ex};
 use super::angle_scale::AngleScale;
 use super::conditions::{self, Condition};
 use super::declared::{Declared, check_solutions, could_not_check_domain, declared_answer};
-use super::inequality::{condition_sets, intersect_all, pieces_answer, relation_context};
+use super::inequality::{
+    SetPieces, condition_sets, cut_pieces, intersect_all, pieces_answer, relation_context,
+};
+use super::simplify::joined_options;
 use crate::context::{
     declare, declare_except, declare_forced, free_names, from_ex, has_free_variable, math,
     new_context, single_var, target_vars, to_ex, zero_set_decided_empty,
@@ -499,9 +502,11 @@ fn identity_answer(expr: &Expr, unknown: &str, settings: &EvalSettings) -> Engin
             unknown,
         )?;
         let set = intersect_all(ctx.reals(), &sets);
-        if !set.has_unevaluated()
-            && let Some(pieces) = set.as_intervals()
+        let declaration = Declared::of(settings, unknown);
+        if let SetPieces::Pieces(pieces, range_warning) =
+            cut_pieces(&set, declaration.as_ref(), &ctx)
         {
+            let warning = joined_options([range_warning, warning]);
             return pieces_answer(unknown, &pieces, warning, &ctx);
         }
         // The domain gives no pieces: answer the exclusions with the domain warning.

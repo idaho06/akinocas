@@ -147,12 +147,19 @@ fn own_defined_conditions(expr: &Expr) -> Vec<Condition> {
         },
         Head::Fn(name) => match (name.as_str(), children.as_slice()) {
             ("ln" | "log", [u]) => vec![condition(u, Kind::NonZero)],
-            ("log", [u, base]) => vec![condition(u, Kind::NonZero), condition(base, Kind::NonZero)],
+            ("log", [u, base]) => vec![
+                condition(u, Kind::NonZero),
+                condition(base, Kind::NonZero),
+                condition(&minus_one(base), Kind::NonZero),
+            ],
             ("tan" | "sec", [u]) => {
                 vec![condition(&func("cos", vec![u.clone()]), Kind::NonZero)]
             }
             ("cot" | "csc", [u]) => {
                 vec![condition(&func("sin", vec![u.clone()]), Kind::NonZero)]
+            }
+            ("coth" | "csch", [u]) => {
+                vec![condition(&func("sinh", vec![u.clone()]), Kind::NonZero)]
             }
             _ => Vec::new(),
         },
