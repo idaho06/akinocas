@@ -380,3 +380,40 @@ fn a_condition_the_answer_shows_or_the_declarations_prove_is_not_repeated() {
         assert_eq!(warning, None, "{text}");
     }
 }
+
+#[test]
+fn a_parameter_condition_is_named_in_the_session_angle_unit() {
+    let degrees = || EvalSettings {
+        angle_unit: AngleUnit::Degree,
+        ..EvalSettings::default()
+    };
+    for (text, expected) in [
+        ("x/asin(a) = 1", "holds only where asin(a) /= 0"),
+        ("x*csc(2a + 30) = 1", "holds only where sin(2*a + 30) /= 0"),
+        ("x*sec(a) = 1", "holds only where cos(a) /= 0"),
+        // The same for a system, a pair of inequalities and a solve inside an expression.
+        ("[x/asin(a) = 1, y = 2]", "holds only where asin(a) /= 0"),
+        (
+            "[x + 1/asin(a) - 1/asin(a) > 0, x < 5]",
+            "holds only where asin(a) /= 0",
+        ),
+    ] {
+        let vars = if text.starts_with("[x/") {
+            vec![Name::new("x"), Name::new("y")]
+        } else {
+            vec![Name::new("x")]
+        };
+        let op = EngineOp::Solve {
+            expr: typed(text),
+            vars,
+        };
+        let (_, _, warning) = answer(op, degrees());
+        assert_eq!(warning.as_deref(), Some(expected), "{text}");
+    }
+    let op = EngineOp::Simplify {
+        expr: typed("solve(x/asin(a) = 1, x)"),
+        options: SimplifyOptions::default(),
+    };
+    let (_, _, warning) = answer(op, degrees());
+    assert_eq!(warning.as_deref(), Some("holds only where asin(a) /= 0"));
+}
