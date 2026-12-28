@@ -40,6 +40,9 @@
 - `solve` and `check` evaluate `iterate`.
 - The MCP `plot` asks to `simplify` a derivative, integral, sum or the like first, instead of
   naming the part it cannot draw.
+- A `solve` inside an expression keeps its warnings and what a declaration leaves out:
+  `simplify(solve(sin(x) = 1/2, x))` says that only the principal solutions are listed.
+- A call of `fit` says that `fit_line` and `fit_poly` are in Library ▸ Statistics ▸ Regression.
 
 ### Fixed
 
@@ -48,6 +51,8 @@
   `int(x^x, x)`, without the `3`.
 - A constant factor no longer turns a divergent integral into a number: `int(a/x^2, x, -1, 1)`
   answered `-(2a)`. It stays unevaluated with a warning.
+- The logarithm of an exact power of its base is the exponent for large numbers too:
+  `log(10^100, 10)` stayed `ln(10000…)/ln(10)`.
 - Approximate says that an integral diverges instead of giving an internal error text, and the
   approximate and mixed precision modes keep such an integral with its warning.
 
