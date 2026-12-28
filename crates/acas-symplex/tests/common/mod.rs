@@ -93,3 +93,17 @@ pub fn declared(base: EvalSettings, assumptions: &[&str]) -> EvalSettings {
         ..base
     }
 }
+
+/// The results as canonical texts, then the note, then the warning.
+pub type Answer = (Vec<String>, Option<String>, Option<String>);
+
+/// The [`Answer`] to `op` under `settings`.
+pub fn answer(op: EngineOp, settings: EvalSettings) -> Answer {
+    let shown = format!("{op:?}");
+    let output = run(op, settings).unwrap_or_else(|error| panic!("{shown}: {error:?}"));
+    (
+        output.results.iter().map(print_canonical).collect(),
+        output.note,
+        output.warning,
+    )
+}

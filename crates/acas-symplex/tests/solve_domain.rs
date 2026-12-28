@@ -1,37 +1,24 @@
 //! Solve where the typed equation is undefined — a vanishing denominator, logarithm argument
-//! or pole of a trigonometric function, in terms that cancel: such a solution is left out and
-//! counted in the message, for every unknown, declared or not.
+//! or pole of a trigonometric or hyperbolic function, in terms that cancel: such a solution is
+//! left out and counted in the message, for every unknown, declared or not. Inequalities are
+//! cut by the same domain, and an identity answers the values where it holds.
 
 mod common;
 use common::*;
 
-use acas_engine::{AngleUnit, EngineOp, EngineOutput, EvalSettings, SimplifyOptions};
-use acas_expr::{Name, print_canonical};
-
-/// The solutions as canonical texts, then the note, then the warning.
-type Answer = (Vec<String>, Option<String>, Option<String>);
+use acas_engine::{AngleUnit, EngineOp, EvalSettings, SimplifyOptions};
+use acas_expr::Name;
 
 const UNDEFINED: &str = "1 solution left out where the equation is undefined";
 const NONE_UNDEFINED: &str = "No solutions found (1 left out where the equation is undefined)";
 const UNCHECKED: &str = "could not check every solution against the domain of the equation";
-
-fn answer(op: EngineOp, assumptions: &[&str]) -> Answer {
-    let shown = format!("{op:?}");
-    let EngineOutput {
-        results,
-        note,
-        warning,
-    } = run(op, declared(EvalSettings::default(), assumptions))
-        .unwrap_or_else(|error| panic!("{shown}: {error:?}"));
-    (results.iter().map(print_canonical).collect(), note, warning)
-}
 
 fn solve(text: &str, vars: &[&str], assumptions: &[&str]) -> Answer {
     let op = EngineOp::Solve {
         expr: typed(text),
         vars: vars.iter().map(|var| Name::new(*var)).collect(),
     };
-    answer(op, assumptions)
+    answer(op, declared(EvalSettings::default(), assumptions))
 }
 
 fn general(text: &str, limits: Option<(&str, &str)>) -> Answer {
@@ -40,7 +27,7 @@ fn general(text: &str, limits: Option<(&str, &str)>) -> Answer {
         var: Some(Name::new("x")),
         interval: limits.map(|(lower, upper)| (typed(lower), typed(upper))),
     };
-    answer(op, &[])
+    answer(op, EvalSettings::default())
 }
 
 fn assert_none(text: &str) {
@@ -151,7 +138,7 @@ fn a_solve_inside_an_expression_leaves_the_pole_out() {
         expr: typed("solve(x + 1/(x-1) = 1 + 1/(x-1), x)"),
         options: SimplifyOptions::default(),
     };
-    let (results, note, _) = answer(op, &[]);
+    let (results, note, _) = answer(op, EvalSettings::default());
     assert_eq!(results, ["[]"]);
     assert_eq!(note.as_deref(), Some(NONE_UNDEFINED));
 }
@@ -263,7 +250,10 @@ fn general_solve_and_a_nested_solve_answer_the_same() {
         expr: typed("solve(x/x = 1, x)"),
         options: SimplifyOptions::default(),
     };
-    assert_eq!(answer(op, &[]).0, ["[x = piecewise(@1, @1 /= 0)]"]);
+    assert_eq!(
+        answer(op, EvalSettings::default()).0,
+        ["[x = piecewise(@1, @1 /= 0)]"]
+    );
 }
 
 #[test]
@@ -277,8 +267,7 @@ fn degree_mode_leaves_the_arbitrary_constant_alone() {
             expr: typed(text),
             vars: vec![Name::new("x")],
         };
-        let output = run(op, degrees.clone()).unwrap_or_else(|e| panic!("{text}: {e:?}"));
-        output.results.iter().map(print_canonical).collect()
+        answer(op, degrees.clone()).0
     };
     assert_eq!(solved("x/x = 1"), ["x = piecewise(@1, @1 /= 0)"]);
     // The angle stays as typed: no factor of pi enters the condition.

@@ -248,18 +248,23 @@ fn a_description_wraps_at_words_under_its_command() {
     );
 }
 
+/// The two labels take the same number of lines.
+fn assert_same_height(h: &App, short: &str, long: &str) {
+    let short = h.get_by_label(short).rect();
+    let long = h.get_by_label(long).rect();
+    assert!(
+        (long.height() - short.height()).abs() < 1.0,
+        "{short:?} {long:?}"
+    );
+}
+
 #[test]
 fn a_library_signature_stays_on_one_line() {
     let mut h = app();
     alt_letter(&mut h, 'h');
     letter(&mut h, 'l');
     h.run_steps(3);
-    let short = h.get_by_label("slope(p, q)").rect();
-    let long = h.get_by_label("distance_line(p, a, b, c)").rect();
-    assert!(
-        (long.height() - short.height()).abs() < 1.0,
-        "{short:?} {long:?}"
-    );
+    assert_same_height(&h, "slope(p, q)", "distance_line(p, a, b, c)");
 }
 
 #[test]
@@ -276,12 +281,7 @@ fn a_function_signature_stays_on_one_line() {
             "solve(eq, x)\nsolve([eq1, eq2], [x, y])",
         ),
     ] {
-        let short = h.get_by_label(short).rect();
-        let long = h.get_by_label(long).rect();
-        assert!(
-            (long.height() - short.height()).abs() < 1.0,
-            "{short:?} {long:?}"
-        );
+        assert_same_height(&h, short, long);
     }
 }
 

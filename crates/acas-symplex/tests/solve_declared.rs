@@ -5,23 +5,15 @@
 mod common;
 use common::*;
 
-use acas_engine::{AngleUnit, EngineOp, EngineOutput, EvalSettings, SimplifyOptions};
+use acas_engine::{AngleUnit, EngineOp, EvalSettings, SimplifyOptions};
 use acas_expr::{Name, print_canonical};
-
-/// The solutions as canonical texts, then the note, then the warning.
-type Answer = (Vec<String>, Option<String>, Option<String>);
 
 fn solve_in(settings: EvalSettings, text: &str, vars: &[&str]) -> Answer {
     let op = EngineOp::Solve {
         expr: typed(text),
         vars: vars.iter().map(|var| Name::new(*var)).collect(),
     };
-    let EngineOutput {
-        results,
-        note,
-        warning,
-    } = run(op, settings).unwrap_or_else(|error| panic!("{text}: {error:?}"));
-    (results.iter().map(print_canonical).collect(), note, warning)
+    answer(op, settings)
 }
 
 fn solve(text: &str, vars: &[&str], assumptions: &[&str]) -> Answer {

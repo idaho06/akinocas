@@ -5,11 +5,8 @@
 mod common;
 use common::*;
 
-use acas_engine::{AngleUnit, Assumption, EngineOp, EngineOutput, EvalSettings};
-use acas_expr::{Name, print_canonical};
-
-/// The solutions as canonical texts, then the note, then the warning.
-type Answer = (Vec<String>, Option<String>, Option<String>);
+use acas_engine::{AngleUnit, Assumption, EngineOp, EvalSettings};
+use acas_expr::Name;
 
 fn solve_in(
     base: EvalSettings,
@@ -29,12 +26,7 @@ fn solve_in(
         var: Some(Name::new("x")),
         interval: limits.map(|(lower, upper)| (typed(lower), typed(upper))),
     };
-    let EngineOutput {
-        results,
-        note,
-        warning,
-    } = run(op, settings).unwrap_or_else(|error| panic!("{text}: {error:?}"));
-    (results.iter().map(print_canonical).collect(), note, warning)
+    answer(op, settings)
 }
 
 fn solve(text: &str, limits: Option<(&str, &str)>, assumptions: &[&str]) -> Answer {
