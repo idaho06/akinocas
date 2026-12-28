@@ -213,13 +213,10 @@ fn subscript_or_log(input: &str, ctx: &ParseContext) -> Option<Diagnostic> {
 }
 
 /// The boolean warnings of `input` read in `ctx`: one per distinct word `and`, `or`, `xor`
-/// or `not` that reads as a product of letters between operands, in both input modes and
-/// every base. `and`, `or` and `xor` warn with an operand before and after them, `not` with
-/// an operand after it and none before, each operand separated from the word by whitespace;
-/// an operator next to the word (`a*or`, `or + 1`) is no operand, so there is no warning. An
-/// operand is a number, a name or a bracket — a closing one before the word, an opening one
-/// after it. A user-defined word stays silent, and so does one the input itself defines; an
-/// input that does not lex gives nothing, and the input does not have to parse.
+/// or `not` that reads as a product of letters between operands. `and`, `or` and `xor` warn
+/// between two operands, `not` in front of one; an operand is a number, a name or a bracket,
+/// separated from the word by whitespace. A user-defined word stays silent, and so does one
+/// the input itself defines; an input that does not lex gives nothing.
 fn boolean_words(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
     let Ok(tokens) = lex(input, ctx.radix_in) else {
         return Vec::new();
@@ -268,30 +265,24 @@ fn boolean_words(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
     found
 }
 
+/// Whether the token kind reads as an operand on either side of a word: a number or a name.
+fn is_operand_value(kind: &TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::Int(_) | TokenKind::Decimal(_) | TokenKind::Name(_)
+    )
+}
+
 /// Whether the token kind reads as an operand before a word: a number, a name or a closing
 /// bracket.
 fn is_operand_before(kind: &TokenKind) -> bool {
-    matches!(
-        kind,
-        TokenKind::Int(_)
-            | TokenKind::Decimal(_)
-            | TokenKind::Name(_)
-            | TokenKind::RParen
-            | TokenKind::RBracket
-    )
+    is_operand_value(kind) || matches!(kind, TokenKind::RParen | TokenKind::RBracket)
 }
 
 /// Whether the token kind reads as an operand after a word: a number, a name or an opening
 /// bracket.
 fn is_operand_after(kind: &TokenKind) -> bool {
-    matches!(
-        kind,
-        TokenKind::Int(_)
-            | TokenKind::Decimal(_)
-            | TokenKind::Name(_)
-            | TokenKind::LParen
-            | TokenKind::LBracket
-    )
+    is_operand_value(kind) || matches!(kind, TokenKind::LParen | TokenKind::LBracket)
 }
 
 /// The index warnings of the entries `input` refers to.
@@ -580,21 +571,15 @@ enum Factor {
 /// The calls `name(` of `input` that read as a product the writer may not have meant, one per
 /// distinct name in order of appearance, with what the warning says about each.
 ///
-/// A call warns when its name is unknown — no user definition, built-in or unimplemented
-/// function, alias or constant, so [`unknown_calls`] reads the same names plus the constants
-/// — and when it is not `log10`/`log2`. Two kinds of name warn for any argument their
-/// parentheses hold: `ilog`, `nsolve` and `rsolve`, although character mode reads them as a
-/// product ending in a real function (`ilog(x)` reads `i·log(x)`), and in character mode a
-/// run of four or more letters that splits into single-letter parts only, constants like `e`
-/// and `i` included (`range(x)` reads `r·a·n·g·e·x`) — which overrides the silence of a run
-/// ending in a constant. Any other call stays silent when character mode splits the name run
+/// A call warns when its name is unknown ([`unknown_calls`] reads the same names plus the
+/// constants) and not `log10`/`log2`. The names `ilog`, `nsolve` and `rsolve`, and in
+/// character mode a run of four or more single letters (`range(x)` reads `r·a·n·g·e·x`), warn
+/// for any argument; any other call stays silent when character mode splits the name run
 /// into a last part that is a function or constant (`xsin(x)` reads `x·sin(x)`). A call of
-/// several arguments (a top-level comma inside the parentheses) warns on these name rules
-/// alone; any other call warns only when its parentheses hold exactly one variable or number
-/// with an optional leading `-`, or when it lies inside a `diff`, `int` or `lim` call (an
-/// alias spelling included) whose variable — the second argument, or `bound` given apart
-/// from the text — occurs as a variable inside the parentheses, and the name is never that
-/// variable. Empty parentheses hold no argument and warn for no name.
+/// several arguments warns on these name rules alone; any other call warns only when its
+/// parentheses hold one variable or number with an optional leading `-`, or when it lies
+/// inside a `diff`, `int` or `lim` call whose variable occurs inside the parentheses, and the
+/// name is never that variable. Empty parentheses warn for no name.
 ///
 /// The left side of a top-level `:=` is excluded, and so is the name the input itself
 /// defines; an input that does not lex gives nothing, and the input does not have to parse.
@@ -679,13 +664,19 @@ fn matching_brackets(tokens: &[Token]) -> Vec<Option<usize>> {
     matching
 }
 
+/// The parts the name run of `name_tok` splits into, read directly before `(` as the parser
+/// reads it. The `(` passes through the split as the last token and is dropped.
+fn name_run_parts(name_tok: &Token, lparen_tok: &Token, known: &UserNames) -> Vec<Token> {
+    let mut split = split_name_tokens(vec![name_tok.clone(), lparen_tok.clone()], known);
+    split.pop();
+    split
+}
+
 /// Whether the name run of `name_tok`, read directly before `(` as the parser reads it,
 /// splits into parts whose last is a function or constant — so the call reads as a product
 /// ending in a real call and stays silent unless its name warns for any argument.
 fn splits_into_call(name_tok: &Token, lparen_tok: &Token, known: &UserNames) -> bool {
-    let pair = split_name_tokens(vec![name_tok.clone(), lparen_tok.clone()], known);
-    // The `(` passes through as the last token; the name's parts come before it.
-    let parts = &pair[..pair.len() - 1];
+    let parts = name_run_parts(name_tok, lparen_tok, known);
     if parts.len() < 2 {
         return false;
     }
@@ -697,14 +688,11 @@ fn splits_into_call(name_tok: &Token, lparen_tok: &Token, known: &UserNames) -> 
 }
 
 /// Whether the name run of `name_tok`, read directly before `(` as the parser reads it,
-/// splits into four or more parts of one letter each, constants like `e` and `i` included —
-/// so the call reads as a product of single-letter factors (`range(x)` reads `r·a·n·g·e·x`)
-/// and warns for any argument. A shorter run (`ab(x)`) or one ending in a function or a
-/// digit part (`xsin(x)`, `abc2(x)`) does not.
+/// splits into four or more single-letter parts, constants like `e` and `i` included — so
+/// the call reads as a product of letters (`range(x)` reads `r·a·n·g·e·x`) and warns for any
+/// argument.
 fn splits_into_letters(name_tok: &Token, lparen_tok: &Token, known: &UserNames) -> bool {
-    let pair = split_name_tokens(vec![name_tok.clone(), lparen_tok.clone()], known);
-    // The `(` passes through as the last token; the name's parts come before it.
-    let parts = &pair[..pair.len() - 1];
+    let parts = name_run_parts(name_tok, lparen_tok, known);
     parts.len() >= 4
         && parts.iter().all(|part| match &part.kind {
             TokenKind::Name(part) => {
