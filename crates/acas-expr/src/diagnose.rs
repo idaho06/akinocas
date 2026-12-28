@@ -218,6 +218,12 @@ fn subscript_or_log(input: &str, ctx: &ParseContext) -> Option<Diagnostic> {
 /// separated from the word by whitespace. A user-defined word stays silent, and so does one
 /// the input itself defines; an input that does not lex gives nothing.
 fn boolean_words(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
+    if !["and", "or", "xor", "not"]
+        .iter()
+        .any(|word| input.contains(word))
+    {
+        return Vec::new();
+    }
     let Ok(tokens) = lex(input, ctx.radix_in) else {
         return Vec::new();
     };
@@ -605,14 +611,14 @@ pub fn product_calls(input: &str, ctx: &ParseContext, bound: Option<&str>) -> Ve
         let inner = &scan[i + 2..close];
         // A name that warns for any argument: the command names ending in a real function,
         // and in character mode a run of single letters only.
+        let parts = if ctx.input_mode == InputMode::Character {
+            name_run_parts(&scan[i], &scan[i + 1], &known)
+        } else {
+            Vec::new()
+        };
         let any_argument = !inner.is_empty()
-            && (matches!(name, "ilog" | "nsolve" | "rsolve")
-                || (ctx.input_mode == InputMode::Character
-                    && splits_into_letters(&scan[i], &scan[i + 1], &known)));
-        if !any_argument
-            && ctx.input_mode == InputMode::Character
-            && splits_into_call(&scan[i], &scan[i + 1], &known)
-        {
+            && (UNSUPPORTED_COMMANDS.contains(&name) || splits_into_letters(&parts));
+        if !any_argument && splits_into_call(&parts) {
             continue;
         }
         let several = !top_level_commas(inner).is_empty();
@@ -664,6 +670,10 @@ fn matching_brackets(tokens: &[Token]) -> Vec<Option<usize>> {
     matching
 }
 
+/// Names of commands of other systems that would otherwise read as a product ending in a
+/// real function, so they warn for any argument.
+const UNSUPPORTED_COMMANDS: [&str; 3] = ["ilog", "nsolve", "rsolve"];
+
 /// The parts the name run of `name_tok` splits into, read directly before `(` as the parser
 /// reads it. The `(` passes through the split as the last token and is dropped.
 fn name_run_parts(name_tok: &Token, lparen_tok: &Token, known: &UserNames) -> Vec<Token> {
@@ -672,11 +682,10 @@ fn name_run_parts(name_tok: &Token, lparen_tok: &Token, known: &UserNames) -> Ve
     split
 }
 
-/// Whether the name run of `name_tok`, read directly before `(` as the parser reads it,
-/// splits into parts whose last is a function or constant — so the call reads as a product
-/// ending in a real call and stays silent unless its name warns for any argument.
-fn splits_into_call(name_tok: &Token, lparen_tok: &Token, known: &UserNames) -> bool {
-    let parts = name_run_parts(name_tok, lparen_tok, known);
+/// Whether the parts of a name run before `(` (see [`name_run_parts`]) end in a function or
+/// constant — so the call reads as a product ending in a real call and stays silent unless
+/// its name warns for any argument.
+fn splits_into_call(parts: &[Token]) -> bool {
     if parts.len() < 2 {
         return false;
     }
@@ -687,12 +696,10 @@ fn splits_into_call(name_tok: &Token, lparen_tok: &Token, known: &UserNames) -> 
     }
 }
 
-/// Whether the name run of `name_tok`, read directly before `(` as the parser reads it,
-/// splits into four or more single-letter parts, constants like `e` and `i` included — so
-/// the call reads as a product of letters (`range(x)` reads `r·a·n·g·e·x`) and warns for any
-/// argument.
-fn splits_into_letters(name_tok: &Token, lparen_tok: &Token, known: &UserNames) -> bool {
-    let parts = name_run_parts(name_tok, lparen_tok, known);
+/// Whether the parts of a name run before `(` are four or more single letters, constants like
+/// `e` and `i` included — so the call reads as a product of letters (`range(x)` reads
+/// `r·a·n·g·e·x`) and warns for any argument.
+fn splits_into_letters(parts: &[Token]) -> bool {
     parts.len() >= 4
         && parts.iter().all(|part| match &part.kind {
             TokenKind::Name(part) => {

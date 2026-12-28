@@ -5,7 +5,7 @@
 //! family presented as one `unknown = value` result; any other equation answers what
 //! [`super::solve`] answers, with a warning when that answer lists only the principal
 //! solutions. A solution outside what the request declares for the unknown, or where the typed
-//! equation is not real for an unknown declared real or narrower, is left out and counted in
+//! equation is undefined, or not real for an unknown declared real or narrower, is left out and counted in
 //! the message (see [`super::declared`], [`super::conditions`]). With an interval, the solution
 //! set is intersected with the window and listed ascending, one result per solution. One
 //! equation only: a system, an inequality and `≠` are refused.
@@ -293,7 +293,7 @@ fn solve_in_declared(
 }
 
 /// The listed solutions of a window answered: one result per solution, cut by what the
-/// request declares for the unknown and by the equation's realness conditions, or the
+/// request declares for the unknown and by the equation's conditions, or the
 /// no-solutions note when none stays.
 fn listed_answer(
     window: &Window,

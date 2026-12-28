@@ -16,10 +16,10 @@ use symplex::expr::{Ex, SetEx};
 
 use crate::context::{free_names, to_ex};
 
+use super::conditions::{cut_by_domain, domain_sets, intersect_all};
 use super::declared::Declared;
 use super::inequality::{
-    SetPieces, cut_by_domain, cut_pieces, domain_sets, echo, intersect_all, pieces_answer,
-    relation_context, relation_set,
+    SetPieces, cut_pieces, echo, pieces_answer, relation_context, relation_set,
 };
 use super::simplify::joined_options;
 use super::solve::{NE_REFUSAL, SYSTEM_INEQUALITY_REFUSAL};
@@ -49,7 +49,7 @@ pub(crate) fn solve_chain(
 /// The body of a relation system, shared by [`solve_chain`] and the relation path of
 /// [`super::solve`]: `whole` is the system as evaluated — a vector of relations, or a lone
 /// chain, which counts as one item. In one unknown, the solution sets of the relations and the
-/// domain condition sets of every item (see [`super::inequality::domain_sets`]), intersected
+/// domain condition sets of the items (see [`super::conditions::domain_sets`]), intersected
 /// and cut by the declared range of the unknown, give one result entry per piece; in several
 /// unknowns, the corner points of the region (see [`super::region`]). A relation symplex
 /// leaves unevaluated echoes `asked` as the single result, with no note or warning.
@@ -106,13 +106,7 @@ pub(crate) fn solve_relations(
         }
     }
     // The domain conditions of every item, from the typed expression before conversion.
-    let mut cuts: Vec<SetEx> = Vec::new();
-    let mut domain_warning: Option<String> = None;
-    for item in items {
-        let (item_sets, item_warning) = domain_sets(item, &ctx, &var, unknown)?;
-        cuts.extend(item_sets);
-        domain_warning = domain_warning.or(item_warning);
-    }
+    let (cuts, domain_warning) = domain_sets(whole, &ctx, &var, unknown)?;
     // The intersection of the relations' sets, cut by the domain, then by the declared range.
     let Some((first, rest)) = sets.split_first() else {
         return Err(EngineError::Internal(

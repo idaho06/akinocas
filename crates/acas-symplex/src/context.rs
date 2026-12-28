@@ -186,23 +186,6 @@ pub(crate) fn to_ex_in(ctx: &Context, expr: &Expr, indices: &[&str]) -> Result<E
     Ok(ctx.from_tree(&tree))
 }
 
-/// Whether the zero set of `value` in `symbol` is decided empty — over the reals in the real
-/// domain, over all values otherwise. An undecided set counts as not decided empty.
-pub(crate) fn zero_set_decided_empty(
-    ctx: &Context,
-    value: &Ex,
-    symbol: &Ex,
-    domain: Domain,
-) -> bool {
-    let zeros = value.solve_as_set(symbol).simplify();
-    let over = if domain == Domain::Real {
-        ctx.reals().intersection(&zeros).simplify()
-    } else {
-        zeros
-    };
-    over.is_empty() == Some(true)
-}
-
 /// The distinct names of every `Sym` leaf in `expr`, except the constants — bound variables
 /// included: the names the declaration pass declares.
 pub(crate) fn all_names(expr: &Expr) -> BTreeSet<&str> {

@@ -14,12 +14,14 @@ use acas_expr::build::{int, node, sym};
 use acas_expr::{ChainKind, Expr, Head, print_canonical};
 use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
-use symplex::expr::{Ex, ExprType, SetEx};
+use symplex::expr::{Ex, SetEx};
 
-use crate::context::{free_names, from_ex, to_ex, zero_set_decided_empty};
+use crate::context::{from_ex, to_ex};
 use crate::present::present;
 
-use super::conditions::{self, Condition, Kind};
+use super::conditions::{
+    self, Condition, Kind, Verdict, applicable_conditions, can_vanish, condition_verdict,
+};
 use super::simplify::joined_warnings;
 
 /// What the request declares for one unknown: the integer requirement and the optional lower
@@ -348,14 +350,14 @@ pub(crate) fn holds_symbol(value: &Ex, test: impl Fn(&str) -> bool) -> bool {
 
 /// Whether `value` holds an arbitrary constant (`@1`, …) — a parametric solution's free
 /// unknown — so no declaration check could decide it.
-fn holds_arbitrary_constant(value: &Ex) -> bool {
+pub(crate) fn holds_arbitrary_constant(value: &Ex) -> bool {
     holds_symbol(value, acas_expr::lexer::is_arbitrary_constant)
 }
 
 /// Whether `value` holds an integer parameter (`@n1`, …) — a solution family's parameter,
 /// which no range or integer check could decide for every value it stands for. Unlike an
 /// arbitrary constant, its realness is decidable (see [`Declared::allows`]).
-fn holds_integer_parameter(value: &Ex) -> bool {
+pub(crate) fn holds_integer_parameter(value: &Ex) -> bool {
     holds_symbol(value, acas_expr::names::is_integer_parameter)
 }
 
@@ -381,7 +383,7 @@ struct LeftOut {
     /// Left out where the equation is undefined.
     undefined: usize,
     /// Left out where the equation is not real.
-    conditions: usize,
+    not_real: usize,
     /// The declaration's words for the messages; `None` when nothing is declared.
     words: Option<Words>,
 }
@@ -390,6 +392,11 @@ impl LeftOut {
     /// The declaration's words for the messages; a positive `declared` count implies them.
     fn declared_words(&self) -> &Words {
         self.words.as_ref().expect("declared words")
+    }
+
+    /// The counts of the condition classes with their reasons, in check order.
+    fn by_class(&self) -> [(usize, &'static str); 2] {
+        [(self.undefined, "undefined"), (self.not_real, "not real")]
     }
 }
 
@@ -458,10 +465,7 @@ impl Checked {
             ));
         }
         // A class opens the note with its count when no earlier part did.
-        for (count, reason) in [
-            (left_out.undefined, "undefined"),
-            (left_out.conditions, "not real"),
-        ] {
+        for (count, reason) in left_out.by_class() {
             if count == 0 {
                 continue;
             }
@@ -516,9 +520,12 @@ pub(crate) fn check_solutions(
         declared.first_key_value().map(|(_, first)| first.words())
     };
     let collected = conditions::of(expr);
+    let (defined, real): (Vec<&Condition>, Vec<&Condition>) = collected
+        .iter()
+        .partition(|condition| condition.kind == Kind::NonZero);
     // The definedness conditions that apply — their argument holds an unknown, declared or
     // not.
-    let defined = applicable_conditions(ctx, &collected.defined, |name| unknowns.contains(name));
+    let defined = applicable_conditions(ctx, &defined, |name| unknowns.contains(name));
     if declared.is_empty() && defined.is_empty() {
         // Nothing declared and no definedness condition applies: every candidate stays.
         return Checked {
@@ -529,10 +536,10 @@ pub(crate) fn check_solutions(
     }
     // The realness conditions that apply — their argument holds a declared unknown; none can
     // when nothing is declared.
-    let applicable = if declared.is_empty() {
+    let real = if declared.is_empty() {
         Vec::new()
     } else {
-        applicable_conditions(ctx, &collected.real, |name| declared.contains_key(name))
+        applicable_conditions(ctx, &real, |name| declared.contains_key(name))
     };
     let mut keep = Vec::with_capacity(candidates.len());
     let mut undecided = false;
@@ -544,7 +551,7 @@ pub(crate) fn check_solutions(
     let mut left_out = LeftOut {
         declared: 0,
         undefined: 0,
-        conditions: 0,
+        not_real: 0,
         words,
     };
     for candidate in candidates {
@@ -573,20 +580,20 @@ pub(crate) fn check_solutions(
             // candidate's values substituted once for all the conditions. The classes run in
             // check order, each only while the candidate stays, so a candidate left out is
             // counted by one class only.
-            let constants: Vec<(Ex, Ex)> = candidate
+            let substitutions: Vec<(Ex, Ex)> = candidate
                 .iter()
                 .map(|(name, value)| (ctx.symbol(name), (*value).clone()))
                 .collect();
             let mut held: Vec<Ex> = Vec::new();
             for (class, count, defined_class) in [
                 (&defined, &mut left_out.undefined, true),
-                (&applicable, &mut left_out.conditions, false),
+                (&real, &mut left_out.not_real, false),
             ] {
                 if !stays {
                     break;
                 }
                 for (argument, kind) in class {
-                    match condition_verdict(argument, *kind, &constants, &unknowns) {
+                    match condition_verdict(argument, *kind, &substitutions, &unknowns) {
                         Verdict::Broken => {
                             stays = false;
                             break;
@@ -632,10 +639,7 @@ pub(crate) fn check_solutions(
         ));
     }
     if kept {
-        for (count, reason) in [
-            (left_out.undefined, "undefined"),
-            (left_out.conditions, "not real"),
-        ] {
+        for (count, reason) in left_out.by_class() {
             if count > 0 {
                 warnings.push(left_out_text(count, reason));
             }
@@ -664,157 +668,6 @@ pub(crate) fn check_solutions(
         left_out: Some(left_out),
         warnings,
     }
-}
-
-/// The conditions of `collected` that apply — their argument holds a name satisfying
-/// `applies` — converted once in `ctx`. One whose argument does not convert cannot be
-/// checked and is skipped.
-fn applicable_conditions(
-    ctx: &Context,
-    collected: &[Condition],
-    applies: impl Fn(&str) -> bool,
-) -> Vec<(Ex, Kind)> {
-    collected
-        .iter()
-        .filter(|condition| {
-            free_names(&condition.argument)
-                .iter()
-                .any(|name| applies(name))
-        })
-        .filter_map(|condition| {
-            to_ex(ctx, &condition.argument)
-                .ok()
-                .map(|argument| (argument, condition.kind))
-        })
-        .collect()
-}
-
-/// The verdict of one condition at one candidate.
-enum Verdict {
-    /// The candidate stays silently: the condition certainly holds, or is undecided on a value
-    /// still holding a parameter.
-    Holds,
-    /// The condition is certainly broken: the candidate is left out.
-    Broken,
-    /// Undecided, the value holding an arbitrary constant: the declaration's own handling. The
-    /// value rides along, for the defined class's warning of where the answer holds.
-    UndecidedConstant(Ex),
-    /// Undecided otherwise — an integer parameter `@n1` above all: the candidate stays with
-    /// the domain warning.
-    UndecidedDomain,
-}
-
-impl Kind {
-    /// Whether `value` certainly has the sign the kind requires of a condition's argument.
-    fn holds(self, value: &Ex) -> Option<bool> {
-        match self {
-            Kind::NonNegative => value.is_nonnegative(),
-            Kind::Positive => value.is_positive(),
-            Kind::NonZero => obviously_nonzero(value).then_some(true),
-        }
-    }
-
-    /// Whether `value` certainly breaks the sign the kind requires.
-    fn broken(self, value: &Ex) -> Option<bool> {
-        match self {
-            Kind::NonNegative => value.is_negative(),
-            Kind::Positive => value.is_nonpositive(),
-            Kind::NonZero => value.is_zero(),
-        }
-    }
-}
-
-/// Whether `value` is certainly nonzero: symplex's own zero query when it decides, and where
-/// it cannot, structurally — a product or negation of certainly nonzero values, a power of a
-/// certainly nonzero base, and a negative integer power at all — `1/b` is never zero, at
-/// `b = 0` it is `zoo`. This keeps a family like `x = 1/(2*pi*@n1)` or `x = pi*@n1 + pi/4`
-/// (whose `cos` simplifies to `(-1)^@n1*sqrt(2)/2`) from warning about a pole it never meets,
-/// while `pi*@n1` at `@n1 = 0` still warns.
-fn obviously_nonzero(value: &Ex) -> bool {
-    if value.is_zero() == Some(false) {
-        return true;
-    }
-    match value.expr_type() {
-        ExprType::Mul | ExprType::Neg => value.args().iter().all(obviously_nonzero),
-        ExprType::Pow => {
-            let args = value.args();
-            let [base, exponent] = args.as_slice() else {
-                return false;
-            };
-            // A negative integer exponent gives `1/base^|e|`, never zero.
-            if exponent.is_integer() == Some(true) && exponent.is_negative() == Some(true) {
-                return true;
-            }
-            obviously_nonzero(base)
-        }
-        _ => false,
-    }
-}
-
-/// The three-valued verdict of one condition at one candidate: the candidate's values
-/// substituted into the condition's argument (once per candidate, see [`check_solutions`]),
-/// simplified, and queried by the kind's sign. A violation counts only when proved — a
-/// floating-point value near zero is not proof, a zero radicand of an even root is allowed,
-/// and a nested quotient at a zero denominator reads as `nan` or `zoo` rather than zero, so
-/// the inner denominator's own condition catches it. An undecided value is classified by what
-/// it still holds, read in one pass over its free symbols: an arbitrary constant keeps the
-/// declaration's own handling, an integer parameter `@n1` — which may violate the condition
-/// only for some members of a family — keeps the candidate with the domain warning, any other
-/// parameter (a free name that is not an unknown) keeps it silently, and anything else keeps
-/// it with the domain warning.
-fn condition_verdict(
-    argument: &Ex,
-    kind: Kind,
-    constants: &[(Ex, Ex)],
-    unknowns: &BTreeSet<&str>,
-) -> Verdict {
-    let value = super::solve::substitute_constants(argument, constants).simplify();
-    if kind.broken(&value) == Some(true) {
-        return Verdict::Broken;
-    }
-    if kind.holds(&value) == Some(true) {
-        return Verdict::Holds;
-    }
-    // What the undecided value still holds, in one pass over its free symbols.
-    let mut constant = false;
-    let mut integer_parameter = false;
-    let mut parameter = false;
-    for symbol in value.free_symbols() {
-        let Ok(Expr::Sym(name)) = from_ex(&symbol) else {
-            continue;
-        };
-        constant |= acas_expr::lexer::is_arbitrary_constant(name.as_str());
-        integer_parameter |= acas_expr::names::is_integer_parameter(name.as_str());
-        parameter |= !unknowns.contains(name.as_str());
-    }
-    if constant {
-        return Verdict::UndecidedConstant(value);
-    }
-    if integer_parameter {
-        return Verdict::UndecidedDomain;
-    }
-    if parameter {
-        return Verdict::Holds;
-    }
-    Verdict::UndecidedDomain
-}
-
-/// Whether the substituted condition argument `value` can vanish for some value of the
-/// arbitrary constants it holds: not proven nonzero for every value. The proof is a zero set
-/// decided empty — in one of the constants, over the reals in the real domain — so an
-/// argument that cannot be decided counts as able to vanish.
-fn can_vanish(value: &Ex, settings: &EvalSettings) -> bool {
-    let ctx = value.context();
-    let proven = value.free_symbols().iter().any(|symbol| {
-        let Ok(Expr::Sym(name)) = from_ex(symbol) else {
-            return false;
-        };
-        if !acas_expr::lexer::is_arbitrary_constant(name.as_str()) {
-            return false;
-        }
-        zero_set_decided_empty(&ctx, value, symbol, settings.domain)
-    });
-    !proven
 }
 
 /// The values of one unknown answered through the request's declaration of it and the
