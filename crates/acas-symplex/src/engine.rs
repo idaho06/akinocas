@@ -88,10 +88,11 @@ impl Engine for SymplexEngine {
 /// The rest of the request boundary, under the settings the operation runs with: the units
 /// resolve, the degree-mode boundary converts every expression to radians and each result
 /// back, the plan's list, operand and integer passes run, the operation itself runs, the
-/// notes and warnings the command walks collect join the output's note and warning, the
-/// special-values warnings of the matrix calls in the expression as asked join the output's
-/// warning (Check excepted), and a successful output is expanded with `env`'s definitions
-/// again and precision-applied.
+/// notes and warnings the command walks collect — including the structured parameter warnings
+/// of the solve calls they evaluated, formatted like a top-level solve's own — join the
+/// output's note and warning, the special-values warnings of the matrix calls in the
+/// expression as asked join the output's warning (Check excepted), and a successful output is
+/// expanded with `env`'s definitions again and precision-applied.
 fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineResponse {
     let mut op = resolve_units_op(op, session);
     let plan = OpPlan::of(&op, session);
@@ -198,6 +199,17 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     }
     // The warnings the command walks collected join the operation's own.
     warnings.append(&mut remarks.warnings);
+    // The structured parameter warnings of the solve calls the walk evaluated, formatted like
+    // a top-level solve's own below, each silent over the condition cap when its solve had
+    // results.
+    for collected in remarks.solve_warnings.drain(..) {
+        warnings.extend(format_special_warning(
+            collected.warning,
+            &rescaled,
+            radian.as_ref(),
+            collected.had_results,
+        ));
+    }
     // The matrix calls whose answer is the one for general parameter values name the values to
     // check. Check is left out: it already says it cannot decide such a call.
     if !matches!(&op, EngineOp::Check(_)) {
@@ -659,7 +671,9 @@ fn expand_results(mut output: EngineOutput, env: &Env, settings: &EvalSettings) 
         let result = if *again == result {
             again.into_owned()
         } else {
-            let simplified = with_angle_bracket(&again, settings, ops::lists::simplify_one);
+            let simplified = with_angle_bracket(&again, settings, |expr, settings| {
+                ops::lists::simplify_one(expr, settings, None)
+            });
             simplified.unwrap_or_else(|_| again.into_owned())
         };
         expanded.push(result);

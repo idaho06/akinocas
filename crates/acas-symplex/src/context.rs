@@ -447,7 +447,7 @@ fn has_inverse_angle(expr: &Expr) -> bool {
 /// `expr` simplified with the default options under `radian` settings, kept as it is when
 /// the simplification fails or gives other than one result — the same value either way.
 fn tidy(expr: Expr, radian: &EvalSettings) -> Expr {
-    ops::lists::simplify_one(&expr, radian).unwrap_or(expr)
+    ops::lists::simplify_one(&expr, radian, None).unwrap_or(expr)
 }
 
 /// The degrees-to-radians factor as an expression: `pi/180`.

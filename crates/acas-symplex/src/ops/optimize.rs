@@ -19,6 +19,7 @@ use crate::context::{declare, free_names, from_ex, math, new_context, to_ex};
 use crate::present::present;
 
 use super::linear::{Constraint, constraints_of};
+use super::lists::Remarks;
 use super::region::{
     MAX_CANDIDATE_CORNERS, binomial_exceeds, corner_entry, strict_feasible, strictness_program,
     strictness_verdict,
@@ -46,22 +47,21 @@ impl Direction {
 
 /// The value of a `maximize`/`minimize` call whose arguments the command walk already
 /// evaluated: the answer as one expression, with the note the answer carries pushed to
-/// `notes`. `None` — the call stays unchanged — when the call does not have exactly two
-/// arguments.
+/// `remarks.notes` and the operands' calculus warnings to `remarks.warnings`. `None` — the
+/// call stays unchanged — when the call does not have exactly two arguments.
 pub(crate) fn eval(
     children: &[Expr],
     settings: &EvalSettings,
     direction: Direction,
-    notes: &mut Vec<String>,
+    remarks: &mut Remarks,
 ) -> Result<Option<Expr>, EngineError> {
     let [objective, constraints] = children else {
         return Ok(None);
     };
     // The operand passes first: a vector relation such as `A . [x, y] <= b` reads element by
-    // element only once the dot product is its vector. The calculus warnings have no channel
-    // here.
-    let objective = super::evaluate_operands(objective, settings, Some(&mut Vec::new()))?;
-    let constraints = super::evaluate_operands(constraints, settings, Some(&mut Vec::new()))?;
+    // element only once the dot product is its vector.
+    let objective = super::evaluate_operands(objective, settings, Some(&mut remarks.warnings))?;
+    let constraints = super::evaluate_operands(constraints, settings, Some(&mut remarks.warnings))?;
     // The constraints as items: a vector's entries, or the one relation or chain itself.
     let items: &[Expr] = match &constraints {
         Expr::Node(Head::Vector, items) => items.as_slice(),
@@ -86,7 +86,7 @@ pub(crate) fn eval(
         &constraints,
         &unknowns,
         direction,
-        notes,
+        &mut remarks.notes,
     )
     .map(Some)
 }

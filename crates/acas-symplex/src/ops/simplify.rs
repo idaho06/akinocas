@@ -50,10 +50,21 @@ pub(crate) fn simplify(
     options: &SimplifyOptions,
     settings: &EvalSettings,
 ) -> Result<(Expr, Option<String>), EngineError> {
+    let (result, warnings) = simplify_collect(expr, options, settings)?;
+    Ok((result, joined_warnings(&warnings)))
+}
+
+/// [`simplify`], with the walk's warnings unjoined: each text the walk collected, in the order
+/// it arose, duplicates included — the callers merge them (see [`joined_warnings`]).
+pub(crate) fn simplify_collect(
+    expr: &Expr,
+    options: &SimplifyOptions,
+    settings: &EvalSettings,
+) -> Result<(Expr, Vec<String>), EngineError> {
     let mut warnings = Vec::new();
     let walked = walk(expr, settings, &mut warnings)?;
     let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
-    Ok((result, joined_warnings(&warnings)))
+    Ok((result, warnings))
 }
 
 /// A Simplify request's output: [`simplify`]'s one result and its warning, no note.
