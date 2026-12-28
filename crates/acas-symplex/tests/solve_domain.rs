@@ -303,3 +303,71 @@ fn a_symbolic_linear_answer_says_its_domain_was_not_checked() {
     let warning = warning.expect("a warning");
     assert!(warning.contains(UNCHECKED), "{warning}");
 }
+
+// --- Conditions on parameters ---
+
+fn assert_holds_only_where(text: &str, vars: &[&str], results: &[&str], conditions: &str) {
+    let (got, _, warning) = solve(text, vars, &[]);
+    assert_eq!(got, results, "{text}");
+    assert_eq!(
+        warning.as_deref(),
+        Some(format!("holds only where {conditions}").as_str()),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_condition_the_answer_does_not_show_is_warned_about() {
+    assert_holds_only_where("x + 1/a = 1/a + 2", &["x"], &["x = 2"], "a /= 0");
+    assert_holds_only_where("x/a = 1", &["x"], &["x = a"], "a /= 0");
+    assert_holds_only_where("x*sec(a) = 1", &["x"], &["x = cos(a)"], "cos(a) /= 0");
+    assert_holds_only_where("x = 1 + a/a", &["x"], &["x = 2"], "a /= 0");
+}
+
+#[test]
+fn a_system_an_identity_and_inequalities_warn_too() {
+    let system = "[x + 1/a = 1/a + 1, y = 2]";
+    assert_holds_only_where(system, &["x", "y"], &["[x = 1, y = 2]"], "a /= 0");
+    assert_holds_only_where("x + 1/a - 1/a = x", &["x"], &["x = @1"], "a /= 0");
+    assert_holds_only_where("x + 1/a - 1/a > 0", &["x"], &["x > 0"], "a /= 0");
+    let chain = "[x + 1/a - 1/a > 0, x < 5]";
+    assert_holds_only_where(chain, &["x"], &["0 < x < 5"], "a /= 0");
+}
+
+#[test]
+fn general_solve_keeps_the_condition_on_the_other_unknown() {
+    let op = EngineOp::SolveGeneral {
+        expr: typed("sec(x) = csc(y)"),
+        var: Some(Name::new("y")),
+        interval: None,
+    };
+    let (results, _, warning) = answer(op, EvalSettings::default());
+    assert_eq!(results.len(), 2, "{results:?}");
+    assert_eq!(warning.as_deref(), Some("holds only where cos(x) /= 0"));
+}
+
+#[test]
+fn a_solve_inside_an_expression_keeps_the_condition() {
+    let op = EngineOp::Simplify {
+        expr: typed("solve(x/a = 1, x)"),
+        options: SimplifyOptions::default(),
+    };
+    let (_, _, warning) = answer(op, EvalSettings::default());
+    assert_eq!(warning.as_deref(), Some("holds only where a /= 0"));
+}
+
+#[test]
+fn a_condition_the_answer_shows_or_the_declarations_prove_is_not_repeated() {
+    for (text, assumptions) in [
+        ("x = a/(a-1)", &[][..]),
+        ("x = ln(a)", &[]),
+        ("x = 1/a", &[]),
+        ("x/a = 1", &["a > 0"]),
+        ("x + 1/(a^2+1) - 1/(a^2+1) = 1", &[]),
+        ("x + 1/2 = 1", &[]),
+    ] {
+        let (results, _, warning) = solve(text, &["x"], assumptions);
+        assert_eq!(results.len(), 1, "{text}: {results:?}");
+        assert_eq!(warning, None, "{text}");
+    }
+}
