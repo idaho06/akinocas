@@ -552,7 +552,7 @@ fn evaluate_operands(
         }
         OperandPass::Full => {
             for expr in op.exprs_mut() {
-                let listed = ops::lists::evaluate_generators(expr, settings)?;
+                let listed = ops::lists::evaluate_generators(expr, settings, warnings)?;
                 *expr = ops::evaluate_operands(&listed, settings, Some(warnings))?;
             }
         }

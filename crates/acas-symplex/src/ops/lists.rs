@@ -128,19 +128,18 @@ pub(crate) fn evaluate(
 
 /// `expr` with every `vector(..)` and `iterate(..)` generator replaced by its value, inner ones
 /// first, and every other command left as a call. These are the values the operand passes cannot
-/// reach, since the engine's tree holds neither. The generators' warnings have no channel here
-/// and are dropped.
+/// reach, since the engine's tree holds neither. The generators' warnings go to `warnings`.
 pub(crate) fn evaluate_generators(
     expr: &Expr,
     settings: &EvalSettings,
+    warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
-    let mut dropped = Vec::new();
     expr.try_map_bottom_up(|node| match node {
         Expr::Node(head, children) => {
             if let Head::Fn(name) = &head {
                 let value = match name.as_str() {
-                    "vector" => eval_vector(&children, settings, &mut dropped)?,
-                    "iterate" => super::iterates::eval_iterate(&children, settings, &mut dropped)?,
+                    "vector" => eval_vector(&children, settings, warnings)?,
+                    "iterate" => super::iterates::eval_iterate(&children, settings, warnings)?,
                     _ => None,
                 };
                 if let Some(value) = value {
