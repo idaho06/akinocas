@@ -1,19 +1,24 @@
 //! The request's own declaration of an unknown, and the check that leaves the solutions
 //! outside it out. Solve declares every unknown complex to find all roots; a root outside
 //! what the request declares for the unknown — a range, real, integer — is left out and
-//! counted in the message. The check is three-valued and never guesses: a value it cannot
-//! decide stays, with a warning that says so. Values are checked in the context they were
-//! computed in, so a parameter's own declaration decides a symbolic value.
+//! counted in the message, and so is a root where the typed equation is not real, when the
+//! unknown is declared real or narrower (see [`super::conditions`]). The check is three-valued
+//! and never guesses: a value it cannot decide stays, with a warning that says so. Values are
+//! checked in the context they were computed in, so a parameter's own declaration decides a
+//! symbolic value.
+
+use std::collections::BTreeSet;
 
 use acas_engine::{Domain, EngineOutput, EngineResponse, EvalSettings, VarDomain};
 use acas_expr::build::{int, node, sym};
-use acas_expr::{ChainKind, Expr, Head, print_canonical};
+use acas_expr::{ChainKind, Expr, Head, free_variable_names, print_canonical};
 use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
 
 use crate::context::{from_ex, to_ex};
 
+use super::conditions::{Condition, Kind};
 use super::simplify::joined_warnings;
 
 /// What the request declares for one unknown: the integer requirement and the optional lower
@@ -342,36 +347,43 @@ fn holds_integer_parameter(value: &Ex) -> bool {
     holds_symbol(value, acas_expr::names::is_integer_parameter)
 }
 
-/// The outcome of checking the candidate solutions against the request's declarations.
+/// The outcome of checking the candidate solutions against the request's declarations and the
+/// equation's realness conditions.
 pub(crate) struct Checked {
     /// Which candidates stay, in the candidates' order.
     keep: Vec<bool>,
-    /// The note's parts when every candidate is left out: the count and the words.
-    note: Option<(usize, Words)>,
-    /// The warning texts: the count left out and the values the check could not decide.
+    /// What was left out, when the request declares anything: the counts by the declaration
+    /// and by the conditions, with the declaration's words for the messages.
+    left_out: Option<LeftOut>,
+    /// The warning texts: the counts left out and the values the checks could not decide.
     warnings: Vec<String>,
 }
 
+/// The counts of the candidates each check left out, with the declaration's words for the
+/// messages. The conditions are checked only on the candidates the declaration keeps, so a
+/// candidate left out is counted by one check only.
+struct LeftOut {
+    /// Left out by the declaration.
+    declared: usize,
+    /// Left out where the equation is not real.
+    conditions: usize,
+    /// The declaration's words for the messages.
+    words: Words,
+}
+
+/// The warning of a solution the realness conditions could not decide.
+const DOMAIN_COULD_NOT_CHECK: &str =
+    "could not check every solution against the domain of the equation";
+
 impl Checked {
-    /// The candidates' answer: the note when every candidate is left out (`No principal
-    /// solutions …; <periodic>` with a periodic text — the equation has more solutions),
+    /// The candidates' answer: the note when no candidate stays and something was left out,
     /// else `output` with the keep flags and the warnings joined, the periodic appended.
     pub(crate) fn answer(
         &self,
         periodic: Option<&str>,
         output: impl FnOnce(&[bool]) -> EngineResponse,
     ) -> EngineResponse {
-        if let Some((left_out, words)) = &self.note {
-            let note = match periodic {
-                Some(text) => format!(
-                    "No principal solutions {} {} ({left_out} left out); {text}",
-                    words.preposition, words.outside
-                ),
-                None => format!(
-                    "No solutions {} {} ({left_out} left out)",
-                    words.preposition, words.outside
-                ),
-            };
+        if let Some(note) = self.note(periodic) {
             return Ok(EngineOutput {
                 results: Vec::new(),
                 note: Some(note),
@@ -384,19 +396,58 @@ impl Checked {
         answer.warning = joined_warnings(&warnings);
         Ok(answer)
     }
+
+    /// The note when no candidate stays and at least one was left out: the declaration's own
+    /// note where it left candidates out, the conditions' count where they did — "No solutions
+    /// found" with the count where only the conditions did — and the periodic text last.
+    fn note(&self, periodic: Option<&str>) -> Option<String> {
+        let left_out = self.left_out.as_ref()?;
+        if left_out.declared + left_out.conditions == 0 || self.keep.iter().any(|stays| *stays) {
+            return None;
+        }
+        let mut parts = Vec::new();
+        if left_out.declared > 0 {
+            let words = &left_out.words;
+            let head = if periodic.is_some() {
+                "No principal solutions"
+            } else {
+                "No solutions"
+            };
+            parts.push(format!(
+                "{head} {} {} ({} left out)",
+                words.preposition, words.outside, left_out.declared
+            ));
+        }
+        if left_out.conditions > 0 {
+            let count = left_out.conditions;
+            parts.push(if left_out.declared > 0 {
+                format!(
+                    "{count} solution{} left out where the equation is not real",
+                    if count == 1 { "" } else { "s" }
+                )
+            } else {
+                format!("No solutions found ({count} left out where the equation is not real)")
+            });
+        }
+        parts.extend(periodic.map(str::to_owned));
+        Some(parts.join("; "))
+    }
 }
 
 /// Checks each candidate — a list of (unknown, value) pairs — against the request's
-/// declarations for those unknowns, and returns which stay plus the messages. A candidate
-/// stays unless one of its values is certainly outside its unknown's declaration; a value
-/// that holds an arbitrary constant or that the check cannot decide counts as undecided and
-/// stays, with a warning. One declared unknown names its own declaration in the messages,
-/// two or more read `the declared domains`; with nothing declared every candidate stays,
-/// without a message.
+/// declarations for those unknowns and the equation's realness conditions, and returns which
+/// stay plus the messages. A candidate stays unless one of its values is certainly outside
+/// its unknown's declaration or certainly breaks a condition; a value that holds an arbitrary
+/// constant or that a check cannot decide counts as undecided and stays, with a warning. The
+/// conditions apply only where their argument holds a declared unknown, and are checked on
+/// the candidates the declaration keeps, so a candidate left out is counted by one check
+/// only. One declared unknown names its own declaration in the messages, two or more read
+/// `the declared domains`; with nothing declared every candidate stays, without a message.
 pub(crate) fn check_solutions(
     ctx: &Context,
     settings: &EvalSettings,
     candidates: &[Vec<(&str, &Ex)>],
+    conditions: &[Condition],
 ) -> Checked {
     // The distinct declared unknowns of the candidates, in order of first appearance.
     let mut declared: Vec<(&str, Declared)> = Vec::new();
@@ -410,9 +461,10 @@ pub(crate) fn check_solutions(
         }
     }
     let Some((_, first)) = declared.first() else {
+        // Nothing declared: no declaration and no condition applies, so every candidate stays.
         return Checked {
             keep: vec![true; candidates.len()],
-            note: None,
+            left_out: None,
             warnings: Vec::new(),
         };
     };
@@ -425,11 +477,39 @@ pub(crate) fn check_solutions(
     } else {
         first.words()
     };
+    // The unknowns of the candidates: what a condition's value still holds counts as a
+    // parameter only when it is not one of these.
+    let unknowns: BTreeSet<&str> = candidates
+        .iter()
+        .flat_map(|candidate| candidate.iter().map(|(name, _)| *name))
+        .collect();
+    // The conditions that apply — their argument holds a declared unknown — converted once in
+    // `ctx`. One whose argument does not convert cannot be checked and is skipped.
+    let applicable: Vec<(Ex, Kind)> = conditions
+        .iter()
+        .filter(|condition| {
+            free_variable_names(&condition.argument)
+                .iter()
+                .any(|name| declared.iter().any(|(seen, _)| *seen == name.as_str()))
+        })
+        .filter_map(|condition| {
+            to_ex(ctx, &condition.argument)
+                .ok()
+                .map(|argument| (argument, condition.kind))
+        })
+        .collect();
     let mut keep = Vec::with_capacity(candidates.len());
     let mut undecided = false;
+    let mut domain_undecided = false;
+    let mut left_out = LeftOut {
+        declared: 0,
+        conditions: 0,
+        words,
+    };
     for candidate in candidates {
-        let mut stays = true;
         let mut candidate_undecided = false;
+        let mut candidate_domain_undecided = false;
+        let mut stays = true;
         for (name, value) in candidate {
             let Some((_, declaration)) = declared.iter().find(|(seen, _)| seen == name) else {
                 continue;
@@ -447,41 +527,128 @@ pub(crate) fn check_solutions(
                 None => candidate_undecided = true,
             }
         }
+        let declared_keeps = stays;
+        if stays {
+            // The conditions are checked on the candidates the declaration keeps.
+            for (argument, kind) in &applicable {
+                match condition_verdict(ctx, argument, *kind, candidate, &unknowns) {
+                    Verdict::Broken => {
+                        stays = false;
+                        break;
+                    }
+                    Verdict::Holds | Verdict::Silent => {}
+                    Verdict::UndecidedConstant => candidate_undecided = true,
+                    Verdict::UndecidedDomain => candidate_domain_undecided = true,
+                }
+            }
+        }
+        if !declared_keeps {
+            left_out.declared += 1;
+        } else if !stays {
+            left_out.conditions += 1;
+        }
         keep.push(stays);
         undecided |= stays && candidate_undecided;
+        domain_undecided |= stays && candidate_domain_undecided;
     }
-    let left_out = keep.iter().filter(|stays| !**stays).count();
-    let kept = left_out < keep.len();
+    let kept = left_out.declared + left_out.conditions < keep.len();
     let mut warnings = Vec::new();
-    if left_out > 0 && kept {
+    if left_out.declared > 0 && kept {
         warnings.push(format!(
             "{} solution{} outside {} left out",
-            left_out,
-            if left_out == 1 { "" } else { "s" },
-            words.outside
+            left_out.declared,
+            if left_out.declared == 1 { "" } else { "s" },
+            left_out.words.outside
+        ));
+    }
+    if left_out.conditions > 0 && kept {
+        warnings.push(format!(
+            "{} solution{} left out where the equation is not real",
+            left_out.conditions,
+            if left_out.conditions == 1 { "" } else { "s" }
         ));
     }
     if undecided {
-        warnings.push(words.could_not_check());
+        warnings.push(left_out.words.could_not_check());
     }
-    let note = (left_out > 0 && !kept).then_some((left_out, words));
+    if domain_undecided {
+        warnings.push(DOMAIN_COULD_NOT_CHECK.into());
+    }
     Checked {
         keep,
-        note,
+        left_out: Some(left_out),
         warnings,
     }
 }
 
-/// The values of one unknown answered through the request's declaration of it (see
-/// [`check_solutions`]): the note when there is no value or none stays, else one result per survivor from
-/// `output` with the warnings joined — what is left out, what could not be checked, and the
-/// periodic text when one is given.
+/// The verdict of one realness condition at one candidate.
+enum Verdict {
+    /// The condition certainly holds.
+    Holds,
+    /// The condition is certainly broken: the candidate is left out.
+    Broken,
+    /// Undecided, the value holding a parameter: the candidate stays silently.
+    Silent,
+    /// Undecided, the value holding an arbitrary constant: the declaration's own handling.
+    UndecidedConstant,
+    /// Undecided otherwise — an integer parameter `@n1` above all: the candidate stays with
+    /// the domain warning.
+    UndecidedDomain,
+}
+
+/// The three-valued verdict of one condition at one candidate: the candidate's values
+/// substituted into the condition's argument in `ctx`, simplified, and queried by the kind's
+/// sign. A violation counts only when proved — a floating-point value near zero is not proof,
+/// and a zero radicand of an even root is allowed. An undecided value is classified by what
+/// it still holds: a parameter (a free name that is not an unknown) keeps the candidate
+/// silently, an arbitrary constant keeps the declaration's own handling, and anything else —
+/// an integer parameter `@n1`, which may violate the condition only for some members of a
+/// family — keeps it with the domain warning.
+fn condition_verdict(
+    ctx: &Context,
+    argument: &Ex,
+    kind: Kind,
+    candidate: &[(&str, &Ex)],
+    unknowns: &BTreeSet<&str>,
+) -> Verdict {
+    let constants: Vec<(Ex, Ex)> = candidate
+        .iter()
+        .map(|(name, value)| (ctx.symbol(name), (*value).clone()))
+        .collect();
+    let value = super::solve::substitute_constants(argument, &constants).simplify();
+    let (holds, broken) = match kind {
+        Kind::NonNegative => (value.is_nonnegative(), value.is_negative()),
+        Kind::Positive => (value.is_positive(), value.is_nonpositive()),
+    };
+    if broken == Some(true) {
+        return Verdict::Broken;
+    }
+    if holds == Some(true) {
+        return Verdict::Holds;
+    }
+    if holds_arbitrary_constant(&value) {
+        return Verdict::UndecidedConstant;
+    }
+    if holds_integer_parameter(&value) {
+        return Verdict::UndecidedDomain;
+    }
+    if holds_symbol(&value, |name| !unknowns.contains(name)) {
+        return Verdict::Silent;
+    }
+    Verdict::UndecidedDomain
+}
+
+/// The values of one unknown answered through the request's declaration of it and the
+/// equation's realness conditions (see [`check_solutions`]): the note when there is no value
+/// or none stays, else one result per survivor from `output` with the warnings joined — what
+/// is left out, what could not be checked, and the periodic text when one is given.
 pub(crate) fn declared_answer(
     ctx: &Context,
     settings: &EvalSettings,
     unknown: &str,
     values: Vec<Ex>,
     periodic: Option<&str>,
+    conditions: &[Condition],
     output: impl FnOnce(&str, &[Ex]) -> EngineResponse,
 ) -> EngineResponse {
     if values.is_empty() {
@@ -489,7 +656,7 @@ pub(crate) fn declared_answer(
     }
     let candidates: Vec<Vec<(&str, &Ex)>> =
         values.iter().map(|value| vec![(unknown, value)]).collect();
-    let checked = check_solutions(ctx, settings, &candidates);
+    let checked = check_solutions(ctx, settings, &candidates, conditions);
     checked.answer(periodic, |keep| {
         let kept: Vec<Ex> = values
             .into_iter()

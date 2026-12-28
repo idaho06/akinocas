@@ -1,7 +1,8 @@
 //! One module per engine operation. [`crate::engine`] dispatches a request
 //! to its operation's `run` (Check excepted: the engine builds the output from
 //! [`check::decide`]'s verdict); `calculus`, `matrix` and `integers` are passes of Simplify's walk,
-//! and [`declared`] checks solve's solutions against the request's declarations — none of them an
+//! [`conditions`] collects the conditions under which an equation is real, and [`declared`]
+//! checks solve's solutions against them and the request's declarations — none of them an
 //! operation of its own. `lists` and [`iterates`] evaluate the command-valued forms
 //! (the list generators, `solve`, `factor`, `expand`, `maximize` and `minimize`) before an
 //! operation maps over an expression; `commands` holds `solve` with `factor` and `expand`, and
@@ -24,6 +25,7 @@ pub(crate) mod check;
 pub(crate) mod commands;
 pub(crate) mod complex;
 pub(crate) mod complex_args;
+pub(crate) mod conditions;
 pub(crate) mod declared;
 pub(crate) mod divergence;
 pub(crate) mod expand;

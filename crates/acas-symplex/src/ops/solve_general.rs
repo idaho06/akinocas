@@ -4,10 +4,11 @@
 //! keeps the unknown inside an angle function is solved with symplex's general solver, each
 //! family presented as one `unknown = value` result; any other equation answers what
 //! [`super::solve`] answers, with a warning when that answer lists only the principal
-//! solutions. A solution outside what the request declares for the unknown is left out and
-//! counted in the message (see [`super::declared`]). With an interval, the solution set is
-//! intersected with the window and listed ascending, one result per solution. One equation
-//! only: a system, an inequality and `≠` are refused.
+//! solutions. A solution outside what the request declares for the unknown, or where the typed
+//! equation is not real for an unknown declared real or narrower, is left out and counted in
+//! the message (see [`super::declared`], [`super::conditions`]). With an interval, the solution
+//! set is intersected with the window and listed ascending, one result per solution. One
+//! equation only: a system, an inequality and `≠` are refused.
 
 use std::cmp::Ordering;
 
@@ -25,6 +26,7 @@ use crate::context::{declare_except, declare_forced, free_names, math, new_conte
 use crate::present::contains_sym;
 
 use super::angle_scale::AngleScale;
+use super::conditions::{self, Condition};
 use super::declared::{Declared, complex_for, declared_answer};
 use super::families;
 use super::solve::{
@@ -111,7 +113,16 @@ pub(crate) fn run(
         (ctx, Ok(general)) if readable(&general.solutions) => {
             let (values, _) = family_values(&ctx, &general, expr)?;
             *analysis = Some(prepared);
-            declared_answer(&ctx, settings, unknown, values, None, solution_output)
+            let conditions = conditions::of(expr, &[unknown]);
+            declared_answer(
+                &ctx,
+                settings,
+                unknown,
+                values,
+                None,
+                &conditions,
+                solution_output,
+            )
         }
         (_, Err(SymplexError::NoSolution { .. })) => {
             *analysis = Some(prepared);
@@ -239,9 +250,10 @@ fn solve_in_interval(
 ) -> EngineResponse {
     let window = window_context(expr, equation_ast, unknown, lower, upper, settings)?;
     check_limits(&window.lo_ex, &window.hi_ex)?;
+    let conditions = conditions::of(expr, &[unknown]);
     match list_solutions(expr, unknown, &window, IntervalKind::Closed)? {
         Some(values) if values.len() > MAX_INTERVAL_SOLUTIONS => Err(too_many_solutions()),
-        Some(values) => listed_answer(&window, unknown, values, settings),
+        Some(values) => listed_answer(&window, unknown, values, settings, &conditions),
         // symplex does not enumerate very many solutions, so "not known" gives way to the
         // too-many refusal when the families show that this is why.
         None if interval_holds_too_many(
@@ -285,19 +297,22 @@ fn solve_in_declared(
         // The window holds the range; the declaration can ask for an integer too. Too many
         // to list falls through to the families, like a set symplex cannot list.
         Some(values) if values.len() <= MAX_INTERVAL_SOLUTIONS => {
-            listed_answer(&window, unknown, values, settings).map(Some)
+            let conditions = conditions::of(expr, &[unknown]);
+            listed_answer(&window, unknown, values, settings, &conditions).map(Some)
         }
         _ => Ok(None),
     }
 }
 
 /// The listed solutions of a window answered: one result per solution, cut by what the
-/// request declares for the unknown, or the no-solutions note when none stays.
+/// request declares for the unknown and by the equation's realness conditions, or the
+/// no-solutions note when none stays.
 fn listed_answer(
     window: &Window,
     unknown: &str,
     values: Vec<Ex>,
     settings: &EvalSettings,
+    conditions: &[Condition],
 ) -> EngineResponse {
     declared_answer(
         &window.ctx,
@@ -305,6 +320,7 @@ fn listed_answer(
         unknown,
         values,
         None,
+        conditions,
         interval_results,
     )
 }
