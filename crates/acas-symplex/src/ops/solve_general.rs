@@ -90,7 +90,11 @@ pub(crate) fn run(
     match general_solution(expr, &equation_ast, unknown, settings, periodic)? {
         (ctx, Ok(general)) => {
             let (values, _) = family_values(&ctx, &general, expr)?;
-            declared_answer(&ctx, settings, unknown, values, None, solution_output)
+            if values.is_empty() {
+                no_solutions()
+            } else {
+                declared_answer(&ctx, settings, unknown, values, None, solution_output)
+            }
         }
         (_, Err(SymplexError::NoSolution { .. })) => no_solutions(),
         (_, Err(_)) => solve_answer(expr, &vars, settings),
