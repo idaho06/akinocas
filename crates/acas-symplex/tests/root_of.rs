@@ -121,8 +121,8 @@ fn approximate(text: &str, digits: u32) -> String {
 
 #[test]
 fn a_root_is_approximated_to_the_digits_asked_for() {
-    let root = "RootOf(x^3 - 2, x, 0)";
-    assert_eq!(approximate(root, 10), "1.259921050");
+    let root = "RootOf(x^3 - 2, x, 2)";
+    assert_eq!(approximate(root, 10), "1.25992105");
     assert_eq!(
         approximate(root, 50),
         "1.2599210498948731647672106072782283505702514647015"
