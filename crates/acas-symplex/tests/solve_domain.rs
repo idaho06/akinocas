@@ -5,7 +5,7 @@
 mod common;
 use common::*;
 
-use acas_engine::{EngineOp, EngineOutput, EvalSettings, SimplifyOptions};
+use acas_engine::{AngleUnit, EngineOp, EngineOutput, EvalSettings, SimplifyOptions};
 use acas_expr::{Name, print_canonical};
 
 /// The solutions as canonical texts, then the note, then the warning.
@@ -202,4 +202,93 @@ fn a_domain_that_cannot_be_listed_is_warned_about() {
     let (_, _, warning) = solve("tan(x) - tan(x) >= 0", &[], &[]);
     let warning = warning.expect("a warning");
     assert!(warning.contains(UNCHECKED), "{warning}");
+}
+
+fn assert_answer(text: &str, assumptions: &[&str], expected: &[&str]) {
+    let (results, _, _) = solve(text, &["x"], assumptions);
+    assert_eq!(results, expected, "{text} {assumptions:?}");
+}
+
+#[test]
+fn an_identity_names_the_excluded_values() {
+    for (text, answer) in [
+        ("x/x = 1", "x = piecewise(@1, @1 /= 0)"),
+        ("(x-1)/(x-1) = 1", "x = piecewise(@1, @1 - 1 /= 0)"),
+        ("1/(x-1) = 1/(x-1)", "x = piecewise(@1, @1 - 1 /= 0)"),
+        ("x/x = (x-1)/(x-1)", "x = piecewise(@1, @1*(@1 - 1) /= 0)"),
+        ("ln(x) - ln(x) = 0", "x = piecewise(@1, @1 /= 0)"),
+        ("a/(x-a) - a/(x-a) = 0", "x = piecewise(@1, @1 - a /= 0)"),
+    ] {
+        assert_answer(text, &[], &[answer]);
+    }
+    assert_answer("x/x = 1", &["x real"], &["x = piecewise(@1, @1 /= 0)"]);
+}
+
+#[test]
+fn a_periodic_exclusion_is_written_as_its_condition() {
+    let (results, _, _) = solve("tan(x)/tan(x) = 1", &[], &[]);
+    let [answer] = results.as_slice() else {
+        panic!("{results:?}");
+    };
+    assert!(answer.starts_with("x = piecewise(@1, "), "{answer}");
+    assert!(
+        answer.contains("tan(@1)") && answer.ends_with("/= 0)"),
+        "{answer}"
+    );
+}
+
+#[test]
+fn an_identity_read_over_the_reals_answers_its_range() {
+    assert_answer("ln(x) - ln(x) = 0", &["x real"], &["x > 0"]);
+    assert_answer("sqrt(x) - sqrt(x) = 0", &["x real"], &["x >= 0"]);
+    assert_answer("sqrt(x) - sqrt(x) = 0", &[], &["x = @1"]);
+    assert_answer(
+        "ln(x) - ln(x) + (x-1)/(x-1) = 1",
+        &["x real"],
+        &["0 < x < 1", "x > 1"],
+    );
+}
+
+#[test]
+fn an_identity_with_nothing_to_exclude_is_every_value() {
+    assert_answer("x = x", &[], &["x = @1"]);
+    assert_answer("1/(x^2+1) = 1/(x^2+1)", &[], &["x = @1"]);
+}
+
+#[test]
+fn general_solve_and_a_nested_solve_answer_the_same() {
+    let (results, _, _) = general("x/x = 1", None);
+    assert_eq!(results, ["x = piecewise(@1, @1 /= 0)"]);
+    let op = EngineOp::Simplify {
+        expr: typed("solve(x/x = 1, x)"),
+        options: SimplifyOptions::default(),
+    };
+    assert_eq!(answer(op, &[]).0, ["[x = piecewise(@1, @1 /= 0)]"]);
+}
+
+#[test]
+fn degree_mode_leaves_the_arbitrary_constant_alone() {
+    let degrees = EvalSettings {
+        angle_unit: AngleUnit::Degree,
+        ..EvalSettings::default()
+    };
+    let solved = |text: &str| -> Vec<String> {
+        let op = EngineOp::Solve {
+            expr: typed(text),
+            vars: vec![Name::new("x")],
+        };
+        let output = run(op, degrees.clone()).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+        output.results.iter().map(print_canonical).collect()
+    };
+    assert_eq!(solved("x/x = 1"), ["x = piecewise(@1, @1 /= 0)"]);
+    // The angle stays as typed: no factor of pi enters the condition.
+    let results = solved("(sin(x)+1/2)/(sin(x)+1/2) = 1");
+    assert_eq!(results, ["x = piecewise(@1, sin(@1) + 1/2 /= 0)"]);
+}
+
+#[test]
+fn a_parametric_system_names_its_condition() {
+    let (results, _, warning) = solve("[x/x = y, y = 1]", &["x", "y"], &[]);
+    assert_eq!(results, ["[x = @1, y = 1]"]);
+    assert_eq!(warning.as_deref(), Some("holds only where @1 /= 0"));
 }
