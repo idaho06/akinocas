@@ -324,6 +324,8 @@ fn a_condition_the_answer_does_not_show_is_warned_about() {
     assert_holds_only_where("x = 1 + a/a", &["x"], &["x = 2"], "a /= 0");
     // A power is nonzero exactly where its base is.
     assert_holds_only_where("(a x - a)/a^2 = 0", &["x"], &["x = 1"], "a /= 0");
+    // Nor does a constant factor move where a value vanishes.
+    assert_holds_only_where("x/(2a) = 1", &["x"], &["x = 2*a"], "a /= 0");
 }
 
 #[test]
@@ -334,6 +336,9 @@ fn a_system_an_identity_and_inequalities_warn_too() {
     assert_holds_only_where("x + 1/a - 1/a > 0", &["x"], &["x > 0"], "a /= 0");
     let chain = "[x + 1/a - 1/a > 0, x < 5]";
     assert_holds_only_where(chain, &["x"], &["0 < x < 5"], "a /= 0");
+    let region = "[x + y <= 1 + 1/a - 1/a, x >= 0, y >= 0]";
+    let corners = ["[x = 0, y = 0]", "[x = 0, y = 1]", "[x = 1, y = 0]"];
+    assert_holds_only_where(region, &["x", "y"], &corners, "a /= 0");
 }
 
 #[test]
