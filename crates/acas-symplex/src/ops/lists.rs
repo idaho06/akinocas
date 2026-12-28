@@ -138,8 +138,9 @@ pub(crate) fn evaluate_generators(
         Expr::Node(head, children) => {
             if let Head::Fn(name) = &head {
                 let value = match name.as_str() {
-                    "vector" => eval_vector(&children, settings, warnings)?,
-                    "iterate" => super::iterates::eval_iterate(&children, settings, warnings)?,
+                    name @ ("vector" | "iterate") => {
+                        eval_generator(name, &children, settings, EvalMode::Exact, warnings)?
+                    }
                     _ => None,
                 };
                 if let Some(value) = value {
@@ -150,6 +151,36 @@ pub(crate) fn evaluate_generators(
         }
         leaf => Ok(leaf),
     })
+}
+
+/// The value of the generator call `name` (`vector`, `iterate` or `iterates`); `None` leaves
+/// the call as it is. The warnings of a call that has a value go to `warnings`, at most
+/// [`MAX_ADDED_WARNINGS`] distinct ones: a generator over many values can produce one warning
+/// per value, and the output names only the first few. `mode` matters to `iterates` alone.
+fn eval_generator(
+    name: &str,
+    children: &[Expr],
+    settings: &EvalSettings,
+    mode: EvalMode,
+    warnings: &mut Vec<String>,
+) -> Result<Option<Expr>, EngineError> {
+    let mut collected = Vec::new();
+    let value = match name {
+        "vector" => eval_vector(children, settings, &mut collected)?,
+        "iterate" => super::iterates::eval_iterate(children, settings, &mut collected)?,
+        "iterates" => super::iterates::eval_iterates(children, settings, mode, &mut collected)?,
+        _ => None,
+    };
+    if value.is_some() {
+        let mut seen = BTreeSet::new();
+        warnings.extend(
+            collected
+                .into_iter()
+                .filter(|warning| seen.insert(warning.clone()))
+                .take(MAX_ADDED_WARNINGS),
+        );
+    }
+    Ok(value)
 }
 
 /// Whether `expr` has a list generator or command function node anywhere.
@@ -207,12 +238,8 @@ fn walk(
             None
         } else {
             match name.as_str() {
-                "vector" => eval_vector(children, settings, &mut remarks.warnings)?,
-                "iterate" => {
-                    super::iterates::eval_iterate(children, settings, &mut remarks.warnings)?
-                }
-                "iterates" => {
-                    super::iterates::eval_iterates(children, settings, mode, &mut remarks.warnings)?
+                name @ ("vector" | "iterate" | "iterates") => {
+                    eval_generator(name, children, settings, mode, &mut remarks.warnings)?
                 }
                 "solve" => super::commands::eval_solve(children, settings, bound, remarks)?,
                 "factor" => super::commands::eval_factor(children, settings)?,
@@ -244,7 +271,7 @@ fn walk(
 /// unchanged — when the arguments have another shape or a bound or step does not reduce to an
 /// exact number. A binder inside `e` that binds `k` is evaluated once before the loop (see
 /// [`evaluate_inner_binders`]). The warnings the elements' simplifications collect go to
-/// `warnings`, at most [`MAX_ADDED_WARNINGS`] distinct ones.
+/// `warnings`.
 fn eval_vector(
     children: &[Expr],
     settings: &EvalSettings,
@@ -270,10 +297,7 @@ fn eval_vector(
         return Ok(Some(list_node(Vec::new())));
     }
     let count = capped_count(&count, "vector", "element")?;
-    // The call's own warnings, capped when they join `warnings`: a bail-out or an error
-    // discards them with the call's evaluation.
-    let mut collected = Vec::new();
-    let Some(body) = evaluate_inner_binders(body, var, settings, &mut collected) else {
+    let Some(body) = evaluate_inner_binders(body, var, settings, warnings) else {
         return Ok(None);
     };
     let mut elements = Vec::with_capacity(count);
@@ -282,10 +306,9 @@ fn eval_vector(
         let substituted = substitute(&body, &[(Expr::Sym(var.clone()), rational_literal(&value))]);
         // The element is simplified, which evaluates the body at each
         // value (`x^1` folds to `x`), so the operation mapping over the list sees plain entries.
-        elements.push(simplify_one(&substituted, settings, &mut collected)?);
+        elements.push(simplify_one(&substituted, settings, warnings)?);
         value += &step;
     }
-    push_capped(warnings, collected);
     Ok(Some(list_node(elements)))
 }
 
@@ -346,19 +369,6 @@ pub(crate) fn simplify_one(
         super::simplify::simplify_collect(expr, &SimplifyOptions::default(), settings)?;
     warnings.extend(collected);
     Ok(result)
-}
-
-/// The distinct warnings of one command call, at most [`MAX_ADDED_WARNINGS`], appended to
-/// `warnings`: a generator over many values can produce one warning per value, and the output
-/// names only the first few distinct ones.
-pub(crate) fn push_capped(warnings: &mut Vec<String>, added: Vec<String>) {
-    let mut seen = BTreeSet::new();
-    warnings.extend(
-        added
-            .into_iter()
-            .filter(|warning| seen.insert(warning.clone()))
-            .take(MAX_ADDED_WARNINGS),
-    );
 }
 
 /// `body` with every binder on `var` evaluated, walking bottom-up (children first): a node whose

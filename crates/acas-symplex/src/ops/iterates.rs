@@ -20,16 +20,15 @@ use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
 use super::lists::{
-    EvalMode, MAX_ELEMENTS, capped_count, evaluate_inner_binders, list_node, push_capped,
-    reduce_number, simplify_one,
+    EvalMode, MAX_ELEMENTS, capped_count, evaluate_inner_binders, list_node, reduce_number,
+    simplify_one,
 };
 use super::simplify::numeric_value;
 
 /// `iterate(f, x, x0, n)`: the `n`-th term of `x0, f(x0), f(f(x0)), …` — one expression, not a
 /// list; `n = 0` is `x0`. `None` — the call stays unchanged — when the arguments do not have
 /// its shape or `n` does not reduce to a non-negative integer; past the cap it is refused like
-/// `iterates` (see [`step_count`]). The terms' simplification warnings go to `warnings`, at
-/// most [`MAX_ADDED_WARNINGS`](super::lists::MAX_ADDED_WARNINGS) distinct ones.
+/// `iterates` (see [`step_count`]). The terms' simplification warnings go to `warnings`.
 pub(crate) fn eval_iterate(
     children: &[Expr],
     settings: &EvalSettings,
@@ -41,15 +40,13 @@ pub(crate) fn eval_iterate(
     let Some(steps) = step_count(count, "iterate", settings)? else {
         return Ok(None);
     };
-    let mut collected = Vec::new();
-    let Some(body) = evaluate_inner_binders(body, var, settings, &mut collected) else {
+    let Some(body) = evaluate_inner_binders(body, var, settings, warnings) else {
         return Ok(None);
     };
-    let mut term = simplify_one(start, settings, &mut collected)?;
+    let mut term = simplify_one(start, settings, warnings)?;
     for _ in 0..steps {
-        term = next_term(&body, var, &term, settings, &mut collected)?;
+        term = next_term(&body, var, &term, settings, warnings)?;
     }
-    push_capped(warnings, collected);
     Ok(Some(term))
 }
 
@@ -58,7 +55,7 @@ pub(crate) fn eval_iterate(
 /// earlier one, the repeating term included as the last element (see [`eval_iterates_open`]).
 /// `None` — the call stays unchanged — when the arguments do not have its shape or the count
 /// does not reduce to a non-negative integer. The terms' simplification warnings go to
-/// `warnings`, at most [`MAX_ADDED_WARNINGS`](super::lists::MAX_ADDED_WARNINGS) distinct ones.
+/// `warnings`.
 pub(crate) fn eval_iterates(
     children: &[Expr],
     settings: &EvalSettings,
@@ -68,21 +65,15 @@ pub(crate) fn eval_iterates(
     let Some((body, var, start, count)) = iter_args(children) else {
         return Ok(None);
     };
-    let mut collected = Vec::new();
-    let value = match count {
+    match count {
         Some(count) => {
             let Some(steps) = step_count(count, "iterates", settings)? else {
                 return Ok(None);
             };
-            iterate_terms(body, var, start, steps, settings, &mut collected)?.map(list_node)
+            Ok(iterate_terms(body, var, start, steps, settings, warnings)?.map(list_node))
         }
-        None => eval_iterates_open(body, var, start, settings, mode, &mut collected)?,
-    };
-    // A call that stays unchanged discards the warnings its evaluation collected.
-    if value.is_some() {
-        push_capped(warnings, collected);
+        None => eval_iterates_open(body, var, start, settings, mode, warnings),
     }
-    Ok(value)
 }
 
 /// The `(body, var, start, count)` arguments of an `iterate`/`iterates` call: `count` is `None`
