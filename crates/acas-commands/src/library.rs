@@ -726,10 +726,42 @@ fn function_topics() -> &'static BTreeMap<String, Vec<&'static Topic>> {
     })
 }
 
-/// The hint for the calls of `text` whose names a library topic defines as a function and
-/// the context does not know: one sentence per name, in the order the calls appear, joined
-/// by `; `. A sentence names every topic that defines the function, in catalog order, as its
-/// path in the Library menu. `None` when no call names a library function.
+/// Names that are no library function themselves but stand for the library functions a
+/// student likely means, each name with the functions it stands for. A call of an alias
+/// gets the hint of those functions instead of a product or definition warning.
+const ALIASES: &[(&str, &[&str])] = &[("fit", &["fit_line", "fit_poly"])];
+
+/// The functions `name` stands for, when it is an alias in [`ALIASES`]; `None` otherwise.
+fn alias_functions(name: &str) -> Option<&'static [&'static str]> {
+    ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == name)
+        .map(|(_, functions)| *functions)
+}
+
+/// The menu paths of `topics`, each `Library ▸ area ▸ title`, joined by ` or ` as the hint
+/// sentences read them.
+fn topic_paths(topics: &[&Topic]) -> String {
+    let mut paths = String::new();
+    for (position, topic) in topics.iter().enumerate() {
+        if position == 0 {
+            paths.push_str("Library ▸ ");
+        } else {
+            paths.push_str(" or Library ▸ ");
+        }
+        paths.push_str(&topic.area);
+        paths.push_str(" ▸ ");
+        paths.push_str(&topic.title);
+    }
+    paths
+}
+
+/// The hint for the calls of `text` whose names a library topic defines as a function, or
+/// that stand for such functions as an alias ([`ALIASES`]), and the context does not know:
+/// one sentence per name, in the order the calls appear, joined by `; `. A sentence names
+/// every topic that defines the function, in catalog order, as its path in the Library menu;
+/// an alias's sentence names the functions it stands for and the topics that define them,
+/// naming a shared topic once. `None` when no call names a library function or an alias.
 fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
     let calls = unknown_calls(text, ctx);
     if calls.is_empty() {
@@ -738,21 +770,41 @@ fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
     let topics = function_topics();
     let mut sentences: Vec<String> = Vec::new();
     for call in &calls {
+        if let Some(functions) = alias_functions(&call.name) {
+            let mut alias_topics: Vec<&Topic> = Vec::new();
+            for &function in functions {
+                let Some(defined_in) = topics.get(function) else {
+                    continue;
+                };
+                for &topic in defined_in {
+                    if !alias_topics.contains(&topic) {
+                        alias_topics.push(topic);
+                    }
+                }
+            }
+            if alias_topics.is_empty() {
+                continue;
+            }
+            let names = functions
+                .iter()
+                .map(|function| format!("`{function}`"))
+                .collect::<Vec<_>>()
+                .join(" or ");
+            let pronoun = if functions.len() == 1 { "it" } else { "them" };
+            sentences.push(format!(
+                "did you mean the function {names}? Load {pronoun} from {}",
+                topic_paths(&alias_topics)
+            ));
+            continue;
+        }
         let Some(topics) = topics.get(&call.name) else {
             continue;
         };
-        let mut sentence = format!("did you mean the function `{}`? Load it from ", call.name);
-        for (position, topic) in topics.iter().enumerate() {
-            if position == 0 {
-                sentence.push_str("Library ▸ ");
-            } else {
-                sentence.push_str(" or Library ▸ ");
-            }
-            sentence.push_str(&topic.area);
-            sentence.push_str(" ▸ ");
-            sentence.push_str(&topic.title);
-        }
-        sentences.push(sentence);
+        sentences.push(format!(
+            "did you mean the function `{}`? Load it from {}",
+            call.name,
+            topic_paths(topics)
+        ));
     }
     (!sentences.is_empty()).then(|| sentences.join("; "))
 }
@@ -762,20 +814,21 @@ fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
 pub struct CallWarnings {
     /// The calls read as a product, for a line that parses.
     pub product: Vec<String>,
-    /// What shows whether or not the line parses: the topics that define a called name, then
-    /// the definition offered for a call of several arguments.
+    /// What shows whether or not the line parses: the topics that define a called name or
+    /// the functions it aliases, then the definition offered for a call of several arguments.
     pub hint: Vec<String>,
 }
 
 /// The warnings about the unknown calls of `text`, one sentence per distinct name in order of
 /// appearance. `bound` is a variable given apart from the text (an MCP calculus tool's) that
 /// counts as the variable of an enclosing `diff`/`int`/`lim` call (see [`product_calls`]). A
-/// name a library topic defines is only told where to load it from.
+/// name a library topic defines as a function, or that aliases such functions, is only told
+/// where to load from.
 pub fn call_warnings(ctx: &ParseContext, text: &str, bound: Option<&str>) -> CallWarnings {
     let topics = function_topics();
     let (definitions, products): (Vec<_>, Vec<_>) = product_calls(text, ctx, bound)
         .into_iter()
-        .filter(|call| !topics.contains_key(&call.name))
+        .filter(|call| !topics.contains_key(&call.name) && alias_functions(&call.name).is_none())
         .partition(|call| call.several);
     CallWarnings {
         product: products.iter().map(ToString::to_string).collect(),
