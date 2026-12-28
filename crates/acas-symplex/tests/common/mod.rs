@@ -109,10 +109,10 @@ pub fn answer(op: EngineOp, settings: EvalSettings) -> Answer {
 }
 
 /// The one result of a response that shows its input back unsolved, and warns that it does.
-pub fn echoed(response: acas_engine::EngineResponse) -> String {
+pub fn echoed(response: EngineResponse) -> String {
     let output = response.expect("an echo");
     let warning = output.warning.unwrap_or_default();
     assert!(warning.starts_with("could not solve"), "{warning:?}");
     assert_eq!(output.results.len(), 1, "{:?}", output.results);
-    acas_expr::print_canonical(&output.results[0])
+    print_canonical(&output.results[0])
 }

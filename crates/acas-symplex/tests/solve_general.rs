@@ -224,12 +224,7 @@ fn an_echoed_equation_keeps_the_warning_of_solve() {
         let plain = plain_solve(EvalSettings::default(), text);
         assert_eq!(out.results, plain.results, "{text}");
         assert_eq!(out.warning, plain.warning, "{text}");
-        assert!(
-            out.warning
-                .unwrap_or_default()
-                .starts_with("could not solve"),
-            "{text}"
-        );
+        echoed(Ok(out));
     }
 }
 

@@ -21,7 +21,7 @@ use crate::present::{infinity, present};
 use super::conditions::{cut_by_domain, domain_sets, has_conditions, with_parameter_conditions};
 use super::declared::{Declared, could_not_check_domain, range_relation};
 use super::simplify::joined_options;
-use super::solve::{no_solutions, solution_entry, unknown_of};
+use super::solve::{echo, no_solutions, solution_entry, unknown_of};
 
 /// The context for solving relations in `unknown`: a fresh context where the unknown is real
 /// whatever the domain setting says, unless the request declares it itself (positive,
@@ -110,7 +110,7 @@ pub(crate) fn cut_pieces(set: &SetEx, declaration: Option<&Declared>, ctx: &Cont
 /// [`echo`]). An answer given without the range cut into it warns that not every solution was
 /// checked against it, when the declaration narrows the unknown (see
 /// [`Declared::could_not_check_warning`]); a domain condition symplex cannot list is skipped
-/// with the domain warning (see [`domain_sets`]); the echo carries none.
+/// with the domain warning (see [`domain_sets`]); the echo carries only its own warning.
 pub(crate) fn solve_inequality(
     expr: &Expr,
     vars: &[Name],
@@ -219,19 +219,6 @@ pub(crate) fn pieces_answer(
 /// One interval end converted back and presented.
 fn end(e: &Ex) -> Result<Expr, EngineError> {
     Ok(present(from_ex(e)?))
-}
-
-/// The warning of what is shown back unsolved, so it does not read as an answer.
-const UNSOLVED_WARNING: &str =
-    "could not solve this; it is shown unsolved, which does not mean there are no solutions";
-
-/// What Solve could not solve, shown back as the one result with [`UNSOLVED_WARNING`].
-pub(crate) fn echo(expr: &Expr) -> EngineResponse {
-    Ok(EngineOutput {
-        results: vec![expr.clone()],
-        note: None,
-        warning: Some(UNSOLVED_WARNING.into()),
-    })
 }
 
 /// The symbolic linear attempt where symplex left the inequality unevaluated, else the echo:

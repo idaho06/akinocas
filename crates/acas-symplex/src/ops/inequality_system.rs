@@ -18,10 +18,9 @@ use crate::context::{free_names, to_ex};
 
 use super::conditions::{cut_by_domain, domain_sets, intersect_all, with_parameter_conditions};
 use super::declared::Declared;
-use super::inequality::{
-    SetPieces, cut_pieces, echo, pieces_answer, relation_context, relation_set,
-};
+use super::inequality::{SetPieces, cut_pieces, pieces_answer, relation_context, relation_set};
 use super::simplify::joined_options;
+use super::solve::echo;
 use super::solve::{NE_REFUSAL, SYSTEM_INEQUALITY_REFUSAL};
 
 /// Solves a lone chain `a < x < b` (any of the four kinds) as a relation system of one item,

@@ -698,16 +698,6 @@ fn a_trigonometric_quartic_gives_readable_solutions() {
 
 #[test]
 fn an_equation_with_no_readable_roots_is_echoed() {
-    let op = EngineOp::Solve {
-        expr: typed("sin(x)^3 + cos(x) = 1/3"),
-        vars: vec![Name::new("x")],
-    };
-    let out = run(op, EvalSettings::default()).expect("solve");
-    let results: Vec<String> = out.results.iter().map(print_canonical).collect();
-    assert_eq!(results, ["sin(x)^3 + cos(x) - 1/3 = 0"]);
-    assert!(
-        out.warning
-            .unwrap_or_default()
-            .starts_with("could not solve")
-    );
+    let response = run_in(EvalSettings::default(), "sin(x)^3 + cos(x) = 1/3", &["x"]);
+    assert_eq!(echoed(response), "sin(x)^3 + cos(x) - 1/3 = 0");
 }

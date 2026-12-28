@@ -1069,9 +1069,22 @@ fn echo_entry(equation_ast: &Equation, equation_ex: &Ex, var: &Ex) -> Result<Exp
     }
 }
 
+/// The warning of what is shown back unsolved, so it does not read as an answer.
+const UNSOLVED_WARNING: &str =
+    "could not solve this; it is shown unsolved, which does not mean there are no solutions";
+
+/// What Solve could not solve, shown back as the one result with [`UNSOLVED_WARNING`].
+pub(crate) fn echo(expr: &Expr) -> EngineResponse {
+    Ok(EngineOutput {
+        results: vec![expr.clone()],
+        note: None,
+        warning: Some(UNSOLVED_WARNING.into()),
+    })
+}
+
 /// The echo of an unsolvable equation as the only result, not an error (see [`echo_entry`]).
 fn echo_response(equation_ast: &Equation, equation_ex: &Ex, var: &Ex) -> EngineResponse {
-    super::inequality::echo(&echo_entry(equation_ast, equation_ex, var)?)
+    echo(&echo_entry(equation_ast, equation_ex, var)?)
 }
 
 /// The polynomial echo of `equation_ex = 0` in `var` (see [`echo_entry`]): `Some` of the entry
