@@ -26,7 +26,6 @@ use crate::context::{declare_except, declare_forced, free_names, math, new_conte
 use crate::present::contains_sym;
 
 use super::angle_scale::AngleScale;
-use super::conditions::{self, Condition};
 use super::declared::{Declared, complex_for, declared_answer};
 use super::families;
 use super::solve::{
@@ -113,16 +112,7 @@ pub(crate) fn run(
         (ctx, Ok(general)) if readable(&general.solutions) => {
             let (values, _) = family_values(&ctx, &general, expr)?;
             *analysis = Some(prepared);
-            let conditions = conditions::of(expr, &[unknown]);
-            declared_answer(
-                &ctx,
-                settings,
-                unknown,
-                values,
-                None,
-                &conditions,
-                solution_output,
-            )
+            declared_answer(&ctx, settings, unknown, values, None, expr, solution_output)
         }
         (_, Err(SymplexError::NoSolution { .. })) => {
             *analysis = Some(prepared);
@@ -250,10 +240,9 @@ fn solve_in_interval(
 ) -> EngineResponse {
     let window = window_context(expr, equation_ast, unknown, lower, upper, settings)?;
     check_limits(&window.lo_ex, &window.hi_ex)?;
-    let conditions = conditions::of(expr, &[unknown]);
     match list_solutions(expr, unknown, &window, IntervalKind::Closed)? {
         Some(values) if values.len() > MAX_INTERVAL_SOLUTIONS => Err(too_many_solutions()),
-        Some(values) => listed_answer(&window, unknown, values, settings, &conditions),
+        Some(values) => listed_answer(&window, unknown, values, settings, expr),
         // symplex does not enumerate very many solutions, so "not known" gives way to the
         // too-many refusal when the families show that this is why.
         None if interval_holds_too_many(
@@ -297,8 +286,7 @@ fn solve_in_declared(
         // The window holds the range; the declaration can ask for an integer too. Too many
         // to list falls through to the families, like a set symplex cannot list.
         Some(values) if values.len() <= MAX_INTERVAL_SOLUTIONS => {
-            let conditions = conditions::of(expr, &[unknown]);
-            listed_answer(&window, unknown, values, settings, &conditions).map(Some)
+            listed_answer(&window, unknown, values, settings, expr).map(Some)
         }
         _ => Ok(None),
     }
@@ -312,7 +300,7 @@ fn listed_answer(
     unknown: &str,
     values: Vec<Ex>,
     settings: &EvalSettings,
-    conditions: &[Condition],
+    expr: &Expr,
 ) -> EngineResponse {
     declared_answer(
         &window.ctx,
@@ -320,7 +308,7 @@ fn listed_answer(
         unknown,
         values,
         None,
-        conditions,
+        expr,
         interval_results,
     )
 }

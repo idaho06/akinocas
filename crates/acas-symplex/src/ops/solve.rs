@@ -24,7 +24,6 @@ use symplex::expr::Ex;
 use symplex::polysys::{LinearSolution, linsolve, solve_system_ex};
 
 use super::angle_scale::AngleScale;
-use super::conditions::{self, Condition};
 use super::declared::{Declared, check_solutions, declared_answer};
 use crate::context::{
     declare, declare_except, declare_forced, free_names, from_ex, has_free_variable, math,
@@ -450,14 +449,13 @@ pub(crate) fn solve_equation(
     // The roots against the request's own declaration of the unknown and the equation's
     // realness conditions (see [`super::declared`], [`super::conditions`]).
     let periodic = is_periodic(&simplified, unknown).then_some(periodic_warning);
-    let conditions = conditions::of(expr, &[unknown]);
     let response = declared_answer(
         ctx,
         settings,
         unknown,
         roots,
         periodic,
-        &conditions,
+        expr,
         solution_output,
     );
     // Hand the built equation to the special-values analysis (see
@@ -724,7 +722,6 @@ fn solve_system(
     }
     let input = build_system(system, asked, vars, settings)?;
     let unknowns: Vec<&str> = input.unknowns.iter().map(String::as_str).collect();
-    let conditions = conditions::of(system, &unknowns);
     let ctx = &input.ctx;
     let equations = &input.equations;
     let var_exs = &input.var_exs;
@@ -733,7 +730,7 @@ fn solve_system(
     let reversed = input.reversed_var_exs();
     if let Ok(solution) = linsolve(equations, &reversed) {
         let inconsistent = matches!(&solution, LinearSolution::Inconsistent);
-        let response = linear_solution(ctx, &unknowns, var_exs, solution, settings, &conditions);
+        let response = linear_solution(ctx, &unknowns, var_exs, solution, settings, system);
         // Hand the built system to the special-values analysis (see
         // [`super::special_values::solve_warning`]), which reads this very system instead of
         // building the request again.
@@ -758,7 +755,7 @@ fn solve_system(
         .iter()
         .map(|solution| pair_solution(&unknowns, solution))
         .collect::<Result<Vec<_>, EngineError>>()?;
-    let checked = check_solutions(ctx, settings, &candidates, &conditions);
+    let checked = check_solutions(ctx, settings, &candidates, system);
     checked.answer(None, |keep| {
         let results = candidates
             .iter()
@@ -822,7 +819,7 @@ fn linear_solution(
     var_exs: &[Ex],
     solution: LinearSolution,
     settings: &EvalSettings,
-    conditions: &[Condition],
+    system: &Expr,
 ) -> EngineResponse {
     let (pairs, free) = match solution {
         LinearSolution::Unique(pairs) => (pairs, Vec::new()),
@@ -842,8 +839,10 @@ fn linear_solution(
     }
     let candidates: Vec<Vec<(&str, &Ex)>> =
         vec![values.iter().map(|(name, value)| (*name, value)).collect()];
-    let checked = check_solutions(ctx, settings, &candidates, conditions);
+    let checked = check_solutions(ctx, settings, &candidates, system);
     checked.answer(None, |_| {
+        // The one candidate holds every value and stays whenever this runs — the note
+        // intercepts the left-out case — so all the values are emitted.
         let entries = values
             .iter()
             .map(|(name, value)| Ok(presented_entry(name, clean_value(ctx, value)?)))
