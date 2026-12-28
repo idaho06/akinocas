@@ -28,8 +28,8 @@ use super::angle_scale::AngleScale;
 use super::declared::{Declared, complex_for, declared_answer};
 use super::families;
 use super::solve::{
-    self, Equation, equation, is_periodic, is_vector, no_solutions, refuse_held_list,
-    solution_output, substitute_constants, unknown_of,
+    self, Equation, equation, holds_internal_symbol, is_periodic, is_vector, no_solutions,
+    refuse_held_list, solution_output, substitute_constants, unknown_of,
 };
 
 /// What this operation adds to the engine's capabilities: the operation itself.
@@ -53,8 +53,8 @@ const MAX_INTERVAL_SOLUTIONS: usize = 1000;
 /// Without one, a periodic equation whose unknown declares a range with two finite ends lists
 /// the solutions in that range (see [`solve_in_declared`]); any other periodic equation gives
 /// its families through the declaration (see [`super::declared`]), and a non-periodic one what
-/// [`solve::run`] answers, as does a periodic one the general solver refuses (see
-/// [`solve_answer`]).
+/// [`solve::run`] answers, as does a periodic one whose families the general solver
+/// does not give or cannot write (see [`solve_answer`]).
 pub(crate) fn run(
     expr: &Expr,
     var: Option<&Name>,
@@ -88,7 +88,7 @@ pub(crate) fn run(
         return Ok(answer);
     }
     match general_solution(expr, &equation_ast, unknown, settings, periodic)? {
-        (ctx, Ok(general)) => {
+        (ctx, Ok(general)) if !general.solutions.iter().any(holds_internal_symbol) => {
             let (values, _) = family_values(&ctx, &general, expr)?;
             if values.is_empty() {
                 no_solutions()
@@ -97,7 +97,7 @@ pub(crate) fn run(
             }
         }
         (_, Err(SymplexError::NoSolution { .. })) => no_solutions(),
-        (_, Err(_)) => solve_answer(expr, &vars, settings),
+        _ => solve_answer(expr, &vars, settings),
     }
 }
 
@@ -318,7 +318,8 @@ fn window_context(
 /// tried again in the scaled unknown when symplex cannot list them as written (see
 /// [`AngleScale`]; the scale is positive, so the ends and their order stand). `None` when
 /// symplex cannot list them — whether that means too many or not known is the caller's to
-/// decide.
+/// decide. Solutions that can only be written with one of symplex's own symbols count as not
+/// listed.
 fn list_solutions(
     expr: &Expr,
     unknown: &str,
@@ -345,7 +346,7 @@ fn list_solutions(
             solutions = Some(scale.unscale(ctx, &values)?);
         }
     }
-    Ok(solutions)
+    Ok(solutions.filter(|values| !values.iter().any(holds_internal_symbol)))
 }
 
 /// The solutions of `equation_ex = 0` in the window from `lo_ex` to `hi_ex` of `kind`, when

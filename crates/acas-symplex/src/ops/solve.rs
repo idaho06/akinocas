@@ -468,7 +468,7 @@ fn found_roots(equation_ex: &Ex, var: &Ex) -> Result<Option<Vec<Ex>>, EngineErro
 }
 
 /// Whether a value mentions a symbol starting with `_`, a name no input can hold.
-fn holds_internal_symbol(value: &Ex) -> bool {
+pub(crate) fn holds_internal_symbol(value: &Ex) -> bool {
     from_ex(value).is_ok_and(|expr| {
         expr.any(|node| matches!(node, Expr::Sym(name) if name.as_str().starts_with('_')))
     })
