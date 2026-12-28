@@ -23,7 +23,7 @@ use std::collections::HashSet;
 
 use acas_engine::{Assumption, EngineOp, EngineOutput, Env, EvalSettings, VarDomain};
 use acas_expr::ast::BinderRole;
-use acas_expr::names::{is_list_generator, is_solve_function};
+use acas_expr::names::{ROOT_OF, is_list_generator, is_solve_function};
 use acas_expr::{Expr, Head, Name};
 
 use crate::engine::op_exprs;
@@ -245,7 +245,8 @@ fn rename_bound(expr: &Expr, from: &Name, to: &Name) -> Expr {
             let binds_from = expr.bound_variables().contains(&from);
             let inner_scope = binds_from
                 && (is_ranged_binder(expr)
-                    || matches!(head, Head::Fn(name) if is_solve_function(name.as_str())));
+                    || matches!(head, Head::Fn(name) | Head::Call(name)
+                        if is_solve_function(name.as_str()) || name.as_str() == ROOT_OF));
             Expr::Node(
                 head.clone(),
                 children

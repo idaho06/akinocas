@@ -45,7 +45,6 @@ use symplex::matrix::Matrix;
 use symplex::polysys::{LinearSolution, linsolve};
 
 use crate::context::{free_names, from_ex, math, new_context, to_ex};
-use crate::from_tree::ROOT_OF;
 use crate::ops::declared::{complex_for, holds_symbol};
 use crate::ops::evaluate_operands;
 use crate::ops::matrix::{is_matrix, matrix_arg};
@@ -54,6 +53,7 @@ use crate::ops::solve::{
     GENERIC_CALLS, Gate, PERIODIC_WARNING, SystemAnalysis, SystemInput, run as solve_run,
 };
 use crate::present::present;
+use acas_expr::names::ROOT_OF;
 
 /// The largest matrix the analysis reads in either direction; above it the work is not bounded
 /// well enough, so the warning falls back to the general wording.

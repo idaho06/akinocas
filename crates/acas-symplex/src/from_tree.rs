@@ -5,7 +5,7 @@
 //! cannot classify become `Opaque` nodes.
 
 use acas_expr::build::{func, node, sym};
-use acas_expr::names::{PIECEWISE_FUNCTION, TRANSPOSE_FUNCTION, is_builtin_function};
+use acas_expr::names::{PIECEWISE_FUNCTION, ROOT_OF, TRANSPOSE_FUNCTION, is_builtin_function};
 use acas_expr::{Expr, Head, Name, has_free_variable};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -13,9 +13,6 @@ use symplex::tree::ExprTree;
 
 use crate::ConvertError;
 use crate::to_tree::{BINOMIAL, BINOMIAL_HELD, PRODUCT_HELD, SUM_HELD};
-
-/// The function name of a `RootOf` node — the one place the string is spelled.
-pub(crate) const ROOT_OF: &str = "RootOf";
 
 /// Converts a symplex tree to an expression.
 ///

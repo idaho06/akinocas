@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use crate::EngineError;
 use acas_expr::ast::BinderRole;
+use acas_expr::names::ROOT_OF;
 use acas_expr::{Expr, Head, Name, build, free_variable_names, has_free_variable};
 use serde::{Deserialize, Serialize};
 
@@ -549,8 +550,10 @@ fn keeps_variable(head: &Head, arity: usize) -> bool {
         Head::Fn(name) => match name.as_str() {
             "sum" | "prod" | "lim" | "vector" | "solve" | "iterate" | "iterates" => true,
             "int" => arity == 4,
+            ROOT_OF => true,
             _ => false,
         },
+        Head::Call(name) => name.as_str() == ROOT_OF,
         _ => false,
     }
 }

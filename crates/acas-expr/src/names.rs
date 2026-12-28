@@ -445,6 +445,10 @@ pub fn is_piecewise_function(name: &str) -> bool {
     name == PIECEWISE_FUNCTION
 }
 
+/// The engine's function for one root of a polynomial: `RootOf(p, k)`, the variable of `p`
+/// being the only one it holds, or `RootOf(p, x, k)`. The variable is bound in `p`.
+pub const ROOT_OF: &str = "RootOf";
+
 /// Whether `name` is a calculus function ([`CALCULUS_FUNCTIONS`]): one that parses to a head
 /// of its own and binds a variable.
 pub fn is_calculus_function(name: &str) -> bool {
