@@ -15,13 +15,11 @@
 //! when the number of factors multiplied exceeds [`MAX_COMB_K`], and `perm(n, k)` is the
 //! falling factorial `n(n-1)…(n-k+1)`: `0` for `k > n` when `n` is a whole number, without computing
 //! anything, unevaluated for a `k` beyond [`MAX_COMB_K`], a negative `k` and a negative
-//! integer `n` (a negative non-integer `n` still has its falling factorial). `log(x, b)` with
-//! two arguments reducing to positive rationals, `b ≠ 1` and `x` an exact power `b^k` of its
-//! base, is the exponent `k` — negative when `x` and `b` lie on opposite sides of 1, zero for
-//! `x = 1` — found on the reduced numerators and denominators by repeated division, so the
-//! work stays bounded by the size of the arguments however close `b` is to 1; `log` is not one
-//! of the integer calls [`is_integer_call`] reports, and [`eval`] handles it apart from
-//! [`evaluator`].
+//! integer `n` (a negative non-integer `n` still has its falling factorial). `log(x, b)` of
+//! positive rationals with `b ≠ 1` and `x` an exact power `b^k` is the exponent `k` — zero for
+//! `x = 1`, negative on opposite sides of 1 — found by repeated multiplication, with the work
+//! bounded by the size of `x` however close `b` is to 1; `log` is not one of the integer calls
+//! [`is_integer_call`] reports, and [`eval`] handles it apart from [`evaluator`].
 
 use std::borrow::Cow;
 
@@ -243,14 +241,10 @@ fn falling_factorial(n: &BigRational, k: u64) -> BigRational {
 
 // ---------------------------------------------------------------- log
 
-/// `log(x, b)` with exactly two arguments reducing to positive rationals, `b ≠ 1` and `x` an
-/// exact power of `b`: the exponent `k` with `x = b^k`. `None` for any other shape — a wrong
-/// argument count, an argument holding a variable or not reducing to a positive rational, a
-/// base of 1, an `x` that is no exact power of `b` — so the call stays as typed.
+/// `log(x, b)` with two arguments reducing to positive rationals, `b ≠ 1` and `x` an exact
+/// power of `b`: the exponent `k` with `x = b^k`. `None` for any other shape, so the call
+/// stays as typed.
 fn eval_log(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
-    if children.len() != 2 {
-        return None;
-    }
     let numbers = reduce_numbers(children, settings)?;
     let [x, b] = numbers.as_slice() else {
         return None;
@@ -258,84 +252,38 @@ fn eval_log(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
     if x.numer().sign() != Sign::Plus || b.numer().sign() != Sign::Plus || b.numer() == b.denom() {
         return None;
     }
-    let k = exact_log(x, b)?;
-    Some(int_literal(k))
+    exact_log(x, b).map(int_literal)
 }
 
 /// The exponent `k` with `x = b^k` for positive rationals `x` and `b`, `b ≠ 1`, when `x` is an
-/// exact power of `b`; `None` otherwise. With `x = p/q` and `b = r/s` in lowest terms, `k > 0`
-/// means `p = r^k` and `q = s^k`, and `k < 0` means `p = s^|k|` and `q = r^|k|` — both sides
-/// reduced, since `gcd(r, s) = 1` implies `gcd(r^k, s^k) = 1`. The sign of `k` is fixed by
-/// which side of 1 `x` and `b` lie on, and the exponent is then found by repeated division of
-/// one numerator or denominator by its base, at most `log2` of that argument in steps, so the
-/// work is bounded by the size of the arguments however close `b` is to 1.
+/// exact power of `b`; `None` otherwise. Both are taken above 1 — each inverted when below 1,
+/// `k` negated when exactly one lies below 1 — and an accumulator multiplied by `b` walks up
+/// to `x`. With `x = p/q` and `b = r/s` in lowest terms the accumulator at step `k` is `r^k/s^k`,
+/// so once its numerator or denominator grows past `p` or `q` no later step reaches `x`: the
+/// work stays bounded by the size of `x` however close `b` is to 1.
 fn exact_log(x: &BigRational, b: &BigRational) -> Option<BigInt> {
-    let (p, q) = (x.numer(), x.denom());
-    let (r, s) = (b.numer(), b.denom());
-    if p == q {
-        // x = 1 (the fraction is reduced): b^0 = 1 for every base.
+    let one = BigRational::from_integer(BigInt::ONE);
+    if x == &one {
+        // b^0 = 1 for every base.
         return Some(BigInt::ZERO);
     }
-    // k > 0 exactly when x and b lie on the same side of 1. The bases for the numerator and
-    // the denominator swap when k < 0, since b^k = (1/b)^|k|.
-    let (a, c, negative) = if (r > s) == (p > q) {
-        (r, s, false)
-    } else {
-        (s, r, true)
-    };
-    // Find k ≥ 1 with p = a^k and q = c^k. Since b ≠ 1, at most one of a and c is 1, and the
-    // one above 1 determines k by repeated division.
-    let k = if a > &BigInt::ONE {
-        let k = power_exponent(p, a)?;
-        if k == 0 || !power_matches(q, c, k) {
+    // log_b(x) = log_{1/b}(1/x): each argument below 1 is inverted, and k negates when exactly
+    // one of the two is, so both end above 1.
+    let negative = (x > &one) != (b > &one);
+    let x = if x < &one { x.recip() } else { x.clone() };
+    let b = if b < &one { b.recip() } else { b.clone() };
+    let mut acc = one;
+    let mut k = BigInt::ZERO;
+    loop {
+        if acc == x {
+            return Some(if negative { -k } else { k });
+        }
+        if acc > x || acc.numer() > x.numer() || acc.denom() > x.denom() {
             return None;
         }
-        k
-    } else {
-        // a = 1, so c > 1: p = 1^k = 1 must hold, and q = c^k determines k.
-        if p != &BigInt::ONE {
-            return None;
-        }
-        let k = power_exponent(q, c)?;
-        if k == 0 {
-            return None;
-        }
-        k
-    };
-    let k = BigInt::from(k);
-    Some(if negative { -k } else { k })
-}
-
-/// Whether `n = base^k` for the given `k ≥ 1`: `base = 1` forces `n = 1` (and `1 = 1^k` holds
-/// for every `k`), otherwise `n` must be the `k`-th power of `base` (see [`power_exponent`]).
-fn power_matches(n: &BigInt, base: &BigInt, k: u64) -> bool {
-    if base == &BigInt::ONE {
-        n == &BigInt::ONE
-    } else {
-        power_exponent(n, base) == Some(k)
-    }
-}
-
-/// The `k ≥ 0` with `n = base^k`, found by repeated division — at most `log2(n)` steps for
-/// `base ≥ 2`, so the work is bounded by the size of `n` — or `None` when `n` is no power of
-/// `base`. `base = 1` gives `Some(0)` for `n = 1` and `None` otherwise.
-fn power_exponent(n: &BigInt, base: &BigInt) -> Option<u64> {
-    if n == &BigInt::ONE {
-        return Some(0);
-    }
-    if base == &BigInt::ONE {
-        return None;
-    }
-    let mut rest = n.clone();
-    let mut k: u64 = 0;
-    while rest > BigInt::ONE {
-        if &rest % base != BigInt::ZERO {
-            return None;
-        }
-        rest /= base;
+        acc *= &b;
         k += 1;
     }
-    Some(k)
 }
 
 // ---------------------------------------------------------------- helpers

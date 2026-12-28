@@ -196,9 +196,7 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             None => collected,
         });
     }
-    // The warnings the command walks collected join the operation's own; `approximate_simplified`
-    // has already merged its walk's warnings into the warning it returns, so its drain leaves
-    // nothing here.
+    // The warnings the command walks collected join the operation's own.
     warnings.append(&mut remarks.warnings);
     // The matrix calls whose answer is the one for general parameter values name the values to
     // check. Check is left out: it already says it cannot decide such a call.
@@ -480,8 +478,8 @@ fn evaluate_deferred(
 /// of a derivative: it is simplified as a Simplify request is, angle bracket included (see
 /// [`with_angle_bracket`]), the command calls the simplification kept are evaluated (Simplify's
 /// second phase, see [`evaluate_deferred`]), and that result is approximated. The simplification's
-/// warning stays on the answer, merged with the warnings the command walk collected in
-/// `remarks` — drained here, so the engine does not add them a second time.
+/// warning stays on the answer, joined with the warnings the command walks collected (see
+/// [`Remarks::take_warnings`]).
 fn approximate_simplified(
     expr: &Expr,
     digits: u32,
@@ -496,12 +494,11 @@ fn approximate_simplified(
         ops::lists::evaluate(&result, settings, EvalMode::Exact, remarks)
     })?;
     let result = ops::approximate::approximate(&simplified, digits, settings)?;
-    let mut collected = std::mem::take(&mut remarks.warnings);
-    collected.extend(warning);
+    remarks.warnings.extend(warning);
     Ok(EngineOutput {
         results: vec![result],
         note: None,
-        warning: ops::simplify::joined_warnings(&collected),
+        warning: remarks.take_warnings(),
     })
 }
 
