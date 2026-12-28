@@ -147,7 +147,7 @@ fn check_equality(
 /// `=`: a NaN side is undecided with [`UNDEFINED`] — symplex's equality holds on structurally
 /// identical values, NaN included, which would call `0/0 = 0/0` true. `Ex::equals` and
 /// `Equation::is_identity` decide; an identity that fails at a sample point is undecided with
-/// "depends on …", one they leave open is true when [`expands_to_zero`]. Undecided by the
+/// "depends on …", one they leave open is true when [`proves_zero`]. Undecided by the
 /// sides, the range may still prove the sides different throughout it (see [`by_range`]) —
 /// `=` is then false; the note stays otherwise.
 fn check_eq(
@@ -172,7 +172,7 @@ fn check_eq(
     if equal == Some(false) {
         return Ok(Verdict::False);
     }
-    if identity != Some(false) && expands_to_zero(expr, &difference, ctx) {
+    if identity != Some(false) && proves_zero(expr, &difference, ctx) {
         return Ok(Verdict::True);
     }
     if matches!(by_range(expr, settings), Some(Verdict::False)) {
@@ -217,20 +217,34 @@ fn check_cells(
     }
 }
 
-/// Whether `difference`, the left side of the trigonometric relation `expr` minus its right
-/// side, is `0` once its angle functions are expanded (see [`super::trig::expand`]). Symplex's
-/// equality test leaves open identities such as `sin(4x) = (4 sin(x) - 8 sin(x)^3) cos(x)`.
-/// Only a proof of equality counts: a difference that stays says nothing.
-fn expands_to_zero(expr: &Expr, difference: &Ex, ctx: &symplex::context::Context) -> bool {
-    let has_angle_function = expr.any(|node| {
-        matches!(node, Expr::Node(Head::Fn(name), _)
-            if ANGLE_FUNCTIONS.contains(&name.as_str()))
-    });
-    has_angle_function
-        && super::trig::expand(ctx, difference)
-            .expand()
-            .equals(&ctx.int(0))
-            == Some(true)
+/// Whether `difference`, the left side of the relation `expr` minus its right side, is proven
+/// `0`: as it stands or, with an angle function in the relation, once those are expanded (see
+/// [`super::trig::expand`]). Symplex's equality test leaves open identities of fractions such
+/// as `1/x + 1/y = (x + y)/(x y)` and of angles such as
+/// `sin(4x) = (4 sin(x) - 8 sin(x)^3) cos(x)`. Only a proof counts: a difference that stays
+/// says nothing.
+fn proves_zero(expr: &Expr, difference: &Ex, ctx: &symplex::context::Context) -> bool {
+    // Put over one denominator, the numerator vanishes and the denominator does not.
+    let vanishes = |value: &Ex| {
+        let (numerator, denominator) = value.together().as_numer_denom();
+        if numerator.simplify().expand().equals(&ctx.int(0)) != Some(true) {
+            return false;
+        }
+        let denominator = denominator.simplify();
+        denominator.is_zero() != Some(true)
+            && !matches!(
+                denominator.to_tree(),
+                ExprTree::NaN | ExprTree::ComplexInfinity
+            )
+    };
+    let has_angle_function = || {
+        expr.any(|node| {
+            matches!(node, Expr::Node(Head::Fn(name), _)
+                if ANGLE_FUNCTIONS.contains(&name.as_str()))
+        })
+    };
+    vanishes(difference)
+        || (has_angle_function() && vanishes(&super::trig::expand(ctx, difference)))
 }
 
 /// `≠`: with a list on either side, the negation of [`check_equality`]; an undecided `=` keeps
@@ -259,7 +273,7 @@ fn check_ne(
         return Ok(Verdict::Undecided(INFINITE.to_owned()));
     }
     if has_free_variable(expr) {
-        return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, settings));
+        return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, ctx, settings));
     }
     match lhs_ex.equals(&rhs_ex) {
         Some(true) => Ok(Verdict::False),
@@ -296,7 +310,7 @@ fn check_order(
         return Ok(Verdict::Undecided(INFINITE.to_owned()));
     }
     if has_free_variable(expr) {
-        return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, settings));
+        return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, ctx, settings));
     }
     let simplified = to_ex(ctx, expr)?.simplify();
     match simplified.to_tree() {
@@ -307,11 +321,17 @@ fn check_order(
 }
 
 /// What the declarations prove for a relation with a free variable: by the sign of the sides'
-/// difference `d` in the declared context, then by the declared range of the one free variable
+/// difference `d` in the declared context (zero by [`proves_zero`]), then by the declared range of the one free variable
 /// (see [`by_range`]); "could not decide" when neither proves the relation or its negation —
 /// only a `Some(true)` answer counts, a sign query's `Some(false)` may just mean the value is
 /// not real.
-fn decide_declared(expr: &Expr, lhs_ex: &Ex, rhs_ex: &Ex, settings: &EvalSettings) -> Verdict {
+fn decide_declared(
+    expr: &Expr,
+    lhs_ex: &Ex,
+    rhs_ex: &Ex,
+    ctx: &symplex::context::Context,
+    settings: &EvalSettings,
+) -> Verdict {
     let undecided = || Verdict::Undecided("could not decide".to_owned());
     let Expr::Node(head, _) = expr else {
         return undecided();
@@ -319,16 +339,20 @@ fn decide_declared(expr: &Expr, lhs_ex: &Ex, rhs_ex: &Ex, settings: &EvalSetting
     let d = (lhs_ex.clone() - rhs_ex.clone()).simplify();
     let positive = d.is_positive() == Some(true);
     let negative = d.is_negative() == Some(true);
+    let zero = !positive && !negative && proves_zero(expr, &d, ctx);
     // Certainly positive implies certainly nonnegative, and likewise negative and nonpositive.
-    let nonnegative = positive || d.is_nonnegative() == Some(true);
-    let nonpositive = negative || d.is_nonpositive() == Some(true);
+    let nonnegative = positive || zero || d.is_nonnegative() == Some(true);
+    let nonpositive = negative || zero || d.is_nonpositive() == Some(true);
     // What the sign of the difference proves for the head: the relation holds, or it fails.
     let (holds, fails) = match head {
         Head::Gt => (positive, nonpositive),
         Head::Ge => (nonnegative, negative),
         Head::Lt => (negative, nonnegative),
         Head::Le => (nonpositive, positive),
-        Head::Ne => (positive || negative, lhs_ex.equals(rhs_ex) == Some(true)),
+        Head::Ne => (
+            positive || negative,
+            zero || lhs_ex.equals(rhs_ex) == Some(true),
+        ),
         _ => (false, false),
     };
     if holds {
