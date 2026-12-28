@@ -7,15 +7,16 @@
 //! any error gives no warning.
 
 use acas_engine::{Domain, EvalSettings, SPECIAL_VALUE_WARNINGS};
+use acas_expr::names::is_number_function;
 use acas_expr::{Expr, Head, print_canonical};
-use num_bigint::{BigInt, Sign};
+use num_bigint::Sign;
 use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
 
 use super::simplify::{numeric_root, numeric_value, real_value};
 use crate::context::from_ex;
-use crate::present::{contains_sym, present};
+use crate::present::{contains_sym, is_half, present};
 
 /// The most points a warning names; symplex lists them in ascending order.
 pub(crate) const MAX_POLES: usize = 3;
@@ -106,30 +107,6 @@ pub(crate) fn pole_warning(
     ))
 }
 
-/// The built-in functions that take a number and never a list or a matrix: the
-/// elementary functions, the trigonometric, inverse trigonometric and hyperbolic
-/// ones, the rounding functions, the complex parts and the integer functions.
-/// `factorial` is its own head ([`Head::Factorial`]) and `sqrt` can sit in a power
-/// (see [`is_sqrt_exponent`]), so neither appears as a name here. Matrix functions
-/// and the functions that legitimately take a list are not here. The approximate
-/// walk keeps a call of one of these holding a list as typed, since no evaluation
-/// removes the list (see [`super::approximate`]).
-#[rustfmt::skip]
-pub(crate) const NUMBER_FUNCTIONS: &[&str] = &[
-    // elementary and rounding
-    "abs", "sqrt", "exp", "ln", "log", "sign", "floor", "ceil",
-    // trigonometric and inverse trigonometric
-    "sin", "cos", "tan", "cot", "sec", "csc",
-    "asin", "acos", "atan", "acot", "asec", "acsc",
-    // hyperbolic and inverse hyperbolic
-    "sinh", "cosh", "tanh", "coth", "sech", "csch",
-    "asinh", "acosh", "atanh", "acoth", "asech", "acsch",
-    // complex parts
-    "re", "im", "conj", "phase",
-    // integers
-    "mod", "gcd", "lcm", "comb", "perm",
-];
-
 /// The wrong-kind warnings for `results`: every result expression is walked, and a
 /// built-in function of one number left holding a list or matrix argument is named,
 /// as is a `vector`, `iterate` or `iterates` call left unevaluated whose bound or
@@ -154,9 +131,7 @@ fn collect_wrong_kind(expr: &Expr, warnings: &mut Vec<String>) {
         Head::Fn(name) => match name.as_str() {
             "vector" => vector_warnings(children, warnings),
             name @ ("iterate" | "iterates") => iterate_warnings(name, children, warnings),
-            name if NUMBER_FUNCTIONS.contains(&name) => {
-                number_argument_warnings(name, children, warnings)
-            }
+            name if is_number_function(name) => number_argument_warnings(name, children, warnings),
             _ => {}
         },
         Head::Factorial => number_argument_warnings("!", children, warnings),
@@ -209,9 +184,6 @@ fn sqrt_power_warning(children: &[Expr], warnings: &mut Vec<String>) {
 /// Whether `exp` is the literal exponent `1/2` or `-1/2`: the forms a power prints
 /// with as `sqrt`.
 fn is_sqrt_exponent(exp: &Expr) -> bool {
-    fn is_half(expr: &Expr) -> bool {
-        matches!(expr, Expr::Rational(q) if q.numer() == &BigInt::from(1) && q.denom() == &BigInt::from(2))
-    }
     match exp {
         Expr::Node(Head::Neg, inner) => matches!(inner.as_slice(), [e] if is_half(e)),
         _ => is_half(exp),

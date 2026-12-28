@@ -7,6 +7,7 @@ use acas_engine::{
 };
 use acas_expr::build::{add, div, func, mul, neg};
 use acas_expr::lexer::LexErrorKind;
+use acas_expr::names::is_number_function;
 use acas_expr::{Decimal, Expr, Head, Name, ParseErrorKind, parse_canonical, print_canonical};
 use num_bigint::Sign;
 use num_rational::BigRational;
@@ -302,13 +303,13 @@ fn walk_node(
 
 /// Whether a node with this head stays unevaluated holding a list argument, kept
 /// as typed: a function that takes a number
-/// ([`super::student_warnings::NUMBER_FUNCTIONS`]) and the factorial. No evaluation
+/// ([`is_number_function`]) and the factorial. No evaluation
 /// removes such a list, so valuing the node as a whole could only fail. A call that
 /// works on lists — a matrix function, say — is not kept: valuing it fails here,
 /// and the caller's simplify-first fallback evaluates it (see [`crate::engine`]).
 fn keeps_list_argument(head: &Head) -> bool {
     match head {
-        Head::Fn(name) => super::student_warnings::NUMBER_FUNCTIONS.contains(&name.as_str()),
+        Head::Fn(name) => is_number_function(name.as_str()),
         Head::Factorial => true,
         _ => false,
     }
