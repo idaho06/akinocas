@@ -453,8 +453,29 @@ pub(crate) fn solve_equation(
 }
 
 /// The roots of `equation_ex = 0`, empty when there is no solution. `None` when symplex
-/// refuses the equation and our own polynomial roots find none either.
+/// refuses the equation and our own polynomial roots find none either, or when the roots can
+/// only be written with one of symplex's own symbols.
 fn found_roots(equation_ex: &Ex, var: &Ex) -> Result<Option<Vec<Ex>>, EngineError> {
+    let readable = |roots: &Option<Vec<Ex>>| !roots.iter().flatten().any(holds_internal_symbol);
+    let roots = roots_as_written(equation_ex, var)?;
+    if readable(&roots) {
+        return Ok(roots);
+    }
+    // A half-angle substitution binds its `RootOf` roots to such a symbol; the simplified form
+    // of the equation is solved without it.
+    let roots = roots_as_written(&equation_ex.simplify(), var)?;
+    Ok(if readable(&roots) { roots } else { None })
+}
+
+/// Whether a value mentions a symbol starting with `_`, a name no input can hold.
+fn holds_internal_symbol(value: &Ex) -> bool {
+    from_ex(value).is_ok_and(|expr| {
+        expr.any(|node| matches!(node, Expr::Sym(name) if name.as_str().starts_with('_')))
+    })
+}
+
+/// [`found_roots`] of the equation in the form given.
+fn roots_as_written(equation_ex: &Ex, var: &Ex) -> Result<Option<Vec<Ex>>, EngineError> {
     let mut none_found = false;
     let roots = or_no_solution(
         || match equation_ex.solve(var) {
