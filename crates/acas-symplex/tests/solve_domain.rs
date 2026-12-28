@@ -322,6 +322,8 @@ fn a_condition_the_answer_does_not_show_is_warned_about() {
     assert_holds_only_where("x/a = 1", &["x"], &["x = a"], "a /= 0");
     assert_holds_only_where("x*sec(a) = 1", &["x"], &["x = cos(a)"], "cos(a) /= 0");
     assert_holds_only_where("x = 1 + a/a", &["x"], &["x = 2"], "a /= 0");
+    // A power is nonzero exactly where its base is.
+    assert_holds_only_where("(a x - a)/a^2 = 0", &["x"], &["x = 1"], "a /= 0");
 }
 
 #[test]

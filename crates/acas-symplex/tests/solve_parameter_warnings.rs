@@ -222,7 +222,6 @@ fn an_answer_that_shows_its_special_values_does_not_warn() {
         ("a x = 1", &["x"][..]),
         ("a x + b = c", &["x"]),
         ("v = u + a t", &["t"]),
-        ("x/a = 1", &["x"]),
         ("[a x+y=1, x+a y=b]", &["x", "y"]),
         // No parameter in the coefficient matrix.
         ("[x+y=a, x-y=b]", &["x", "y"]),
