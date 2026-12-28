@@ -1,11 +1,12 @@
-//! Solve: one entry per solution. Results are compared as canonical text.
+//! Solve: one entry per solution, and the messages a `solve` call inside an expression hands
+//! to the operation around it. Results are compared as canonical text.
 
 mod common;
 use common::*;
 
 use acas_engine::{
     Capability, Domain, Engine, EngineError, EngineOp, EngineOutput, EngineResponse, EvalSettings,
-    OpKind, SimplifyOptions,
+    FactorAmount, OpKind, SimplifyOptions,
 };
 use acas_expr::{Name, print_canonical};
 use acas_symplex::SymplexEngine;
@@ -604,4 +605,79 @@ fn an_unknown_outside_row_reduce_is_solved() {
         ),
         "x = 4"
     );
+}
+
+// ---- The messages of a solve inside an expression ----
+
+/// The warning and the note of `op` under `assumptions`.
+fn messages(op: EngineOp, assumptions: &[&str]) -> (Option<String>, Option<String>) {
+    let settings = EvalSettings {
+        assumptions: assumptions
+            .iter()
+            .map(|text| acas_engine::Assumption::parse(text).expect("assumption"))
+            .collect(),
+        ..EvalSettings::default()
+    };
+    let out = common::run(op, settings).unwrap_or_else(|e| panic!("{e:?}"));
+    (out.warning, out.note)
+}
+
+fn simplify_messages(text: &str, assumptions: &[&str]) -> (Option<String>, Option<String>) {
+    let op = EngineOp::Simplify {
+        expr: typed(text),
+        options: SimplifyOptions::default(),
+    };
+    messages(op, assumptions)
+}
+
+#[test]
+fn a_periodic_solve_inside_an_expression_keeps_its_warning() {
+    let expr = || typed("solve(sin(x) = 1/2, x)");
+    for op in [
+        EngineOp::Simplify {
+            expr: expr(),
+            options: SimplifyOptions::default(),
+        },
+        EngineOp::Expand {
+            expr: expr(),
+            vars: vec![],
+        },
+        EngineOp::Factor {
+            expr: expr(),
+            amount: FactorAmount::Rational,
+            vars: vec![],
+        },
+        EngineOp::Approximate {
+            expr: expr(),
+            digits: 10,
+        },
+    ] {
+        let name = format!("{op:?}");
+        assert_eq!(messages(op, &[]).0.as_deref(), Some(PERIODIC), "{name}");
+    }
+}
+
+#[test]
+fn two_periodic_solves_give_one_warning() {
+    let text = "[solve(sin(x) = 1/2, x), solve(cos(x) = 1/2, x)]";
+    assert_eq!(simplify_messages(text, &[]).0.as_deref(), Some(PERIODIC));
+}
+
+#[test]
+fn a_solve_inside_an_expression_counts_what_its_declaration_leaves_out() {
+    let (warning, _) = simplify_messages("solve(x^2 = 4, x)", &["x > 0"]);
+    assert_eq!(
+        warning.as_deref(),
+        Some("1 solution outside x > 0 left out")
+    );
+    let (_, note) = simplify_messages("solve(x^2 = 4, x)", &["x > 10"]);
+    assert_eq!(
+        note.as_deref(),
+        Some("No solutions with x > 10 (2 left out)")
+    );
+}
+
+#[test]
+fn a_complete_solve_inside_an_expression_is_silent() {
+    assert_eq!(simplify_messages("solve(x^2 = 4, x)", &[]), (None, None));
 }

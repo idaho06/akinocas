@@ -1089,6 +1089,16 @@ fn general_solve_lists_an_interval_and_solve_warns_of_the_rest() {
 }
 
 #[test]
+fn a_solve_inside_an_expression_warns_of_the_rest() {
+    let mut chat = Chat::new();
+    let text = chat.ok("simplify", json!({"expr": "solve(sin(x) = 1/2, x)"}));
+    assert!(
+        text.contains("warning: periodic equation: only its principal solutions are listed"),
+        "{text}"
+    );
+}
+
+#[test]
 fn general_solve_takes_an_entry_as_a_limit() {
     let mut chat = Chat::new();
     chat.ok("append", json!({"expr": "2*pi"}));
