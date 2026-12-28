@@ -1,5 +1,5 @@
 //! Evaluation of the integer function calls `mod`, `gcd`, `lcm`, `comb` and `perm` on exact
-//! numbers.
+//! numbers, and of the two-argument `log` on exact powers of its base.
 //!
 //! [`eval`] rewrites one call whose children are already evaluated, and [`evaluate`] walks a
 //! whole tree bottom-up with it: Simplify's walk calls [`eval`] on every node (see
@@ -15,7 +15,13 @@
 //! when the number of factors multiplied exceeds [`MAX_COMB_K`], and `perm(n, k)` is the
 //! falling factorial `n(n-1)…(n-k+1)`: `0` for `k > n` when `n` is a whole number, without computing
 //! anything, unevaluated for a `k` beyond [`MAX_COMB_K`], a negative `k` and a negative
-//! integer `n` (a negative non-integer `n` still has its falling factorial).
+//! integer `n` (a negative non-integer `n` still has its falling factorial). `log(x, b)` with
+//! two arguments reducing to positive rationals, `b ≠ 1` and `x` an exact power `b^k` of its
+//! base, is the exponent `k` — negative when `x` and `b` lie on opposite sides of 1, zero for
+//! `x = 1` — found on the reduced numerators and denominators by repeated division, so the
+//! work stays bounded by the size of the arguments however close `b` is to 1; `log` is not one
+//! of the integer calls [`is_integer_call`] reports, and [`eval`] handles it apart from
+//! [`evaluator`].
 
 use std::borrow::Cow;
 
@@ -34,9 +40,10 @@ use crate::context::all_names;
 /// call needing more stays unevaluated.
 pub(crate) const MAX_COMB_K: u64 = 1000;
 
-/// Replaces every evaluable integer call of `expr` by its value, walking bottom-up (children
-/// first); every other node keeps its shape with its children evaluated. `None` when no call
-/// was evaluable, so the caller keeps `expr` as it is instead of rebuilding it.
+/// Replaces every evaluable integer call and every evaluable two-argument `log` of `expr` by
+/// its value, walking bottom-up (children first); every other node keeps its shape with its
+/// children evaluated. `None` when no call was evaluable, so the caller keeps `expr` as it is
+/// instead of rebuilding it.
 pub(crate) fn evaluate(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
     match walk(expr, settings) {
         Cow::Owned(expr) => Some(expr),
@@ -66,13 +73,19 @@ fn walk<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a, Expr> {
     }
 }
 
-/// Evaluates one `mod`, `gcd`, `lcm`, `comb` or `perm` node of `expr` — its children are already
-/// evaluated — to its exact value; `None` for every other node and every call whose arguments
-/// do not fit its function's form. Infallible: a call that cannot be evaluated is not an error.
+/// Evaluates one `mod`, `gcd`, `lcm`, `comb`, `perm` or two-argument `log` node of `expr` — its
+/// children are already evaluated — to its exact value; `None` for every other node and every
+/// call whose arguments do not fit its function's form. Infallible: a call that cannot be
+/// evaluated is not an error. `log` is dispatched before [`evaluator`], so only a `log` node
+/// pays for the reduction of its arguments and [`is_integer_call`] stays unaffected.
 pub(crate) fn eval(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
     match expr {
         Expr::Node(Head::Fn(name), children) => {
-            evaluator(name.as_str()).and_then(|eval_call| eval_call(children, settings))
+            if name.as_str() == "log" {
+                eval_log(children, settings)
+            } else {
+                evaluator(name.as_str()).and_then(|eval_call| eval_call(children, settings))
+            }
         }
         _ => None,
     }
@@ -82,7 +95,8 @@ pub(crate) fn eval(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
 /// evaluated children, or `None` when the arguments do not fit.
 type EvalCall = fn(&[Expr], &EvalSettings) -> Option<Expr>;
 
-/// Whether `name` is one of the integer functions this module evaluates.
+/// Whether `name` is one of the integer functions this module evaluates through [`evaluator`]
+/// — `mod`, `gcd`, `lcm`, `comb`, `perm`, but not `log`, which [`eval`] handles separately.
 pub(crate) fn is_integer_call(name: &str) -> bool {
     evaluator(name).is_some()
 }
@@ -225,6 +239,104 @@ fn falling_factorial(n: &BigRational, k: u64) -> BigRational {
         numer *= n.numer() - n.denom() * BigInt::from(i);
     }
     BigRational::new(numer, n.denom().pow(u32::try_from(k).unwrap_or(u32::MAX)))
+}
+
+// ---------------------------------------------------------------- log
+
+/// `log(x, b)` with exactly two arguments reducing to positive rationals, `b ≠ 1` and `x` an
+/// exact power of `b`: the exponent `k` with `x = b^k`. `None` for any other shape — a wrong
+/// argument count, an argument holding a variable or not reducing to a positive rational, a
+/// base of 1, an `x` that is no exact power of `b` — so the call stays as typed.
+fn eval_log(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
+    if children.len() != 2 {
+        return None;
+    }
+    let numbers = reduce_numbers(children, settings)?;
+    let [x, b] = numbers.as_slice() else {
+        return None;
+    };
+    if x.numer().sign() != Sign::Plus || b.numer().sign() != Sign::Plus || b.numer() == b.denom()
+    {
+        return None;
+    }
+    let k = exact_log(x, b)?;
+    Some(int_literal(k))
+}
+
+/// The exponent `k` with `x = b^k` for positive rationals `x` and `b`, `b ≠ 1`, when `x` is an
+/// exact power of `b`; `None` otherwise. With `x = p/q` and `b = r/s` in lowest terms, `k > 0`
+/// means `p = r^k` and `q = s^k`, and `k < 0` means `p = s^|k|` and `q = r^|k|` — both sides
+/// reduced, since `gcd(r, s) = 1` implies `gcd(r^k, s^k) = 1`. The sign of `k` is fixed by
+/// which side of 1 `x` and `b` lie on, and the exponent is then found by repeated division of
+/// one numerator or denominator by its base, at most `log2` of that argument in steps, so the
+/// work is bounded by the size of the arguments however close `b` is to 1.
+fn exact_log(x: &BigRational, b: &BigRational) -> Option<BigInt> {
+    let (p, q) = (x.numer(), x.denom());
+    let (r, s) = (b.numer(), b.denom());
+    if p == q {
+        // x = 1 (the fraction is reduced): b^0 = 1 for every base.
+        return Some(BigInt::ZERO);
+    }
+    // k > 0 exactly when x and b lie on the same side of 1. The bases for the numerator and
+    // the denominator swap when k < 0, since b^k = (1/b)^|k|.
+    let (a, c, negative) = if (r > s) == (p > q) {
+        (r, s, false)
+    } else {
+        (s, r, true)
+    };
+    // Find k ≥ 1 with p = a^k and q = c^k. Since b ≠ 1, at most one of a and c is 1, and the
+    // one above 1 determines k by repeated division.
+    let k = if a > &BigInt::ONE {
+        let k = power_exponent(p, a)?;
+        if k == 0 || !power_matches(q, c, k) {
+            return None;
+        }
+        k
+    } else {
+        // a = 1, so c > 1: p = 1^k = 1 must hold, and q = c^k determines k.
+        if p != &BigInt::ONE {
+            return None;
+        }
+        let k = power_exponent(q, c)?;
+        if k == 0 {
+            return None;
+        }
+        k
+    };
+    let k = BigInt::from(k);
+    Some(if negative { -k } else { k })
+}
+
+/// Whether `n = base^k` for the given `k ≥ 1`: `base = 1` forces `n = 1` (and `1 = 1^k` holds
+/// for every `k`), otherwise `n` must be the `k`-th power of `base` (see [`power_exponent`]).
+fn power_matches(n: &BigInt, base: &BigInt, k: u64) -> bool {
+    if base == &BigInt::ONE {
+        n == &BigInt::ONE
+    } else {
+        power_exponent(n, base) == Some(k)
+    }
+}
+
+/// The `k ≥ 0` with `n = base^k`, found by repeated division — at most `log2(n)` steps for
+/// `base ≥ 2`, so the work is bounded by the size of `n` — or `None` when `n` is no power of
+/// `base`. `base = 1` gives `Some(0)` for `n = 1` and `None` otherwise.
+fn power_exponent(n: &BigInt, base: &BigInt) -> Option<u64> {
+    if n == &BigInt::ONE {
+        return Some(0);
+    }
+    if base == &BigInt::ONE {
+        return None;
+    }
+    let mut rest = n.clone();
+    let mut k: u64 = 0;
+    while rest > BigInt::ONE {
+        if &rest % base != BigInt::ZERO {
+            return None;
+        }
+        rest /= base;
+        k += 1;
+    }
+    Some(k)
 }
 
 // ---------------------------------------------------------------- helpers
