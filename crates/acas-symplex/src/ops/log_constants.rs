@@ -196,8 +196,29 @@ fn split_argument(
             }
             (Head::Pow, [base, power]) => {
                 if let Some(q) = numeric_value(power) {
+                    // An even power of a negative base is that power of its opposite.
+                    let even = q.is_integer() && q.numer().is_even();
+                    let negative =
+                        even && real_value(base, settings).is_some_and(|v| v < -SIGN_MARGIN);
+                    let opposite;
+                    let base = if negative {
+                        opposite = negated(base);
+                        &opposite
+                    } else {
+                        base
+                    };
                     return split_argument(base, &(exponent * q), powers, settings);
                 }
+            }
+            (Head::Fn(name), [inner]) if name.as_str() == "abs" => {
+                let value = real_value(inner, settings)?;
+                if value > SIGN_MARGIN {
+                    return split_argument(inner, exponent, powers, settings);
+                }
+                if value < -SIGN_MARGIN {
+                    return split_argument(&negated(inner), exponent, powers, settings);
+                }
+                return None;
             }
             (Head::Fn(name), [radicand]) if name.as_str() == "sqrt" => {
                 let half = BigRational::new(1.into(), 2.into());
