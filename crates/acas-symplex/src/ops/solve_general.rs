@@ -1,14 +1,16 @@
 //! General solve: every solution of one periodic equation, as families in an integer
 //! parameter, or the solutions in an interval — the limits given, or the range the request
 //! declares for the unknown when it has two finite ends. An equation whose simplified form
-//! keeps the unknown inside an angle function is solved with symplex's general solver, each
-//! family presented as one `unknown = value` result; any other equation answers what
-//! [`super::solve`] answers, with a warning when that answer lists only the principal
-//! solutions. A solution outside what the request declares for the unknown, or where the typed
-//! equation is undefined, or not real for an unknown declared real or narrower, is left out and counted in
-//! the message (see [`super::declared`], [`super::conditions`]). With an interval, the solution
-//! set is intersected with the window and listed ascending, one result per solution. One
-//! equation only: a system, an inequality and `≠` are refused.
+//! keeps the unknown inside an angle function, or — for a complex unknown — inside an
+//! exponential or hyperbolic function or in the exponent of a constant-base power, is solved
+//! with symplex's general solver, each family presented as one `unknown = value` result; any
+//! other equation answers what [`super::solve`] answers, with a warning when that answer lists
+//! only the principal solutions. A solution outside what the request declares for the unknown,
+//! or where the typed equation is undefined, or not real for an unknown declared real or
+//! narrower, is left out and counted in the message (see [`super::declared`],
+//! [`super::conditions`]). With an interval, the solution set is intersected with the window
+//! and listed ascending, one result per solution. One equation only: a system, an inequality
+//! and `≠` are refused.
 
 use std::cmp::Ordering;
 
@@ -29,8 +31,9 @@ use super::angle_scale::AngleScale;
 use super::declared::{Declared, complex_for, declared_answer};
 use super::families;
 use super::solve::{
-    self, Equation, SolveFindings, SystemAnalysis, equation, is_periodic, is_vector, no_solutions,
-    readable, refuse_held_list, single_analysis, solution_output, substitute_constants, unknown_of,
+    self, Equation, PeriodicWarnings, SolveFindings, SystemAnalysis, equation, is_periodic,
+    is_vector, no_solutions, readable, refuse_held_list, single_analysis, solution_output,
+    substitute_constants, unknown_of,
 };
 
 /// What this operation adds to the engine's capabilities: the operation itself.
@@ -41,9 +44,15 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 /// The refusal of anything but one equation.
 const ONE_EQUATION: &str = "general solve takes one equation; use solve";
 
-/// The warning of an answer that lists only the principal solutions of a periodic equation.
+/// The warning of an answer that lists only the principal solutions of a periodic equation
+/// with an angle function involving the unknown: an interval lists the other, real, solutions.
 const PRINCIPAL_ONLY_WARNING: &str = "periodic equation: only its principal solutions are \
                                      listed; give an interval to list the others";
+
+/// The warning of an answer that lists only the principal solutions of an equation periodic
+/// only through the complex-domain cases: an interval lists real solutions only, so it is not
+/// suggested.
+const COMPLEX_ONLY_WARNING: &str = "only the principal solutions are listed";
 
 /// The most solutions an interval answer lists.
 const MAX_INTERVAL_SOLUTIONS: usize = 1000;
@@ -184,7 +193,9 @@ fn prepare(
 }
 
 /// The equation prepared for the general solver (see [`prepare`]), complex when
-/// [`complex_for`] the unknown; `None` when it is not periodic in the unknown.
+/// [`complex_for`] the unknown; `None` when it is not periodic in the unknown (see
+/// [`is_periodic`]: an angle function always, the complex-periodic functions and
+/// constant-base powers when the unknown is complex).
 fn periodic_equation(
     expr: &Expr,
     equation_ast: &Equation,
@@ -193,7 +204,7 @@ fn periodic_equation(
 ) -> Result<Option<(Context, Ex)>, EngineError> {
     let complex = complex_for(settings, unknown);
     let (ctx, simplified) = prepare(expr, equation_ast, unknown, settings, complex)?;
-    Ok(is_periodic(&simplified, unknown).then_some((ctx, simplified)))
+    Ok(is_periodic(&simplified, unknown, complex).then_some((ctx, simplified)))
 }
 
 /// Runs the general solver on the `periodic` equation (see [`solve_as_written`]), and on its
@@ -523,16 +534,27 @@ fn one_equation(expr: &Expr) -> Result<Equation<'_>, EngineError> {
 }
 
 /// Solve's own answer for a periodic equation the general solver refuses, with this
-/// operation's own periodic text (see [`PRINCIPAL_ONLY_WARNING`]) in place of Solve's. The
-/// input is one equation, so [`solve::solve_equation`] answers what [`solve::run`] would and
-/// hands over its own built system to `analysis`.
+/// operation's own periodic texts in place of Solve's: [`PRINCIPAL_ONLY_WARNING`] when an
+/// angle function involves the unknown, [`COMPLEX_ONLY_WARNING`] when the equation is periodic
+/// only through the complex-domain cases. The input is one equation, so
+/// [`solve::solve_equation`] answers what [`solve::run`] would and hands over its own built
+/// system to `analysis`.
 fn solve_answer(
     expr: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
     findings: &mut SolveFindings,
 ) -> EngineResponse {
-    solve::solve_equation(expr, vars, settings, PRINCIPAL_ONLY_WARNING, findings)
+    solve::solve_equation(
+        expr,
+        vars,
+        settings,
+        PeriodicWarnings {
+            angle: PRINCIPAL_ONLY_WARNING,
+            complex_only: COMPLEX_ONLY_WARNING,
+        },
+        findings,
+    )
 }
 
 /// The cleaned family values of a general solution and the integer parameter they are

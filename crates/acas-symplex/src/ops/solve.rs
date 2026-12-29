@@ -47,6 +47,25 @@ pub(crate) const GENERIC_CALLS: [&str; 4] = ["rank", "nullspace", "row_reduce", 
 pub(crate) const PERIODIC_WARNING: &str =
     "periodic equation: only its principal solutions are listed; try General solve";
 
+/// The functions whose call with the unknown inside makes an equation periodic in the complex
+/// domain: the exponential and the hyperbolic functions, each periodic with an imaginary
+/// period. `e^x` reads as `exp(x)` in the converted tree (symplex canonicalises `e^x` to
+/// `exp(x)`), and `coth`, `sech`, `csch` read as their reciprocal forms over `tanh`, `cosh`,
+/// `sinh`, so the plain hyperbolics cover them.
+pub(crate) const COMPLEX_PERIODIC_FUNCTIONS: [&str; 7] =
+    ["exp", "sinh", "cosh", "tanh", "coth", "sech", "csch"];
+
+/// The warnings of a periodic equation's partial answer, by the kind of periodicity: an
+/// equation with an angle function involving the unknown carries the interval advice (an
+/// interval lists real solutions), one periodic only through the complex-domain cases does
+/// not.
+pub(crate) struct PeriodicWarnings {
+    /// The warning when an angle function involves the unknown.
+    pub(crate) angle: &'static str,
+    /// The warning when the equation is periodic only through the complex-domain cases.
+    pub(crate) complex_only: &'static str,
+}
+
 /// The refusal of `≠`, on its own or among the relations of a system.
 pub(crate) const NE_REFUSAL: &str = "solving ≠ is not available yet";
 
@@ -128,7 +147,7 @@ pub(crate) fn run_with_analysis(
             [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
                 solve_system(&vector_equation(lhs, rhs)?, asked, vars, settings, findings)
             }
-            _ => solve_equation(expr, vars, settings, PERIODIC_WARNING, findings),
+            _ => solve_equation(expr, vars, settings, solve_periodic_warnings(), findings),
         },
         // A lone relation between vectors holds element by element, like a vector equation.
         Expr::Node(head, children) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge) => {
@@ -140,10 +159,18 @@ pub(crate) fn run_with_analysis(
                     settings,
                     findings,
                 ),
-                _ => solve_equation(expr, vars, settings, PERIODIC_WARNING, findings),
+                _ => solve_equation(expr, vars, settings, solve_periodic_warnings(), findings),
             }
         }
-        _ => solve_equation(expr, vars, settings, PERIODIC_WARNING, findings),
+        _ => solve_equation(expr, vars, settings, solve_periodic_warnings(), findings),
+    }
+}
+
+/// Solve's own periodic warnings: the same text for every kind of periodicity.
+fn solve_periodic_warnings() -> PeriodicWarnings {
+    PeriodicWarnings {
+        angle: PERIODIC_WARNING,
+        complex_only: PERIODIC_WARNING,
     }
 }
 
@@ -404,8 +431,8 @@ pub(crate) fn single_analysis(
 /// solved in a scaled unknown where that applies (see [`scaled_roots`]), and otherwise echoed
 /// as one result entry instead of an error (see [`echo_entry`]).
 /// Solutions of an equation that is periodic in the unknown (see [`is_periodic`])
-/// are only the principal ones, and carry `periodic_warning` — Solve's own text, or General
-/// solve's own when it falls back here.
+/// are only the principal ones, and carry the matching text of `periodic_warnings` — Solve's
+/// own text, or General solve's own when it falls back here, each by the kind of periodicity.
 /// An equation with exactly one `abs` call in the real domain keeps the unknown real (see
 /// [`build_equation`]), so symplex solves both branches; every root is checked against the
 /// equation (see [`checked_abs_roots`]).
@@ -413,7 +440,7 @@ pub(crate) fn solve_equation(
     expr: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
-    periodic_warning: &str,
+    periodic_warnings: PeriodicWarnings,
     findings: &mut SolveFindings,
 ) -> EngineResponse {
     // A lone inequality is solved piece by piece, not as an equation.
@@ -461,7 +488,14 @@ pub(crate) fn solve_equation(
     };
     // The roots against the request's own declaration of the unknown and the equation's
     // conditions (see [`super::declared`], [`super::conditions`]).
-    let periodic = is_periodic(&simplified, unknown).then_some(periodic_warning);
+    let complex = super::declared::complex_for(settings, unknown);
+    let periodic = if angle_periodic(&simplified, unknown) {
+        Some(periodic_warnings.angle)
+    } else if is_periodic(&simplified, unknown, complex) {
+        Some(periodic_warnings.complex_only)
+    } else {
+        None
+    };
     let response = declared_answer(
         settings,
         unknown,
@@ -574,16 +608,46 @@ pub(crate) fn solution_output(unknown: &str, values: &[Ex]) -> EngineResponse {
 }
 
 /// Whether an equation is periodic in the unknown: its simplified form `simplified` (`l - r`)
-/// has the unknown inside a call of one of the [`ANGLE_FUNCTIONS`]. So
-/// `x + sin(x)^2 + cos(x)^2 - 2`, which simplifies to `x - 1`, is not periodic. A form that
-/// does not convert back reads as not periodic.
-pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
+/// has the unknown inside a call of one of the [`ANGLE_FUNCTIONS`] or, when `complex` (the
+/// complex domain or a complex declaration of the unknown), inside one of the
+/// [`COMPLEX_PERIODIC_FUNCTIONS`] or in the exponent of a power whose base does not hold the
+/// unknown. So `x + sin(x)^2 + cos(x)^2 - 2`, which simplifies to `x - 1`, is not periodic,
+/// and `x^2` and `x^x` are not periodic in the complex domain either — their bases hold the
+/// unknown. A form that does not convert back reads as not periodic.
+pub(crate) fn is_periodic(simplified: &Ex, unknown: &str, complex: bool) -> bool {
     from_ex(simplified).is_ok_and(|expr| {
-        expr.any(|node| {
-            matches!(node, Expr::Node(Head::Fn(name), arguments)
-                if ANGLE_FUNCTIONS.contains(&name.as_str())
-                    && arguments.iter().any(|argument| contains_sym(argument, unknown)))
-        })
+        unknown_inside_functions(&expr, unknown, &ANGLE_FUNCTIONS)
+            || (complex
+                && (unknown_inside_functions(&expr, unknown, &COMPLEX_PERIODIC_FUNCTIONS)
+                    || unknown_in_constant_base_exponent(&expr, unknown)))
+    })
+}
+
+/// Whether the simplified form has the unknown inside a call of one of the [`ANGLE_FUNCTIONS`]
+/// alone — the periodicity an interval lists the other, real, solutions of.
+fn angle_periodic(simplified: &Ex, unknown: &str) -> bool {
+    from_ex(simplified).is_ok_and(|expr| unknown_inside_functions(&expr, unknown, &ANGLE_FUNCTIONS))
+}
+
+/// Whether `expr` has the unknown inside a call of one of `functions`.
+fn unknown_inside_functions(expr: &Expr, unknown: &str, functions: &[&str]) -> bool {
+    expr.any(|node| {
+        matches!(node, Expr::Node(Head::Fn(name), arguments)
+            if functions.contains(&name.as_str())
+                && arguments.iter().any(|argument| contains_sym(argument, unknown)))
+    })
+}
+
+/// Whether `expr` has the unknown in the exponent of a power whose base does not hold it —
+/// `2^x`, not `x^2` or `x^x`: a constant base raised to the unknown is periodic in the
+/// complex domain, a base that holds the unknown is not.
+fn unknown_in_constant_base_exponent(expr: &Expr, unknown: &str) -> bool {
+    expr.any(|node| match node {
+        Expr::Node(Head::Pow, sides) => match sides.as_slice() {
+            [base, exponent] => contains_sym(exponent, unknown) && !contains_sym(base, unknown),
+            _ => false,
+        },
+        _ => false,
     })
 }
 
