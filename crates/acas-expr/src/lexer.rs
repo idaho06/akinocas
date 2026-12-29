@@ -126,9 +126,8 @@ pub enum LexErrorKind {
     /// `²` or `³` followed by another superscript, `^` or `!`: `x²³`, `x²^3`, `x²!`.
     #[error("a superscript power cannot be followed by another power or `!`")]
     AmbiguousSuperscript,
-    /// Three or more adjacent `!` (`n!!!`): two adjacent marks are the double factorial, so a
-    /// longer run reads ambiguously between the nestings `(n!!)!` and `(n!)!!` and needs
-    /// parentheses to say which one is meant. Span: the whole run of marks.
+    /// Three or more adjacent `!` (`n!!!`): ambiguous between the nestings `(n!!)!` and
+    /// `(n!)!!`, so parentheses must say which is meant. Span: the whole run of marks.
     #[error(
         "three or more adjacent `!` are ambiguous: use parentheses, as in `(n!!)!` or `(n!)!!`"
     )]
@@ -789,9 +788,8 @@ impl<'a> Lexer<'a> {
             '\u{2260}' => TokenKind::Ne,
             '^' => TokenKind::Caret,
             '!' => {
-                // A maximal run of adjacent `!` marks: one is the factorial, two are the double
-                // factorial; three or more are refused, since the run reads ambiguously between
-                // the nestings and only parentheses can say which one is meant.
+                // Eats the whole run of adjacent `!` marks so an error span covers it all: one
+                // mark is the factorial, two the double factorial, three or more ambiguous.
                 let mut marks = 1;
                 while self.eat('!') {
                     marks += 1;

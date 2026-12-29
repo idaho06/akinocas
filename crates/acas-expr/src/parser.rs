@@ -1219,11 +1219,11 @@ impl<'a> Parser<'a> {
 
     /// The run of postfix tokens after a primary of span `span`: each '!' wraps the operand on
     /// its left in `Factorial`, each '!!' in `Head::DoubleFactorial`, each '`' in
-    /// `Head::Transpose` (a relation as the operand is refused), the
-    /// tokens applying in the order they appear — `A!` is `Factorial(A)` and ``A!` `` is
-    /// `transpose(Factorial(A))`. Every consumed token adds a nesting level that stays
-    /// counted until the run ends, so the 101st token of a run is `TooDeep` on its own span.
-    /// Returns the wrapped expression with the span it covers, the postfix tokens included.
+    /// `Head::Transpose` (a relation as the operand is refused), the tokens applying in the
+    /// order they appear — `A!` is `Factorial(A)` and ``A!` `` is `transpose(Factorial(A))`.
+    /// Every consumed token adds a nesting level that stays counted until the run ends, so the
+    /// 101st token of a run is `TooDeep` on its own span. Returns the wrapped expression with
+    /// the span it covers, the postfix tokens included.
     fn postfix_ops(
         &mut self,
         expr: Expr,
@@ -1751,9 +1751,9 @@ fn unexpected_token(span: Range<usize>) -> ParseError {
     }
 }
 
-/// Whether a token can start an implicit factor (M1): a number, a name, `(`, `[` or `#n`. The previous
-/// token always ends an operand (number, name, `)`, `]`, `!`, `!!` or `` ` ``), because `product` only gets
-/// here after a complete factor.
+/// Whether a token can start an implicit factor (M1): a number, a name, `(`, `[` or `#n`. The
+/// previous token always ends an operand (number, name, `)`, `]`, `!`, `!!` or `` ` ``),
+/// because `product` only gets here after a complete factor.
 fn starts_operand(kind: &TokenKind) -> bool {
     matches!(
         kind,

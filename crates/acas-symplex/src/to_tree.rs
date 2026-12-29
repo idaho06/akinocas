@@ -180,22 +180,7 @@ fn node(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree, Co
                 ],
             })
         }
-        Head::Factorial => {
-            let [a] = args::<1>(head, children, indices)?;
-            Ok(ExprTree::Apply {
-                name: "factorial".to_owned(),
-                args: vec![a],
-            })
-        }
-        // The double factorial is the engine's `factorial2` library function, whose tree form
-        // is an application of that name, exactly as the factorial's is of `factorial`.
-        Head::DoubleFactorial => {
-            let [a] = args::<1>(head, children, indices)?;
-            Ok(ExprTree::Apply {
-                name: "factorial2".to_owned(),
-                args: vec![a],
-            })
-        }
+        Head::Factorial | Head::DoubleFactorial => mark(head, children, indices),
         Head::Eq | Head::Ne | Head::Gt | Head::Ge | Head::Lt | Head::Le => {
             relation(head, children, indices)
         }
@@ -257,6 +242,21 @@ fn relation(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree
         Head::Ge => ExprTree::Ge { lhs: a, rhs: b },
         Head::Le => ExprTree::Ge { lhs: b, rhs: a },
         _ => unreachable!("`relation` is called only for relation heads"),
+    })
+}
+
+/// A postfix mark node as an application of the engine's library function of its mark — the
+/// engine has no mark node of its own, only `factorial` / `factorial2` calls.
+fn mark(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree, ConvertError> {
+    let [a] = args::<1>(head, children, indices)?;
+    let name = match head {
+        Head::Factorial => "factorial",
+        Head::DoubleFactorial => "factorial2",
+        _ => unreachable!("`mark` is called only for the mark heads"),
+    };
+    Ok(ExprTree::Apply {
+        name: name.to_owned(),
+        args: vec![a],
     })
 }
 

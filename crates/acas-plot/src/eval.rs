@@ -624,8 +624,7 @@ fn factorial(n: f64) -> f64 {
     r
 }
 
-/// `n!!` for a whole `n ≥ −1` — `(−1)!! = 0!! = 1`, `inf` from 301!! on, where the value
-/// overflows f64 — and `NaN` for a non-whole `n` or one below −1.
+/// `n!!` for a whole `n ≥ −1` (`(−1)!! = 0!! = 1`, `inf` from 301!! on); `NaN` otherwise.
 fn double_factorial(n: f64) -> f64 {
     if n.is_nan() || n < -1.0 || n.fract() != 0.0 {
         return f64::NAN;

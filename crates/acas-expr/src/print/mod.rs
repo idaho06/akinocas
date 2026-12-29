@@ -62,6 +62,16 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
     }
 }
 
+/// The postfix mark a mark operator prints — `!` for the factorial, `!!` for the double
+/// factorial — the same text in all three printers, so one shared mapping.
+pub(crate) fn mark_op(head: &Head) -> &'static str {
+    match head {
+        Head::Factorial => "!",
+        Head::DoubleFactorial => "!!",
+        _ => unreachable!("`mark_op` is called only for the mark heads"),
+    }
+}
+
 /// The level a factor of a `Mul` is written at: the first factor at product
 /// level — unless it is itself a `Mul`, a nested group, which stays parenthesised at power
 /// level — and every later factor at power level.
