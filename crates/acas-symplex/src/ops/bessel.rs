@@ -5,19 +5,17 @@
 //! the square root of the argument stays `sqrt(z)` in a denominator, never `sqrt(1/z)`, which
 //! differs from `1/sqrt(z)` on the negative axis.
 
-use acas_expr::build::{add, div, func, mul, neg, sym};
+use acas_expr::build::{add, div, func, mul, neg, pow, sym};
 use acas_expr::{Expr, Head};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
 use super::simplify::{numeric_value, rational_literal};
 
-/// The zero rational.
 fn zero() -> BigRational {
     BigRational::from_integer(BigInt::from(0))
 }
 
-/// The one rational.
 fn one() -> BigRational {
     BigRational::from_integer(BigInt::from(1))
 }
@@ -25,20 +23,17 @@ fn one() -> BigRational {
 /// The largest `|2n|` of a half-integer order `n` rewritten to its elementary form: `|n| <= 21/2`.
 const MAX_HALF_ORDER_TWICE: i64 = 21;
 
-/// Rewrites every `BesselJ` call in `expr` bottom-up: a literal half-integer order with
-/// `|n| <= 21/2` becomes its elementary form in `sin(z)` and `cos(z)`, and a negative whole
-/// literal order reflects as `J_{-n} = (-1)^n J_n`. Any other call keeps its shape.
+/// Rewrites every `BesselJ` call in `expr` bottom-up; a call outside the cases of the module
+/// documentation keeps its shape.
 pub(crate) fn rewrite(expr: &Expr) -> Expr {
     expr.map_bottom_up(|node| rewrite_node(&node))
 }
 
-/// Rewrites one node: a `BesselJ(n, z)` call whose order is a literal half-integer within the
-/// bound or a negative whole number; anything else keeps its shape.
 fn rewrite_node(node: &Expr) -> Expr {
     let Expr::Node(Head::Fn(name), children) = node else {
         return node.clone();
     };
-    if name.as_str() != "BesselJ" || children.len() != 2 {
+    if name.as_str() != "BesselJ" {
         return node.clone();
     }
     let [order, z] = children.as_slice() else {
@@ -54,14 +49,12 @@ fn rewrite_node(node: &Expr) -> Expr {
             return node.clone();
         }
         let k = -n;
+        let odd = k.bit(0);
         let positive = func(
             "BesselJ",
-            vec![
-                rational_literal(&BigRational::from_integer(k.clone())),
-                z.clone(),
-            ],
+            vec![rational_literal(&BigRational::from_integer(k)), z.clone()],
         );
-        if k.bit(0) { neg(positive) } else { positive }
+        if odd { neg(positive) } else { positive }
     } else if *value.denom() == BigInt::from(2) {
         // A half-integer order n = p/2 with p odd; |n| <= 21/2 means |p| <= 21.
         let Ok(p) = i64::try_from(value.numer()) else {
@@ -80,6 +73,14 @@ fn rewrite_node(node: &Expr) -> Expr {
 /// The recurrence only ever multiplies by a constant over `z`, so every coefficient list the
 /// elementary form produces has this shape.
 type Coeffs = Vec<BigRational>;
+
+/// The elementary form of one order of the recurrence: `twice` is `2n`, and `p_coeffs` /
+/// `q_coeffs` are its `P` / `Q` coefficient lists.
+struct OrderForm {
+    twice: i64,
+    p_coeffs: Coeffs,
+    q_coeffs: Coeffs,
+}
 
 /// `c/z` times `f`: the coefficients shift up one power of `z` and scale by `c`.
 fn mul_c_over_z(f: &Coeffs, c: &BigRational) -> Coeffs {
@@ -101,60 +102,63 @@ fn sub_coeffs(f: &Coeffs, g: &Coeffs) -> Coeffs {
         .collect()
 }
 
+/// One step of the recurrence: the order `dir` past `pivot` is `(2n/z)` times `pivot` minus
+/// `other`, with `2n = pivot.twice`, applied to the `P` and `Q` lists alike.
+fn step(pivot: &OrderForm, other: &OrderForm, dir: i64) -> OrderForm {
+    let c = BigRational::from_integer(BigInt::from(pivot.twice));
+    OrderForm {
+        twice: pivot.twice + dir,
+        p_coeffs: sub_coeffs(&mul_c_over_z(&pivot.p_coeffs, &c), &other.p_coeffs),
+        q_coeffs: sub_coeffs(&mul_c_over_z(&pivot.q_coeffs, &c), &other.q_coeffs),
+    }
+}
+
 /// The elementary form of `J_{p/2}(z)` for odd `p` with `|p| <= 21`:
 /// `sqrt(2/pi) * (P(z)*sin(z) + Q(z)*cos(z)) / sqrt(z)`, where the rational functions `P` and
 /// `Q` follow from the recurrence `J_{n+1} = (2n/z) J_n - J_{n-1}` starting at `J_{1/2}`
 /// (`P = 1`, `Q = 0`) and `J_{-1/2}` (`P = 0`, `Q = 1`).
 fn half_integer_form(p: i64, z: &Expr) -> Expr {
-    // Two consecutive orders, as `(2n, P, Q)`: `lo` is the lower order, `hi` the higher.
-    let mut lo: (i64, Coeffs, Coeffs) = (-1, vec![zero()], vec![one()]);
-    let mut hi: (i64, Coeffs, Coeffs) = (1, vec![one()], vec![zero()]);
+    let mut lo = OrderForm {
+        twice: -1,
+        p_coeffs: vec![zero()],
+        q_coeffs: vec![one()],
+    };
+    let mut hi = OrderForm {
+        twice: 1,
+        p_coeffs: vec![one()],
+        q_coeffs: vec![zero()],
+    };
     if p >= 1 {
-        // Step up: J_{n+1} = (2n/z) J_n - J_{n-1}, with 2n = hi.0.
-        while hi.0 < p {
-            let c = BigRational::from_integer(BigInt::from(hi.0));
-            let next = (
-                hi.0 + 2,
-                sub_coeffs(&mul_c_over_z(&hi.1, &c), &lo.1),
-                sub_coeffs(&mul_c_over_z(&hi.2, &c), &lo.2),
-            );
+        // Step up: J_{n+1} = (2n/z) J_n - J_{n-1}.
+        while hi.twice < p {
+            let next = step(&hi, &lo, 2);
             lo = hi;
             hi = next;
         }
     } else {
-        // Step down: J_{n-1} = (2n/z) J_n - J_{n+1}, with 2n = lo.0.
-        while lo.0 > p {
-            let c = BigRational::from_integer(BigInt::from(lo.0));
-            let next = (
-                lo.0 - 2,
-                sub_coeffs(&mul_c_over_z(&lo.1, &c), &hi.1),
-                sub_coeffs(&mul_c_over_z(&lo.2, &c), &hi.2),
-            );
+        // Step down: J_{n-1} = (2n/z) J_n - J_{n+1}.
+        while lo.twice > p {
+            let next = step(&lo, &hi, -2);
             hi = lo;
             lo = next;
         }
     }
-    let (_, p_coeffs, q_coeffs) = if p >= 1 { hi } else { lo };
-    build_elementary(&p_coeffs, &q_coeffs, z)
+    let form = if p >= 1 { hi } else { lo };
+    build_elementary(&form.p_coeffs, &form.q_coeffs, z)
 }
 
-/// Builds `sqrt(2/pi) * (P(z)*sin(z) + Q(z)*cos(z)) / sqrt(z)` from the coefficient lists:
-/// `coeffs[i]` is the coefficient of `sin(z)/z^i` (for `P`) or `cos(z)/z^i` (for `Q`).
+/// Builds `sqrt(2/pi) * (P(z)*sin(z) + Q(z)*cos(z)) / sqrt(z)` from the coefficient lists.
 fn build_elementary(p_coeffs: &Coeffs, q_coeffs: &Coeffs, z: &Expr) -> Expr {
     let sin_z = func("sin", vec![z.clone()]);
     let cos_z = func("cos", vec![z.clone()]);
     let mut terms = Vec::new();
-    for (i, coeff) in p_coeffs.iter().enumerate() {
-        if coeff.numer().sign() == Sign::NoSign {
-            continue;
+    for (coeffs, fn_z) in [(p_coeffs, &sin_z), (q_coeffs, &cos_z)] {
+        for (i, coeff) in coeffs.iter().enumerate() {
+            if coeff.numer().sign() == Sign::NoSign {
+                continue;
+            }
+            terms.push(coeff_term(coeff, fn_z, z, i));
         }
-        terms.push(coeff_term(coeff, &sin_z, z, i));
-    }
-    for (i, coeff) in q_coeffs.iter().enumerate() {
-        if coeff.numer().sign() == Sign::NoSign {
-            continue;
-        }
-        terms.push(coeff_term(coeff, &cos_z, z, i));
     }
     let sum = add(terms);
     let sqrt_2_over_pi = func("sqrt", vec![div(Expr::Int(BigInt::from(2)), sym("pi"))]);
@@ -172,10 +176,9 @@ fn coeff_term(coeff: &BigRational, fn_z: &Expr, z: &Expr, i: usize) -> Expr {
     } else {
         mul(vec![rational_literal(coeff), fn_z.clone()])
     };
-    if i == 0 { base } else { div(base, pow_z(z, i)) }
-}
-
-/// `z^i` as a power node.
-fn pow_z(z: &Expr, i: usize) -> Expr {
-    acas_expr::build::pow(z.clone(), Expr::Int(BigInt::from(i)))
+    if i == 0 {
+        base
+    } else {
+        div(base, pow(z.clone(), Expr::Int(BigInt::from(i))))
+    }
 }
