@@ -224,8 +224,7 @@ fn simplify_pipeline(
     // The BesselJ rewrites run first: a half-integer order becomes its elementary form and a
     // negative whole order reflects, so the engine simplifies the rewritten terms and like
     // terms combine (the derivative of `BesselJ(0, x)` arrives as `(J_{-1} - J_1)/2`).
-    let positive = super::bessel::PositiveHalfOrders::Elementary;
-    let expr = &*super::bessel::rewrite(expr, positive);
+    let expr = &*super::bessel::rewrite(expr, super::bessel::PositiveHalfOrders::Elementary);
     let rewritten = branch_rewrite(expr, options.branch)?;
     let rewritten = match options.branch {
         Branch::Any => force_denest(&rewritten, settings)?,

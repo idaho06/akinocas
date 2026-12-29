@@ -630,9 +630,9 @@ fn evaluate_integers(mut op: EngineOp, plan: &OpPlan, settings: &EvalSettings) -
 /// for it. It runs behind the degree-mode boundary, where the sines and cosines it writes read
 /// radians.
 fn rewrite_bessel(mut op: EngineOp, plan: &OpPlan) -> EngineOp {
-    if let Some(positive) = plan.bessel_pass {
+    if let Some(positive_half_orders) = plan.bessel_pass {
         for expr in op.exprs_mut() {
-            if let Cow::Owned(rewritten) = ops::bessel::rewrite(expr, positive) {
+            if let Cow::Owned(rewritten) = ops::bessel::rewrite(expr, positive_half_orders) {
                 *expr = rewritten;
             }
         }

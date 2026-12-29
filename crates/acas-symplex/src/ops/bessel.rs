@@ -33,18 +33,18 @@ pub(crate) enum PositiveHalfOrders {
 
 /// Rewrites every `BesselJ` call in `expr` bottom-up; a call outside the cases of the module
 /// documentation keeps its shape.
-pub(crate) fn rewrite(expr: &Expr, positive: PositiveHalfOrders) -> Cow<'_, Expr> {
+pub(crate) fn rewrite(expr: &Expr, positive_half_orders: PositiveHalfOrders) -> Cow<'_, Expr> {
     // Every simplification runs this, so a tree without the function is not rebuilt.
     let is_bessel =
         |node: &Expr| matches!(node, Expr::Node(Head::Fn(name), _) if name.as_str() == "BesselJ");
     if !expr.any(is_bessel) {
         return Cow::Borrowed(expr);
     }
-    Cow::Owned(expr.map_bottom_up(|node| rewrite_node(&node, positive).unwrap_or(node)))
+    Cow::Owned(expr.map_bottom_up(|node| rewrite_node(&node, positive_half_orders).unwrap_or(node)))
 }
 
 /// The rewritten form of one node; `None` when it keeps its shape.
-fn rewrite_node(node: &Expr, positive: PositiveHalfOrders) -> Option<Expr> {
+fn rewrite_node(node: &Expr, positive_half_orders: PositiveHalfOrders) -> Option<Expr> {
     let Expr::Node(Head::Fn(name), children) = node else {
         return None;
     };
@@ -81,7 +81,7 @@ fn rewrite_node(node: &Expr, positive: PositiveHalfOrders) -> Option<Expr> {
     if p > 0 && is_zero_number(z) {
         return Some(Expr::Int(BigInt::from(0)));
     }
-    if p > 0 && positive == PositiveHalfOrders::Kept {
+    if p > 0 && positive_half_orders == PositiveHalfOrders::Kept {
         return None;
     }
     Some(half_integer_form(p, z))
