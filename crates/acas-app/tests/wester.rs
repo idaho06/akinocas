@@ -5,7 +5,13 @@
 //! is the correct answer in canonical text, one line per result, in any order. A case the engine
 //! does not answer correctly also has `known`, which pins the reply it gets, so that any change
 //! fails the test. `remarks` pins the `warning:` and `note:` lines where the answer depends on them.
-//! A case with no tool to express it has `skip` with the reason.
+//! A case that AkinoCAS has no notation or command for has `missing` with what it lacks, and one
+//! whose source states no problem has `no_problem`.
+//!
+//! The tally counts problems, the part of an id before `-`. The cases of a problem are the
+//! questions it asks, and it passes when all of them do. A `workaround` is a rewording that a user
+//! has to find, so a problem that only it answers counts as `by_steps`. An `extra` case asks
+//! something beside the problem and is not counted.
 //!
 //! `WESTER_PRINT=1` prints every reply. `WESTER_WINDOW=<seconds>` runs the cases one after another
 //! in one window, pausing that long on each; the run ends when the window is closed.
@@ -103,6 +109,39 @@ fn lines(value: &Value) -> Vec<String> {
     lines
 }
 
+/// What the cases of one problem came to.
+#[derive(Default)]
+struct Problem {
+    /// The outcome of each question.
+    questions: Vec<String>,
+    worked_around: bool,
+}
+
+impl Problem {
+    fn outcome(&self) -> &str {
+        match self.questions.iter().find(|outcome| *outcome != "pass") {
+            None => "pass",
+            Some(_) if self.worked_around => "by_steps",
+            Some(outcome) => outcome,
+        }
+    }
+}
+
+/// The number of problems with each outcome, by section and in all.
+fn report(problems: &BTreeMap<String, Problem>) {
+    let mut sections: BTreeMap<&str, BTreeMap<&str, usize>> = BTreeMap::new();
+    for (id, problem) in problems {
+        let section = id.trim_end_matches(|c: char| !c.is_ascii_uppercase());
+        for name in [section, "all"] {
+            let tally = sections.entry(name).or_default();
+            *tally.entry(problem.outcome()).or_default() += 1;
+        }
+    }
+    for (section, tally) in sections {
+        println!("{section}: {tally:?}");
+    }
+}
+
 #[test]
 #[ignore = "a survey of the engine, run with `just wester`"]
 fn wester_problems_give_the_recorded_answers() {
@@ -112,7 +151,7 @@ fn wester_problems_give_the_recorded_answers() {
         return;
     }
     let print = std::env::var_os("WESTER_PRINT").is_some();
-    let mut tally: BTreeMap<String, usize> = BTreeMap::new();
+    let mut problems: BTreeMap<String, Problem> = BTreeMap::new();
     let mut failures = Vec::new();
     let pause = std::env::var("WESTER_WINDOW")
         .ok()
@@ -122,8 +161,14 @@ fn wester_problems_give_the_recorded_answers() {
         let cases: Vec<Value> = serde_json::from_str(section).expect("a list of cases");
         for case in cases {
             let id = case["id"].as_str().expect("an id");
-            if case.get("skip").is_some() {
-                *tally.entry("skipped".to_owned()).or_default() += 1;
+            let problem = problems
+                .entry(id.split('-').next().expect("a problem").to_owned())
+                .or_default();
+            let unrun = ["missing", "no_problem"]
+                .into_iter()
+                .find(|key| case.get(key).is_some());
+            if let Some(outcome) = unrun {
+                problem.questions.push(outcome.to_owned());
                 continue;
             }
             let expect = lines(&case["expect"]);
@@ -155,7 +200,11 @@ fn wester_problems_give_the_recorded_answers() {
                 .is_none_or(|expected| lines(expected) == remarks);
             let kept = results == pinned && warned;
             let counted = if kept { outcome } else { "changed" };
-            *tally.entry(counted.to_owned()).or_default() += 1;
+            if case.get("workaround").is_some() {
+                problem.worked_around |= counted == "pass";
+            } else if case.get("extra").is_none() {
+                problem.questions.push(counted.to_owned());
+            }
             if let (Some(chat), Some(pause)) = (&mut window, pause) {
                 let title = json!({"expr": format!("\"## {id}: {counted}")});
                 chat.tool("append", title).expect("a comment");
@@ -176,7 +225,7 @@ fn wester_problems_give_the_recorded_answers() {
             }
         }
     }
-    println!("outcomes: {tally:?}");
+    report(&problems);
     if let Some(chat) = window {
         println!("close the window to end the run");
         chat.finish();
