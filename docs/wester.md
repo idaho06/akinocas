@@ -8,7 +8,7 @@ survey shows what AkinoCAS can do and what changes from one version to the next.
 
 ## Results
 
-The development version after AkinoCAS 1.3.1, with `symplex` 0.60.1, answers **184 of 393 problems (47%)**: 161 as typed and 23
+The development version after AkinoCAS 1.3.1, with `symplex` 0.60.1, answers **185 of 393 problems (47%)**: 162 as typed and 23
 after rewording.
 
 | Section | Problems | Pass | Reworded | Partly | Unevaluated | Error | Wrong | Missing |
@@ -18,7 +18,7 @@ after rewording.
 | D. Numerical analysis | 13 | 3 | 0 | 0 | 0 | 1 | 0 | 9 |
 | F. Combinatorics | 9 | 2 | 1 | 0 | 2 | 0 | 0 | 4 |
 | G. Number theory | 10 | 1 | 0 | 3 | 2 | 0 | 0 | 4 |
-| H. Algebra | 33 | 13 | 0 | 1 | 11 | 1 | 0 | 7 |
+| H. Algebra | 33 | 14 | 0 | 1 | 10 | 1 | 0 | 7 |
 | I. Trigonometry | 12 | 7 | 0 | 1 | 3 | 1 | 0 | 0 |
 | J. Special functions | 18 | 5 | 1 | 0 | 5 | 1 | 0 | 6 |
 | K. Complex numbers | 10 | 7 | 0 | 1 | 1 | 0 | 0 | 1 |
@@ -36,7 +36,7 @@ after rewording.
 | X. Series | 22 | 8 | 1 | 1 | 6 | 0 | 0 | 6 |
 | Y. Transforms | 13 | 1 | 1 | 0 | 3 | 0 | 0 | 8 |
 | Z. Recurrences and differential equations | 6 | 0 | 1 | 0 | 0 | 0 | 0 | 5 |
-| **All** | **393** | **161** | **23** | **12** | **105** | **10** | **0** | **82** |
+| **All** | **393** | **162** | **23** | **12** | **104** | **10** | **0** | **82** |
 
 - **Pass**: the answer is correct for the input a user would type.
 - **Reworded**: it is correct only for an input the user has to work out, such as a determinant in
