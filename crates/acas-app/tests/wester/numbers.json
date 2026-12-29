@@ -25,7 +25,7 @@
   {"id": "C19", "calls": [["simplify", {"expr": "(90 + 34sqrt(7))^(1/3)"}]], "expect": ["3 + sqrt(7)"], "known": {"outcome": "unevaluated", "reply": ["(34*sqrt(7) + 90)^(1/3)"]}},
   {"id": "C20", "calls": [["simplify", {"expr": "((135 + 78sqrt(3))^(2/3) + 3)*sqrt(3)/(135 + 78sqrt(3))^(1/3)"}]], "expect": ["12"], "known": {"outcome": "unevaluated", "reply": ["sqrt(3)*((78*sqrt(3) + 135)^(2/3) + 3)/(78*sqrt(3) + 135)^(1/3)"]}},
   {"id": "C21", "calls": [["simplify", {"expr": "(41 + 29sqrt(2))^(1/5)"}]], "expect": ["1 + sqrt(2)"], "known": {"outcome": "unevaluated", "reply": ["(29*sqrt(2) + 41)^(1/5)"]}},
-  {"id": "C22", "calls": [["simplify", {"expr": "((6 - 4sqrt(2))*log(3 - 2sqrt(2)) + (3 - 2sqrt(2))*log(17 - 12sqrt(2)) + 32 - 24sqrt(2))/(48sqrt(2) - 72)"}]], "expect": ["sqrt(2)/3 - ln(sqrt(2) - 1)/3"], "known": {"outcome": "incomplete", "reply": ["-ln(3 - 2*sqrt(2))/12 - ln(17 - 12*sqrt(2))/24 + sqrt(2)/3"]}},
+  {"id": "C22", "calls": [["simplify", {"expr": "((6 - 4sqrt(2))*log(3 - 2sqrt(2)) + (3 - 2sqrt(2))*log(17 - 12sqrt(2)) + 32 - 24sqrt(2))/(48sqrt(2) - 72)"}]], "expect": ["sqrt(2)/3 - ln(sqrt(2) - 1)/3"], "known": {"outcome": "incomplete", "reply": ["sqrt(2)/3 - ln(3 - 2*sqrt(2))/6"]}},
   {"id": "C23", "calls": [["simplify", {"expr": "2inf - 3"}]], "expect": ["inf"]},
   {"id": "C24", "missing": "no transfinite numbers"},
   {"id": "D1", "calls": [["simplify", {"expr": "0.0/sqrt(2)"}]], "expect": ["0"]},

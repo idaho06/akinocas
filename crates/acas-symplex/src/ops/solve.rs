@@ -30,6 +30,7 @@ use super::angle_scale::AngleScale;
 use super::conditions::{of, on_parameters, with_parameter_conditions};
 use super::declared::{Declared, check_solutions, declared_answer};
 use super::identity;
+use super::log_constants::present_value;
 use crate::context::{
     declare, declare_except, declare_forced, free_names, from_ex, has_free_variable, math,
     new_context, single_var, target_vars, to_ex,
@@ -1016,9 +1017,9 @@ fn clean_value(ctx: &Context, value: &Ex) -> Result<Expr, EngineError> {
     let passed = rational::pass(ctx, &simplified);
     let (numer, denom) = passed.as_numer_denom();
     if denom == ctx.int(1) || !shares_one_denominator(&passed, &denom) {
-        return Ok(present(from_ex(&passed)?));
+        return Ok(present_value(from_ex(&passed)?));
     }
-    Ok(present(div(from_ex(&numer)?, from_ex(&denom)?)))
+    Ok(present_value(div(from_ex(&numer)?, from_ex(&denom)?)))
 }
 
 /// Whether every top-level term of `ex` is a fraction with the denominator `denom`, so the
@@ -1155,7 +1156,7 @@ fn checked_abs_roots(
 
 /// One solution entry `name = value`, presented.
 pub(crate) fn solution_entry(name: &str, value: &Ex) -> Result<Expr, EngineError> {
-    Ok(presented_entry(name, present(from_ex(value)?)))
+    Ok(presented_entry(name, present_value(from_ex(value)?)))
 }
 
 /// One solution entry `name = value` from an already presented value.

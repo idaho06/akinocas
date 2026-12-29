@@ -187,10 +187,52 @@ fn simplify_one(
             .collect::<Result<Vec<_>, EngineError>>()?;
         return Ok(Expr::Node(head.clone(), children));
     }
-    super::piecewise::map_held(expr, settings, &|e| simplify_pipeline(e, options, settings))
+    super::piecewise::map_held(expr, settings, &|e| simplify_rounds(e, options, settings))
 }
 
-/// The symplex pipeline of [`simplify_one`], for a part with no vector or matrix below it and
+/// The most rounds [`simplify_rounds`] adds to the first.
+const MAX_ROUNDS: usize = 2;
+
+/// [`simplify_pipeline`] followed by the constant `abs` values and the normal form of
+/// logarithms of constants (see [`super::log_constants`]). When those change the result, it
+/// goes through the pipeline again until it stays, at most [`MAX_ROUNDS`] times: what they leave can fold further, as the
+/// cosine of logarithms that cancel does.
+fn simplify_rounds(
+    expr: &Expr,
+    options: &SimplifyOptions,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    let finish = |result: Expr| {
+        let resolved = super::log_constants::resolve_absolutes(&result, settings);
+        let split = options.log == LogMode::Expand;
+        present(super::log_constants::pass(
+            resolved.unwrap_or(result),
+            split,
+            settings,
+        ))
+    };
+    let first = simplify_pipeline(expr, options, settings)?;
+    let applies = first.any(|node| {
+        matches!(node, Expr::Node(Head::Fn(name), _) if matches!(name.as_str(), "ln" | "abs"))
+    });
+    if !applies {
+        return Ok(first);
+    }
+    let mut result = finish(first.clone());
+    if result == first {
+        return Ok(result);
+    }
+    for _ in 0..MAX_ROUNDS {
+        let next = finish(simplify_pipeline(&result, options, settings)?);
+        if next == result {
+            break;
+        }
+        result = next;
+    }
+    Ok(result)
+}
+
+/// The symplex pipeline of [`simplify_rounds`], for a part with no vector or matrix below it and
 /// no held `piecewise` (see [`super::piecewise::map_held`]): the Branch rewrite of numeric
 /// roots, then for `Branch::Any` the force-denesting of powers (see [`force_denest`]), then
 /// the rectangular form of complex powers, quotients and `abs` (see
@@ -214,7 +256,7 @@ fn simplify_one(
 /// `2*sin(x)*cos(x)` back into `sin(2*x)`); Collect is `trig_combine().simplify()`. Logarithm:
 /// Auto adds nothing; Expand is `expand_log()`, valid
 /// only for the declared domains (`ln(a*b)` splits when `a, b > 0` are declared, else it
-/// stays); Collect is `log_combine().simplify()`.
+/// stays) and keeps one logarithm of a constant per base; Collect is `log_combine().simplify()`.
 fn simplify_pipeline(
     expr: &Expr,
     options: &SimplifyOptions,
