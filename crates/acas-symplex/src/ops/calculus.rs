@@ -54,7 +54,7 @@ pub(crate) fn eval(
         {
             eval_elementwise(&expr, head, children, settings, warnings)
         }
-        Expr::Node(Head::Diff, children) => eval_diff(&expr, children, settings),
+        Expr::Node(Head::Diff, children) => eval_diff(&expr, children, settings, warnings),
         Expr::Node(Head::Integral, _) => eval_integral(&expr, settings, warnings),
         Expr::Node(Head::Limit, children) => eval_limit(&expr, children, settings),
         Expr::Node(Head::Taylor, children) => eval_taylor(&expr, children, settings),
@@ -131,8 +131,16 @@ fn element_error(name: &str, index: usize, error: EngineError) -> EngineError {
 
 /// `Diff [f, x, n]`: the `n`th derivative of `f` with respect to `x` (`n = 0` is `f` itself). A
 /// variable that is not a symbol, or a negative order, stays unchanged; an order above
-/// [`MAX_DIFF_ORDER`], however large, is refused.
-fn eval_diff(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<Expr, EngineError> {
+/// [`MAX_DIFF_ORDER`], however large, is refused. A body holding a `piecewise` whose condition
+/// mentions the variable is differentiated one order at a time, each order's branchwise answer
+/// patched at the breakpoints (see [`super::diff_piecewise`]); any other body goes to symplex
+/// whole, its answer patched as well (a no-op without a `piecewise`).
+fn eval_diff(
+    node: &Expr,
+    children: &[Expr],
+    settings: &EvalSettings,
+    warnings: &mut Vec<String>,
+) -> Result<Expr, EngineError> {
     let [body, var, order] = children else {
         return Ok(node.clone());
     };
@@ -150,9 +158,38 @@ fn eval_diff(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<
     if n == 0 {
         return Ok(body.clone());
     }
-    let (ctx, parts) = setup(node, &[body], settings)?;
-    let result = parts[0].diff_n(&ctx.symbol(name.as_str()), n);
-    finish(node, &result)
+    let name_str = name.as_str();
+    if n == 1 || !super::diff_piecewise::holds_piecewise_mentioning(body, name_str) {
+        let (ctx, parts) = setup(node, &[body], settings)?;
+        let result = parts[0].diff_n(&ctx.symbol(name_str), n);
+        let derivative = finish(node, &result)?;
+        return super::diff_piecewise::patch_derivative(
+            body,
+            name_str,
+            &derivative,
+            settings,
+            warnings,
+        );
+    }
+    // One order at a time, each order checked against the previous order's patched
+    // derivative; a point that is `nan` at one order stays `nan` at the next.
+    let mut current = body.clone();
+    for _ in 0..n {
+        let (ctx, parts) = setup(node, &[&current], settings)?;
+        let result = parts[0].diff(&ctx.symbol(name_str));
+        let branchwise = from_ex(&result)?;
+        if holds_binder(&branchwise) {
+            return Ok(node.clone());
+        }
+        current = super::diff_piecewise::patch_derivative(
+            &current,
+            name_str,
+            &branchwise,
+            settings,
+            warnings,
+        )?;
+    }
+    Ok(current)
 }
 
 /// The refusal of a derivative order above [`MAX_DIFF_ORDER`]: same message whether the order
