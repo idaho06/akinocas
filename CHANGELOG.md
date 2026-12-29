@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.3.2 — 2026-12-30
+
+### Added
+
+- The double factorial `n!!`. Write `(n!)!` for the factorial of a factorial.
+- Bessel functions of the first kind, `BesselJ(n, z)`, which the library's `bessel_j` uses. Half
+  orders up to ±21/2 have their `sin` and `cos` form.
+- The constants `eulergamma` (also `EulerGamma` and `euler_gamma`, shown γ) and `catalanconstant`
+  (also `Catalan`, shown G). These are reserved names: a saved session that defines one of them
+  does not open.
+
+### Changed
+
+- Logarithms of constants are written in one normal form by Simplify, Solve, General solve and
+  inequalities: `ln(9)/2` is `ln(3)`, and `solve e^(2x) = 9` answers `x = ln(3)`. The Logarithm
+  Expand mode splits `ln(12)` into `2 ln(2) + ln(3)`.
+- Simplify resolves `abs` of a constant of known sign: `abs(pi - 4)` is `4 - pi`.
+- Simplify and Expand evaluate integer powers of complex numbers with surds:
+  `(-1/2 + sqrt(3)/2 i)^12` is `1`.
+- Quotients of related exponentials cancel in Simplify and Factor: `(e^(2x)-1)/(e^x-1)` is
+  `e^x + 1`.
+- Expand distributes powers of products above 10.
+- A golden ratio in a result is written `(1 + sqrt(5))/2`.
+
+### Fixed
+
+- Exponential and hyperbolic equations give all their complex solutions, as families in `@n1`:
+  `e^x = 1` answered only `x = 0`. With the real domain, `e^(x+i) = 1` has no solution.
+- The derivative of a `piecewise` checks each breakpoint by its one-sided limits:
+  `diff(piecewise(-x, x < 0, x), x)` is `nan` at 0.
+- `bessel_j` gives right values at half orders. A session that loaded the old definition keeps it
+  until the entry is removed and the topic is loaded again.
+- Sums and products over `element`, `fibonacci` and `iterate` terms are evaluated over integer
+  limits, and otherwise stay unevaluated where they failed with an error.
+
 ## 1.3.1 — 2026-12-29
 
 ### Fixed
