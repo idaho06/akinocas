@@ -454,6 +454,12 @@ fn write_fn(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out: &
             write_loose(style, k, Level::Relation, in_exp, out);
             out.push('}');
         }
+        ("BesselJ", [n, z]) => {
+            out.push_str("J_{");
+            write_loose(style, n, Level::Relation, in_exp, out);
+            out.push('}');
+            write_paren_args(style, std::slice::from_ref(z), in_exp, out);
+        }
         ("gamma", [a]) => {
             out.push_str("\\Gamma");
             write_paren_args(style, std::slice::from_ref(a), in_exp, out);

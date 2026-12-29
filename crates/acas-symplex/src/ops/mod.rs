@@ -22,6 +22,7 @@
 
 pub(crate) mod angle_scale;
 pub(crate) mod approximate;
+pub(crate) mod bessel;
 pub(crate) mod calculus;
 pub(crate) mod check;
 pub(crate) mod commands;

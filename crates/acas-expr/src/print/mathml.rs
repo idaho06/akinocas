@@ -713,6 +713,14 @@ impl Printer<'_> {
                 self.write_child(1, k, Level::Relation, in_exp);
                 self.out.push_str("</mfrac><mo>)</mo></mrow>");
             }
+            ("BesselJ", [n, z]) => {
+                self.out.push_str("<mrow><msub><mi>J</mi>");
+                self.write_child(0, n, Level::Relation, in_exp);
+                self.out
+                    .push_str("</msub><mo>&#x2061;</mo><mrow><mo>(</mo>");
+                self.write_child(1, z, Level::Sum, in_exp);
+                self.out.push_str("<mo>)</mo></mrow></mrow>");
+            }
             ("gamma", [a]) => {
                 self.out
                     .push_str("<mrow><mi>Γ</mi><mo>&#x2061;</mo><mrow><mo>(</mo>");

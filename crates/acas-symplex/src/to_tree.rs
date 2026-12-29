@@ -309,6 +309,12 @@ fn fn_node(name: &Name, children: &[Expr], indices: &[&str]) -> Result<ExprTree,
     match name.as_str() {
         "max" if !args.is_empty() => Ok(ExprTree::Max { args }),
         "min" if !args.is_empty() => Ok(ExprTree::Min { args }),
+        // The engine's Bessel function of the first kind is an application of `besselj`,
+        // spelled `BesselJ` here.
+        "BesselJ" if args.len() == 2 => Ok(ExprTree::Apply {
+            name: "besselj".to_owned(),
+            args,
+        }),
         // symplex rebuilds an application of this name as its binomial node, whose sums it
         // closes. A call of numbers alone stays unknown to it: the integer pass values the
         // ones of a bounded size, and symplex computes any other without a bound. So does a

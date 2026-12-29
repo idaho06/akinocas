@@ -210,10 +210,10 @@ gives the built-in function names, constants, Greek names and the session's **us
   without parentheses like the canonical name, and printed as it in every reply and file.
   In character mode these names take part in the longest match (N2), so `max` is the function,
   not `m·a·x`. `mod`, `gcd`, `lcm` and `comb` evaluate on exact numbers.
-  The special functions the engine prints — `Beta`, `Ci`, `Digamma`, `DiracDelta`, `Ei`, `Erfc`, `Heaviside`,
+  The special functions the engine prints — `BesselJ`, `Beta`, `Ci`, `Digamma`, `DiracDelta`, `Ei`, `Erfc`, `Heaviside`,
   `KroneckerDelta`, `LambertW`, `Li`, `LogGamma`, `Polygamma`, `Si`, `Zeta` — are typed exactly as printed: capitalised,
-  case-sensitive, in every mode, with no lower-case alias (`si`, `ei`, `li` stay products and `zeta` stays the Greek letter); `Beta`,
-  `KroneckerDelta` and `Polygamma` take two arguments, the rest one. Other engine-only functions (`RootOf`, …) cannot be typed in v1.
+  case-sensitive, in every mode, with no lower-case alias (`si`, `ei`, `li` stay products and `zeta` stays the Greek letter); `BesselJ`,
+  `Beta`, `KroneckerDelta` and `Polygamma` take two arguments, the rest one. Other engine-only functions (`RootOf`, …) cannot be typed in v1.
   `gamma` is also a Greek name: `gamma(` is the Gamma function, and `gamma` without `(` is the
   variable γ (no F2 shortcut for it).
 

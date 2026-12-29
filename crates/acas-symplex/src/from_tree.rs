@@ -251,6 +251,9 @@ fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
     }
     if name == "factorial" {
         Ok(node(Head::Factorial, kids(args)?))
+    } else if name == "besselj" && args.len() == 2 {
+        // The engine's Bessel function of the first kind reads back as `BesselJ`.
+        Ok(func("BesselJ", kids(args)?))
     } else if let Some(dir) = one_sided_limit(name)
         && args.len() == 3
     {
