@@ -1,7 +1,8 @@
 //! The problems of Wester's review of computer algebra systems on sets, numbers, combinatorics
 //! and number theory (B to G), algebra (H), trigonometry, special functions, complex numbers
 //! and zero equivalence (I to L), equations (M), inequalities (N), vectors and matrices (O and
-//! P), sums and products (R and S) and calculus (T to X), run through the headless MCP server with the real engine.
+//! P), sums and products (R and S), calculus (T to X), transforms (Y)
+//! and recurrences and differential equations (Z), run through the headless MCP server with the real engine.
 //!
 //! A case is a list of tool calls in a fresh session; the reply of the last one is graded. `expect`
 //! is the correct answer in canonical text, one line per result, in any order. A case the engine
@@ -26,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-const SECTIONS: [&str; 7] = [
+const SECTIONS: [&str; 8] = [
     include_str!("wester/numbers.json"),
     include_str!("wester/trigonometry.json"),
     include_str!("wester/algebra.json"),
@@ -34,6 +35,7 @@ const SECTIONS: [&str; 7] = [
     include_str!("wester/calculus.json"),
     include_str!("wester/sums.json"),
     include_str!("wester/matrices.json"),
+    include_str!("wester/transforms.json"),
 ];
 
 /// The time limit of one engine job.
