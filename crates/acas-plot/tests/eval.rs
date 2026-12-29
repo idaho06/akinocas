@@ -80,6 +80,22 @@ fn a_huge_integer_is_infinite_not_an_error() {
 }
 
 #[test]
+fn eulers_constant_has_a_value_on_both_paths() {
+    // The one in `std` is private.
+    #[allow(clippy::approx_constant)]
+    let gamma = 0.577_215_664_901_532_9;
+    assert_value("eulergamma", &[], &[], gamma);
+    assert_value("abs(i*eulergamma)", &[], &[], gamma);
+}
+
+#[test]
+fn catalans_constant_has_a_value_on_both_paths() {
+    let g = 0.915_965_594_177_219;
+    assert_value("catalanconstant", &[], &[], g);
+    assert_value("abs(i*Catalan)", &[], &[], g);
+}
+
+#[test]
 fn constants() {
     assert_value("pi", &[], &[], PI);
     assert_value("e", &[], &[], E);

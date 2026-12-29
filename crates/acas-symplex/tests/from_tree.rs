@@ -462,8 +462,23 @@ fn series_with_a_non_integer_order_is_opaque() {
 // ---------------------------------------------------------------- unknown variants
 
 #[test]
+fn eulers_constant_takes_its_name() {
+    assert_eq!(back(&T::EulerGamma), sym("eulergamma"));
+}
+
+#[test]
+fn catalans_constant_takes_its_name() {
+    assert_eq!(back(&T::Catalan), sym("catalanconstant"));
+}
+
+#[test]
+fn the_golden_ratio_is_its_exact_value() {
+    let value = div(add(vec![int(1), func("sqrt", vec![int(5)])]), int(2));
+    assert_eq!(back(&T::GoldenRatio), value);
+}
+
+#[test]
 fn unknown_leaves_are_opaque() {
-    assert_eq!(back(&T::EulerGamma), opaque("EulerGamma", vec![]));
     assert_eq!(back(&T::BoolTrue), opaque("BoolTrue", vec![]));
     assert_eq!(back(&T::EmptySet), opaque("EmptySet", vec![]));
 }

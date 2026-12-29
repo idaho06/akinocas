@@ -128,7 +128,7 @@ pub(crate) fn evaluate(
     }
 }
 
-/// `expr` with every `vector(..)` and `iterate(..)` generator replaced by its value, inner ones
+/// `expr` with every `vector(..)`, `iterate(..)` and `iterates(..)` generator replaced by its value, inner ones
 /// first, and every other command left as a call. These are the values the operand passes cannot
 /// reach, since the engine's tree holds neither. The generators' warnings go to `warnings`.
 pub(crate) fn evaluate_generators(
@@ -140,7 +140,7 @@ pub(crate) fn evaluate_generators(
         Expr::Node(head, children) => {
             if let Head::Fn(name) = &head {
                 let value = match name.as_str() {
-                    name @ ("vector" | "iterate") => {
+                    name if is_value_generator(name) => {
                         eval_generator(name, &children, settings, EvalMode::Exact, warnings)?
                     }
                     _ => None,
@@ -153,6 +153,12 @@ pub(crate) fn evaluate_generators(
         }
         leaf => Ok(leaf),
     })
+}
+
+/// Whether `name` is a generator whose call has a value of its own, unlike `solve`: the
+/// ones [`eval_generator`] evaluates.
+pub(crate) fn is_value_generator(name: &str) -> bool {
+    matches!(name, "vector" | "iterate" | "iterates")
 }
 
 /// The value of the generator call `name` (`vector`, `iterate` or `iterates`); `None` leaves
@@ -240,7 +246,7 @@ fn walk(
             None
         } else {
             match name.as_str() {
-                name @ ("vector" | "iterate" | "iterates") => {
+                name if is_value_generator(name) => {
                     eval_generator(name, children, settings, mode, &mut remarks.warnings)?
                 }
                 "solve" => super::commands::eval_solve(children, settings, bound, remarks)?,

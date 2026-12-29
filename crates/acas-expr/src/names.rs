@@ -165,7 +165,34 @@ pub const CALCULUS_FUNCTIONS: &[&str] = &[
 ];
 
 /// Reserved constant names, the angle units ([`ANGLE_UNITS`]) included.
-pub const CONSTANTS: &[&str] = &["pi", "e", "i", "inf", "zoo", "nan", "deg", "rad"];
+pub const CONSTANTS: &[&str] = &[
+    "pi",
+    "e",
+    "i",
+    "inf",
+    EULER_GAMMA,
+    CATALAN_CONSTANT,
+    "zoo",
+    "nan",
+    "deg",
+    "rad",
+];
+
+/// The name of Euler's constant γ. It shows as the letter γ, like the variable `gamma`.
+pub const EULER_GAMMA: &str = "eulergamma";
+
+/// The name of Catalan's constant G. It shows as the letter G, like a variable of that name;
+/// `catalan` is left to the Catalan numbers.
+pub const CATALAN_CONSTANT: &str = "catalanconstant";
+
+/// The one letter a constant of a longer name shows as, if it has one.
+pub(crate) fn constant_letter(name: &str) -> Option<char> {
+    match name {
+        EULER_GAMMA => Some('γ'),
+        CATALAN_CONSTANT => Some('G'),
+        _ => None,
+    }
+}
 
 /// What a reserved constant `name` ([`CONSTANTS`]) means, for the error message that refuses it:
 /// `i` → "the imaginary unit", `pi` → "the number pi". A name outside [`CONSTANTS`] gives "a
@@ -175,6 +202,8 @@ pub fn constant_meaning(name: &str) -> &'static str {
         "i" => "the imaginary unit",
         "e" => "Euler's number",
         "pi" => "the number pi",
+        EULER_GAMMA => "Euler's constant",
+        CATALAN_CONSTANT => "Catalan's constant",
         "inf" => "infinity",
         "zoo" => "the undirected infinity",
         "nan" => "undefined",
@@ -248,9 +277,16 @@ pub fn is_angle_unit(name: &str) -> bool {
 }
 
 /// The input aliases of the constants and the canonical constant each stands for:
-/// `uinf` is the undirected infinity `zoo`, `undef` the undefined `nan`. The AST never
-/// holds an alias: the parser normalizes it to the canonical name.
-pub const CONSTANT_ALIASES: &[(&str, &str)] = &[("uinf", "zoo"), ("undef", "nan")];
+/// `uinf` is the undirected infinity `zoo`, `undef` the undefined `nan`, `EulerGamma` and
+/// `euler_gamma` Euler's constant, `Catalan` Catalan's. The AST never holds an alias: the parser normalizes it to
+/// the canonical name.
+pub const CONSTANT_ALIASES: &[(&str, &str)] = &[
+    ("uinf", "zoo"),
+    ("undef", "nan"),
+    ("EulerGamma", EULER_GAMMA),
+    ("euler_gamma", EULER_GAMMA),
+    ("Catalan", CATALAN_CONSTANT),
+];
 
 /// The canonical constant for the alias `name` (`uinf` → `zoo`), or `None` when `name`
 /// is not an alias.

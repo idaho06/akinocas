@@ -1,6 +1,8 @@
 //! Our AST → `symplex::tree::ExprTree`.
 
-use acas_expr::names::{ATAN2, ROOT_OF, TRANSPOSE_FUNCTION, is_piecewise_function};
+use acas_expr::names::{
+    ATAN2, CATALAN_CONSTANT, EULER_GAMMA, ROOT_OF, TRANSPOSE_FUNCTION, is_piecewise_function,
+};
 use acas_expr::{Decimal, Expr, Head, Name, free_variable_names};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -89,6 +91,8 @@ fn symbol(name: &str) -> ExprTree {
     match name {
         "pi" => ExprTree::Pi,
         "e" => ExprTree::E,
+        EULER_GAMMA => ExprTree::EulerGamma,
+        CATALAN_CONSTANT => ExprTree::Catalan,
         "i" => ExprTree::ImaginaryUnit,
         "inf" => ExprTree::Infinity,
         "zoo" => ExprTree::ComplexInfinity,
@@ -216,10 +220,10 @@ fn node(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree, Co
             })
         }
         Head::Vector => Err(ConvertError::Unsupported(
-            "vectors have no symplex tree (matrices are a separate type)".to_owned(),
+            "a vector cannot be used here".to_owned(),
         )),
         Head::Matrix => Err(ConvertError::Unsupported(
-            "matrices have no symplex tree".to_owned(),
+            "a matrix cannot be used here".to_owned(),
         )),
         Head::Diff => derivative(children, indices),
         Head::Integral => integral(children, indices),

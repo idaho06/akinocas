@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use crate::ast::{Decimal, Expr, Head};
-use crate::names::{CONSTANTS, DECLARATION_RANGE, GREEK_NAMES, is_angle_unit};
+use crate::names::{CONSTANTS, DECLARATION_RANGE, GREEK_NAMES, constant_letter, is_angle_unit};
 use crate::radix::MAX_POSITIONAL_EXP10;
 use num_bigint::{BigInt, Sign};
 
@@ -211,7 +211,7 @@ pub(crate) fn is_trailing_deg(factors: &[Expr], i: usize) -> bool {
 /// shows as the one letter `α`.
 fn shows_as_word(name: &str) -> bool {
     let base = name.split('_').next().unwrap_or(name);
-    base.chars().count() > 1 && !GREEK_NAMES.contains(&base)
+    base.chars().count() > 1 && !GREEK_NAMES.contains(&base) && constant_letter(base).is_none()
 }
 
 /// Whether the separator between two adjacent factors of a `Mul` is a visible multiplication

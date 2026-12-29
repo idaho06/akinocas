@@ -10,6 +10,7 @@ use acas_expr::build::{add, int, mul, neg, sym};
 use acas_expr::exact_number;
 use acas_expr::free_variables;
 use acas_expr::names::is_piecewise_function;
+use acas_expr::relation::is_relation_or_chain;
 use acas_expr::substitute;
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
@@ -21,7 +22,7 @@ use symplex::expr::Ex;
 use super::divergence::{
     Outcome, classify, constant_factor_divergence, proven_divergent, simplified_integrand,
 };
-use super::matrix::is_matrix;
+use super::matrix::{holds_list, is_matrix};
 use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
     all_names, declare_forced, declared_context, free_names, from_ex, new_context, to_ex, to_ex_in,
@@ -45,6 +46,13 @@ pub(crate) fn eval(
 ) -> Result<Expr, EngineError> {
     if matches!(&expr, Expr::Node(head, _) if head.is_binder())
         && super::piecewise::holds_undefined(&expr, settings)
+    {
+        return Ok(expr);
+    }
+    // A list that stays below a scalar body has no symplex tree: the node stays as it is.
+    if matches!(&expr, Expr::Node(head, children)
+        if head.is_binder()
+            && children.first().is_some_and(|body| !is_matrix(body) && holds_list(body)))
     {
         return Ok(expr);
     }
@@ -820,13 +828,39 @@ fn eval_sum_or_product(
     finish(node, &result)
 }
 
-/// The most terms a sum/product over a matrix call evaluates term by term.
+impl IndexCall {
+    /// The sum or product of the terms, or the list of the entries' binders, each through
+    /// `eval`; `None` for a held node.
+    pub(crate) fn combine(
+        self,
+        mut eval: impl FnMut(&Expr) -> Result<Expr, EngineError>,
+    ) -> Result<Option<Expr>, EngineError> {
+        let mut all = |parts: Vec<Expr>| parts.iter().map(&mut eval).collect::<Result<Vec<_>, _>>();
+        Ok(match self {
+            Self::Held => None,
+            Self::Entries { head, binders } => Some(Expr::Node(head, all(binders)?)),
+            Self::Terms {
+                terms,
+                is_sum: true,
+            } => Some(add(all(terms)?)),
+            Self::Terms {
+                terms,
+                is_sum: false,
+            } => Some(mul(all(terms)?)),
+        })
+    }
+}
+
+/// The most terms a sum/product evaluates term by term.
 const MAX_INDEX_TERMS: u64 = 1000;
 
-/// The decision of [`index_call`] for a sum/product node.
+/// The decision of [`index_call`] and [`waiting_binder`] for a binder node.
 pub(crate) enum IndexCall {
     /// The limits are not a short integer range: the node stays as typed, its body not walked.
     Held,
+    /// A list body whose entries wait: the list's head over one binder per entry, which the
+    /// caller evaluates in turn.
+    Entries { head: Head, binders: Vec<Expr> },
     /// The body with each index value substituted, in range order; the caller evaluates the
     /// terms and combines them with the node's head.
     Terms { terms: Vec<Expr>, is_sum: bool },
@@ -873,12 +907,19 @@ pub(crate) fn index_call(node: &Expr, settings: &EvalSettings) -> Option<IndexCa
     if !over_index && !limits_over_index(body, index.as_str(), settings) {
         return held();
     }
-    let (Some(lo), Some(hi)) = (integer_limit(lower), integer_limit(upper)) else {
-        return Some(IndexCall::Held);
-    };
+    Some(match index_terms(body, index, lower, upper) {
+        Some(terms) => IndexCall::Terms { terms, is_sum },
+        None => IndexCall::Held,
+    })
+}
+
+/// `body` at each value of `index` from `lower` to `upper`; `None` unless both limits are
+/// integer numbers spanning at most [`MAX_INDEX_TERMS`] terms.
+fn index_terms(body: &Expr, index: &Name, lower: &Expr, upper: &Expr) -> Option<Vec<Expr>> {
+    let (lo, hi) = (integer_limit(lower)?, integer_limit(upper)?);
     let span = &hi - &lo + 1;
     if span < BigInt::from(0) || span > BigInt::from(MAX_INDEX_TERMS) {
-        return Some(IndexCall::Held);
+        return None;
     }
     let mut terms = Vec::new();
     let mut value = lo;
@@ -889,7 +930,122 @@ pub(crate) fn index_call(node: &Expr, settings: &EvalSettings) -> Option<IndexCa
         ));
         value += 1;
     }
-    Some(IndexCall::Terms { terms, is_sum })
+    Some(terms)
+}
+
+/// Whether some vector of `expr` has a relation or a chain among its elements.
+fn lists_a_relation(expr: &Expr) -> bool {
+    expr.any(|node| {
+        matches!(node, Expr::Node(Head::Vector, items)
+            if items.iter().any(is_relation_or_chain))
+    })
+}
+
+/// Whether the evaluated `body` of a binder over `index` only resolves at a value of it: it
+/// holds a list, such as that of `element(v, k)`, a list generator over `index`, such as
+/// `iterate(f, x, x0, k)`, or a sum or product that itself waits and whose limits mention
+/// `index`.
+fn needs_value(body: &Expr, index: &str) -> bool {
+    body.any(|node| match node {
+        Expr::Node(Head::Fn(name), _) if super::lists::is_value_generator(name.as_str()) => {
+            free_names(node).contains(index)
+        }
+        Expr::Node(Head::Sum | Head::Product, children) => match children.as_slice() {
+            [inner, Expr::Sym(own), lower, upper] => {
+                [lower, upper]
+                    .iter()
+                    .any(|limit| free_names(limit).contains(index))
+                    && needs_value(inner, own.as_str())
+            }
+            _ => false,
+        },
+        other => is_matrix(other),
+    })
+}
+
+/// Whether some entry of a vector or matrix, at any depth, [`needs_value`] of `index`.
+fn entry_needs_value(list: &Expr, index: &str) -> bool {
+    match list {
+        Expr::Node(_, entries) if is_matrix(list) => {
+            entries.iter().any(|entry| entry_needs_value(entry, index))
+        }
+        entry => needs_value(entry, index),
+    }
+}
+
+/// The decision for a binder whose body, once evaluated, still waits for the bound variable
+/// (see [`needs_value`]), or has a list body with such an entry. `asked` is the node before its children
+/// are evaluated and `walked` the node after. A sum or product over a short integer range is
+/// [`IndexCall::Terms`], each term with its generators evaluated, since only a value of the
+/// variable resolves the call; any other binder is [`IndexCall::Held`]. `None` for a node that
+/// does not wait.
+pub(crate) fn waiting_binder(
+    asked: &Expr,
+    walked: &Expr,
+    settings: &EvalSettings,
+    warnings: &mut Vec<String>,
+) -> Result<Option<IndexCall>, EngineError> {
+    let Expr::Node(head, children) = walked else {
+        return Ok(None);
+    };
+    let (true, Some(body), Some(index)) =
+        (head.is_binder(), children.first(), walked.bound_variable())
+    else {
+        return Ok(None);
+    };
+    let waits = if is_matrix(body) {
+        entry_needs_value(body, index.as_str())
+    } else {
+        needs_value(body, index.as_str())
+    };
+    if !waits || super::piecewise::holds_undefined(walked, settings) {
+        return Ok(None);
+    }
+    // A list body is one binder per entry: a sum or product of the whole lists would multiply
+    // them as matrices. Each entry's binder decides for itself.
+    if is_matrix(body) {
+        let Expr::Node(_, typed) = asked else {
+            return Ok(None);
+        };
+        let Some(Expr::Node(list, entries)) = typed.first().filter(|body| is_matrix(body)) else {
+            return Ok(None);
+        };
+        let binders = entries
+            .iter()
+            .map(|entry| {
+                let mut parts = typed.clone();
+                parts[0] = entry.clone();
+                Expr::Node(head.clone(), parts)
+            })
+            .collect();
+        return Ok(Some(IndexCall::Entries {
+            head: list.clone(),
+            binders,
+        }));
+    }
+    let is_sum = match head {
+        Head::Sum => true,
+        Head::Product => false,
+        _ => return Ok(Some(IndexCall::Held)),
+    };
+    // The body as typed takes the values: evaluated for a general index, it can differ from
+    // its value at a special one. A derivative in the index cannot take a value at all.
+    let (Expr::Node(_, typed), [_, _, lower, upper]) = (asked, children.as_slice()) else {
+        return Ok(Some(IndexCall::Held));
+    };
+    // Equations in a list do not add or multiply into anything, so such a node stays too.
+    let terms = typed
+        .first()
+        .filter(|body| !super::lists::holds_open_binder(body, index) && !lists_a_relation(body))
+        .and_then(|body| index_terms(body, index, lower, upper));
+    let Some(terms) = terms else {
+        return Ok(Some(IndexCall::Held));
+    };
+    let terms = terms
+        .iter()
+        .map(|term| super::lists::evaluate_generators(term, settings, warnings))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(IndexCall::Terms { terms, is_sum }))
 }
 
 /// Whether some node of `expr` is one [`index_call`] holds.
