@@ -26,6 +26,14 @@ test crate="":
 test-slow:
     cargo test --all-features --workspace -- --ignored
 
+# Run the Wester problems through the MCP server and print the outcome counts
+wester:
+    cargo test --release --all-features -p acas-app --test wester -- --ignored --nocapture
+
+# The same in a window that stays on each problem for some seconds; close it to end
+wester-window $WESTER_WINDOW="3":
+    cargo test --release --all-features -p acas-app --test wester -- --ignored --nocapture
+
 # Format all code
 fmt:
     cargo fmt --all

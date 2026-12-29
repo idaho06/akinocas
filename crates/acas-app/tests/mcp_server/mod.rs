@@ -24,10 +24,19 @@ impl Server {
     /// [`Server::spawn`] with `dir` as the working directory, which bounds where `save` and
     /// `open` reach.
     pub fn spawn_in(dir: &Path, args: &[&str]) -> Self {
+        Self::start(dir, &[&["--headless"], args].concat())
+    }
+
+    /// Starts `akinocas --mcp` with its window, which needs a display and stays open after stdin
+    /// closes.
+    pub fn spawn_windowed() -> Self {
+        Self::start(Path::new("."), &[])
+    }
+
+    fn start(dir: &Path, args: &[&str]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_acas-app"))
             .current_dir(dir)
             .arg("--mcp")
-            .arg("--headless")
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
