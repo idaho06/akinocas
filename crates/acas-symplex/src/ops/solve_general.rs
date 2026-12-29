@@ -1,15 +1,16 @@
 //! General solve: every solution of one periodic equation, as families in an integer
 //! parameter, or the solutions in an interval — the limits given, or the range the request
 //! declares for the unknown when it has two finite ends. A periodic equation — the unknown
-//! inside an angle function, or, for a complex unknown, inside an exponential or hyperbolic
-//! function or in the exponent of a constant-base power — is solved with symplex's general
-//! solver, each family presented as one `unknown = value` result; any other equation answers
-//! what [`super::solve`] answers, with a warning when that answer lists only the principal
-//! solutions. A solution outside what the request declares for the unknown, or where the typed
-//! equation is undefined, or not real for an unknown declared real or narrower, is left out
-//! and counted in the message (see [`super::declared`], [`super::conditions`]). With an
-//! interval, the solution set is intersected with the window and listed ascending, one result
-//! per solution. One equation only: a system, an inequality and `≠` are refused.
+//! inside an angle function, or inside an exponential or hyperbolic function or in the exponent
+//! of a constant-base power, for a complex unknown or when the argument or exponent holds the
+//! imaginary unit — is solved with symplex's general solver, each family presented as one
+//! `unknown = value` result; any other equation answers what [`super::solve`] answers, with a
+//! warning when that answer lists only the principal solutions. A solution outside what the
+//! request declares for the unknown, or where the typed equation is undefined, or not real for
+//! an unknown declared real or narrower, is left out and counted in the message (see
+//! [`super::declared`], [`super::conditions`]). With an interval, the solution set is
+//! intersected with the window and listed ascending, one result per solution. One equation
+//! only: a system, an inequality and `≠` are refused.
 
 use std::cmp::Ordering;
 
