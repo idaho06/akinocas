@@ -3,13 +3,13 @@
 //! sum that share a cofactor are added, and each cofactor gets one logarithm, divided by the
 //! common denominator of its exponents. `abs` of a real constant of known sign is its value
 //! (see [`resolve_absolutes`]), so that its logarithm can be read.
-//! The pass never changes a value, and what it cannot read keeps its form. It runs after the
-//! last `simplify()`, which moves coefficients back into the arguments.
+//! The pass never changes a value, and what it cannot read keeps its form. It runs after
+//! `simplify()`, which moves coefficients back into the arguments.
 
 use std::collections::BTreeMap;
 
 use acas_engine::EvalSettings;
-use acas_expr::build::{add, div, func, mul, neg};
+use acas_expr::build::{add, div, func, neg};
 use acas_expr::{Expr, Head, print_canonical};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -18,6 +18,7 @@ use symplex::num_integer::Integer;
 use super::simplify::{numeric_value, rational_literal};
 use crate::context::{free_names, from_ex, new_context, to_ex, to_radians};
 use crate::present;
+use crate::present::{contains_sym, product};
 
 /// The largest divisor tried when an integer is factored; a rest without smaller divisors
 /// is one base.
@@ -73,7 +74,7 @@ fn rewrite(expr: &Expr, how: Reading) -> Option<Expr> {
     };
     match head {
         Head::Add | Head::Mul | Head::Div | Head::Neg => rewrite_sum(expr, how),
-        Head::Fn(name) if name.as_str() == "ln" => rewrite_sum(expr, how),
+        _ if is_call(expr, "ln") => rewrite_sum(expr, how),
         _ => rewrite_children(children, how).map(|children| Expr::Node(head.clone(), children)),
     }
 }
@@ -95,15 +96,10 @@ pub(crate) fn resolve_absolutes(expr: &Expr, settings: &EvalSettings) -> Option<
     if !expr.any(|node| is_call(node, "abs")) || expr.any(|node| matches!(node, Expr::Decimal(_))) {
         return None;
     }
-    let how = Reading {
-        split: false,
-        again: false,
-        settings,
-    };
     let resolved = expr.map_bottom_up(|node| {
         if is_call(&node, "abs")
             && let Expr::Node(_, args) = &node
-            && let Some(value) = real_value(&args[0], how)
+            && let Some(value) = real_value(&args[0], settings)
         {
             if value > SIGN_MARGIN {
                 return args[0].clone();
@@ -117,36 +113,37 @@ pub(crate) fn resolve_absolutes(expr: &Expr, settings: &EvalSettings) -> Option<
     (resolved != *expr).then_some(resolved)
 }
 
+/// The sum of `terms`, which may be none or one.
+fn sum(mut terms: Vec<Expr>) -> Expr {
+    match terms.len() {
+        0 => Expr::Int(BigInt::ZERO),
+        1 => terms.remove(0),
+        _ => add(terms),
+    }
+}
+
 /// `-expr`, term by term for a sum.
 fn negated(expr: &Expr) -> Expr {
     let mut parts = Vec::new();
     summands(expr, &mut parts);
-    let mut terms: Vec<Expr> = parts
+    sum(parts
         .into_iter()
         .map(|part| {
             let mut term = Term::read(part);
             term.coefficient = -term.coefficient;
             term.build()
         })
-        .collect();
-    match terms.len() {
-        1 => terms.remove(0),
-        _ => add(terms),
-    }
+        .collect())
 }
 
 /// The value of a real constant, `None` for anything else.
-fn real_value(expr: &Expr, how: Reading) -> Option<f64> {
-    if !free_names(expr).is_empty() || holds_imaginary(expr) {
+fn real_value(expr: &Expr, settings: &EvalSettings) -> Option<f64> {
+    if !free_names(expr).is_empty() || contains_sym(expr, "i") {
         return None;
     }
-    let expr = to_radians(expr, how.settings);
+    let expr = to_radians(expr, settings);
     let value = to_ex(&new_context(), &expr).ok()?.eval_decimal(30).ok()?;
     value.parse::<f64>().ok().filter(|v| v.is_finite())
-}
-
-fn holds_imaginary(expr: &Expr) -> bool {
-    expr.any(|node| matches!(node, Expr::Sym(name) if name.as_str() == "i"))
 }
 
 fn is_call(expr: &Expr, function: &str) -> bool {
@@ -155,7 +152,7 @@ fn is_call(expr: &Expr, function: &str) -> bool {
 }
 
 /// The powers of bases whose product is a positive constant: exponent by base, keyed by the
-/// base's order (integers first, by value) so that equal bases meet.
+/// base's order (integers by value, after every other base) so that equal bases meet.
 type Powers = BTreeMap<(Option<BigInt>, String), (Expr, BigRational)>;
 
 /// Multiplies `base^exponent` into `powers`.
@@ -176,7 +173,7 @@ fn split_argument(
     arg: &Expr,
     exponent: &BigRational,
     powers: &mut Powers,
-    how: Reading,
+    settings: &EvalSettings,
 ) -> Option<()> {
     if let Some(q) = numeric_value(arg) {
         if q.numer().sign() != Sign::Plus {
@@ -191,30 +188,30 @@ fn split_argument(
             (Head::Mul, factors) => {
                 return factors
                     .iter()
-                    .try_for_each(|f| split_argument(f, exponent, powers, how));
+                    .try_for_each(|f| split_argument(f, exponent, powers, settings));
             }
             (Head::Div, [numer, denom]) => {
-                split_argument(numer, exponent, powers, how)?;
-                return split_argument(denom, &-exponent, powers, how);
+                split_argument(numer, exponent, powers, settings)?;
+                return split_argument(denom, &-exponent, powers, settings);
             }
             (Head::Pow, [base, power]) => {
                 if let Some(q) = numeric_value(power) {
-                    return split_argument(base, &(exponent * q), powers, how);
+                    return split_argument(base, &(exponent * q), powers, settings);
                 }
             }
             (Head::Fn(name), [radicand]) if name.as_str() == "sqrt" => {
                 let half = BigRational::new(1.into(), 2.into());
-                return split_argument(radicand, &(exponent * half), powers, how);
+                return split_argument(radicand, &(exponent * half), powers, settings);
             }
             _ => {}
         }
     }
-    if real_value(arg, how)? <= SIGN_MARGIN {
+    if real_value(arg, settings)? <= SIGN_MARGIN {
         return None;
     }
     match content(arg) {
         Some((content, primitive)) => {
-            split_argument(&rational_literal(&content), exponent, powers, how)?;
+            split_argument(&rational_literal(&content), exponent, powers, settings)?;
             raise(powers, primitive, exponent);
         }
         None => raise(powers, arg.clone(), exponent),
@@ -270,6 +267,7 @@ fn content(sum: &Expr) -> Option<(BigRational, Expr)> {
 }
 
 /// A product read as `coefficient * numerator factors / denominator factors`.
+#[derive(Clone)]
 struct Term {
     coefficient: BigRational,
     numerator: Vec<Expr>,
@@ -329,11 +327,11 @@ impl Term {
         if !one || factors.is_empty() {
             factors.insert(0, rational_literal(&magnitude));
         }
-        let mut product = product(factors);
+        let mut term = product(factors);
         if !self.denominator.is_empty() {
-            product = div(product, self::product(self.denominator));
+            term = div(term, product(self.denominator));
         }
-        if negative { neg(product) } else { product }
+        if negative { neg(term) } else { term }
     }
 
     /// Rewrites every factor; whether one changed.
@@ -342,7 +340,7 @@ impl Term {
         for factor in self.numerator.iter_mut().chain(&mut self.denominator) {
             let new = match &*factor {
                 // A logarithm's argument only: the logarithm itself is collected by the sum.
-                Expr::Node(head, args) if head_is_ln(head) => {
+                log @ Expr::Node(head, args) if is_call(log, "ln") => {
                     rewrite_children(args, how).map(|args| Expr::Node(head.clone(), args))
                 }
                 other => rewrite(other, how),
@@ -359,7 +357,7 @@ impl Term {
     /// term has exactly one logarithm in the numerator, on a positive constant, and none below.
     /// The irrational constant exponent of an argument joins the cofactor, so `ln(3^sqrt(2))`
     /// reads as `sqrt(2) * ln(3)`.
-    fn take_logarithm(&mut self, how: Reading) -> Option<Powers> {
+    fn take_logarithm(&mut self, settings: &EvalSettings) -> Option<Powers> {
         let has_log = |f: &Expr| f.any(|node| is_call(node, "ln"));
         let mut logs = self
             .numerator
@@ -377,7 +375,7 @@ impl Term {
             Expr::Node(Head::Pow, sides)
                 if sides.len() == 2
                     && numeric_value(&sides[1]).is_none()
-                    && real_value(&sides[1], how).is_some() =>
+                    && real_value(&sides[1], settings).is_some() =>
             {
                 (sides[0].clone(), Some(sides[1].clone()))
             }
@@ -385,23 +383,12 @@ impl Term {
         };
         let mut powers = Powers::new();
         let one = BigRational::from_integer(1.into());
-        split_argument(&argument, &one, &mut powers, how)?;
+        split_argument(&argument, &one, &mut powers, settings)?;
         self.numerator.remove(index);
         if let Some(exponent) = exponent {
             self.multiply(&exponent, false);
         }
         Some(powers)
-    }
-}
-
-fn head_is_ln(head: &Head) -> bool {
-    matches!(head, Head::Fn(name) if name.as_str() == "ln")
-}
-
-fn product(mut factors: Vec<Expr>) -> Expr {
-    match factors.len() {
-        1 => factors.remove(0),
-        _ => mul(factors),
     }
 }
 
@@ -426,6 +413,9 @@ fn summands<'a>(expr: &'a Expr, out: &mut Vec<&'a Expr>) {
 
 /// [`rewrite`] for a sum, or a single term read as a sum of one.
 fn rewrite_sum(expr: &Expr, how: Reading) -> Option<Expr> {
+    if !expr.any(|node| is_call(node, "ln")) {
+        return None;
+    }
     let mut parts = Vec::new();
     summands(expr, &mut parts);
     let mut out: Vec<(usize, Expr)> = Vec::new();
@@ -435,20 +425,12 @@ fn rewrite_sum(expr: &Expr, how: Reading) -> Option<Expr> {
         let mut term = Term::read(part);
         let rewritten = term.rewrite_factors(how);
         changed |= rewritten;
-        let current = |term: &Term| {
-            if rewritten {
-                Term {
-                    coefficient: term.coefficient.clone(),
-                    numerator: term.numerator.clone(),
-                    denominator: term.denominator.clone(),
-                }
-                .build()
-            } else {
-                part.clone()
-            }
+        let stands = if rewritten {
+            term.clone().build()
+        } else {
+            part.clone()
         };
-        let stands = current(&term);
-        let Some(powers) = term.take_logarithm(how) else {
+        let Some(powers) = term.take_logarithm(how.settings) else {
             out.push((position, stands));
             continue;
         };
@@ -468,24 +450,19 @@ fn rewrite_sum(expr: &Expr, how: Reading) -> Option<Expr> {
     }
     for group in groups.into_values() {
         let position = group.position;
-        match write_group(group, how) {
-            Ok(new) => {
+        match write_group(&group, how) {
+            Some(new) => {
                 changed = true;
                 out.extend(new.into_iter().map(|t| (position, t)));
             }
-            Err(old) => out.extend(old.into_iter().map(|t| (position, t))),
+            None => out.extend(group.terms.into_iter().map(|t| (position, t))),
         }
     }
     if !changed {
         return None;
     }
     out.sort_by_key(|(position, _)| *position);
-    let mut terms: Vec<Expr> = out.into_iter().map(|(_, term)| term).collect();
-    Some(match terms.len() {
-        0 => Expr::Int(BigInt::ZERO),
-        1 => terms.remove(0),
-        _ => add(terms),
-    })
+    Some(sum(out.into_iter().map(|(_, term)| term).collect()))
 }
 
 fn cofactor_key(term: &Term) -> String {
@@ -506,17 +483,16 @@ const MAX_COMPARED: usize = 8;
 /// Moves the exponent of a surd base that is a whole power of another onto that one, so that
 /// `17 - 12*sqrt(2)` joins `3 - 2*sqrt(2)`, its square root.
 fn join_powers(powers: &mut Vec<(Expr, BigRational)>) {
-    if powers.len() > MAX_COMPARED {
+    let surds = powers
+        .iter()
+        .filter(|(base, _)| !matches!(base, Expr::Int(_)));
+    if powers.len() > MAX_COMPARED || surds.count() < 2 {
         return;
     }
     let ctx = new_context();
     let surds: Vec<Option<_>> = powers
         .iter()
-        .map(|(base, _)| {
-            let mut radicands = Vec::new();
-            let surd = square_roots_only(base, &mut radicands) && radicands.len() == 1;
-            surd.then(|| to_ex(&ctx, base).ok()).flatten()
-        })
+        .map(|(base, _)| single_surd(base).then(|| to_ex(&ctx, base).ok()).flatten())
         .collect();
     let mut joined = vec![false; powers.len()];
     for root in 0..powers.len() {
@@ -541,25 +517,25 @@ fn join_powers(powers: &mut Vec<(Expr, BigRational)>) {
             }
         }
     }
-    let mut index = 0;
+    let mut joined = joined.iter();
     powers.retain(|(_, exponent)| {
-        index += 1;
-        !joined[index - 1] && exponent.numer().sign() != Sign::NoSign
+        joined.next() == Some(&false) && exponent.numer().sign() != Sign::NoSign
     });
 }
 
-/// The terms that replace a group, or its own terms when they are already in normal form.
-fn write_group(group: Group, how: Reading) -> Result<Vec<Expr>, Vec<Expr>> {
+/// The terms that replace a group; `None` keeps its own.
+fn write_group(group: &Group, how: Reading) -> Option<Vec<Expr>> {
     let mut powers: Vec<(Expr, BigRational)> = group
         .powers
-        .into_values()
+        .values()
         .filter(|(_, exponent)| exponent.numer().sign() != Sign::NoSign)
+        .cloned()
         .collect();
     join_powers(&mut powers);
     let common = powers
         .iter()
         .fold(BigInt::from(1), |d, (_, e)| d.lcm(e.denom()));
-    let cofactor = group.cofactor;
+    let cofactor = &group.cofactor;
     let term = |coefficient: BigRational, log: Option<Expr>| {
         let mut numerator = cofactor.numerator.clone();
         numerator.extend(log);
@@ -586,31 +562,20 @@ fn write_group(group: Group, how: Reading) -> Result<Vec<Expr>, Vec<Expr>> {
             .sum()
     };
     let single = group.terms.len() == 1;
+    // One logarithm with a whole power of its argument has nothing to combine: it changes
+    // only for a shorter form.
+    let whole_single = single && common == BigInt::from(1) && !how.split;
     let only_e = matches!(&powers[..], [(Expr::Sym(name), _)] if name.as_str() == "e");
-    let new = if powers.is_empty() {
-        Vec::new()
-    } else if how.split || only_e {
+    let new = if powers.is_empty() || how.split || only_e {
         separate()
     } else {
-        let all_negative = powers.iter().all(|(_, e)| e.numer().sign() == Sign::Minus);
-        // `ln(1/2)` stays one logarithm; a fraction outside takes the sign with it.
-        let flip = all_negative && common != BigInt::from(1);
         // A single term keeps its sign: `-ln(sqrt(2) + 1)` is not rationalised to
         // `ln(sqrt(2) - 1)`.
         let negative = matches!(
             &group.terms[..],
             [only] if Term::read(only).coefficient.numer().sign() == Sign::Minus
         );
-        let scale = BigRational::from_integer(if flip || negative {
-            -common.clone()
-        } else {
-            common.clone()
-        });
-        let whole: Vec<(Expr, BigInt)> = powers
-            .iter()
-            .map(|(base, e)| (base.clone(), (e * &scale).to_integer()))
-            .collect();
-        let merged = multiply_out(&whole).map(|argument| {
+        let merged = merged_argument(&powers, &common, negative).map(|(argument, scale)| {
             if argument == Expr::Int(1.into()) {
                 Vec::new()
             } else {
@@ -622,30 +587,45 @@ fn write_group(group: Group, how: Reading) -> Result<Vec<Expr>, Vec<Expr>> {
         match merged {
             Some(merged) if length(&merged) <= length(&separate) => merged,
             // A single logarithm with whole powers is kept rather than taken apart.
-            _ if (single && common == BigInt::from(1))
-                || length(&separate) >= length(&group.terms) =>
-            {
-                return Err(group.terms);
-            }
+            _ if whole_single || length(&separate) >= length(&group.terms) => return None,
             _ => separate,
         }
     };
-    // One logarithm with a whole power of its argument has nothing to combine: it changes
-    // only for a shorter form.
-    let whole_single = single && common == BigInt::from(1) && !how.split;
     if new == group.terms || (whole_single && length(&new) >= length(&group.terms)) {
-        Err(group.terms)
+        None
     } else if let [merged] = &new[..]
         && !how.again
     {
         // A rationalised argument can reduce further, as `sqrt(2)` does to a half of `ln(2)`.
         let again = Reading { again: true, ..how };
-        Ok(vec![
+        Some(vec![
             rewrite(merged, again).unwrap_or_else(|| merged.clone()),
         ])
     } else {
-        Ok(new)
+        Some(new)
     }
+}
+
+/// The argument of the one logarithm of `powers` and the factor on the logarithm's inverse:
+/// the common denominator of the exponents, negative when the sign goes outside.
+fn merged_argument(
+    powers: &[(Expr, BigRational)],
+    common: &BigInt,
+    negative: bool,
+) -> Option<(Expr, BigRational)> {
+    // `ln(1/2)` stays one logarithm; a fraction outside takes the sign with it.
+    let all_negative = powers.iter().all(|(_, e)| e.numer().sign() == Sign::Minus);
+    let flip = all_negative && *common != BigInt::from(1);
+    let scale = BigRational::from_integer(if flip || negative {
+        -common.clone()
+    } else {
+        common.clone()
+    });
+    let whole: Vec<(Expr, BigInt)> = powers
+        .iter()
+        .map(|(base, e)| (base.clone(), (e * &scale).to_integer()))
+        .collect();
+    Some((multiply_out(&whole)?, scale))
 }
 
 /// The product of the powers as one argument; `None` past [`MAX_BITS`] or [`MAX_SURD_POWER`].
@@ -676,7 +656,6 @@ fn multiply_out(powers: &[(Expr, BigInt)]) -> Option<Expr> {
             }
         }
     }
-    let irrational = !others.iter().all(Vec::is_empty);
     let [mut numer, mut denom] = others;
     for (side, value) in [&mut numer, &mut denom].into_iter().zip(rational) {
         if value != BigInt::from(1) || side.is_empty() {
@@ -689,23 +668,25 @@ fn multiply_out(powers: &[(Expr, BigInt)]) -> Option<Expr> {
     } else {
         div(numer, product(denom))
     };
-    if !irrational {
-        return Some(quotient);
-    }
     Some(rationalize(&quotient).unwrap_or(quotient))
 }
 
 /// A quotient that holds the square root of one number only, evaluated with a rational
 /// denominator.
 fn rationalize(quotient: &Expr) -> Option<Expr> {
-    let mut radicands = Vec::new();
-    if !square_roots_only(quotient, &mut radicands) || radicands.len() != 1 {
+    if !single_surd(quotient) {
         return None;
     }
     let (numer, denom) = to_ex(&new_context(), quotient).ok()?.as_numer_denom();
     // The powers of the denominator are multiplied out first: a sum is what rationalises.
     let expanded = &numer.expand() / &denom.expand();
     from_ex(&expanded.rationalize_denom().expand().simplify()).ok()
+}
+
+/// Whether `expr` is built from rationals and the square root of one number.
+fn single_surd(expr: &Expr) -> bool {
+    let mut radicands = Vec::new();
+    square_roots_only(expr, &mut radicands) && radicands.len() == 1
 }
 
 /// Whether `expr` is built from rationals and square roots by `+ - * /` and whole powers,

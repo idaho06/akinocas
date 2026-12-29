@@ -195,7 +195,7 @@ const MAX_ROUNDS: usize = 2;
 
 /// [`simplify_pipeline`] followed by the constant `abs` values and the normal form of
 /// logarithms of constants (see [`super::log_constants`]). When those change the result, it
-/// goes through the pipeline again until it stays: what they leave can fold further, as the
+/// goes through the pipeline again until it stays, at most [`MAX_ROUNDS`] times: what they leave can fold further, as the
 /// cosine of logarithms that cancel does.
 fn simplify_rounds(
     expr: &Expr,
@@ -212,6 +212,12 @@ fn simplify_rounds(
         ))
     };
     let first = simplify_pipeline(expr, options, settings)?;
+    let applies = first.any(|node| {
+        matches!(node, Expr::Node(Head::Fn(name), _) if matches!(name.as_str(), "ln" | "abs"))
+    });
+    if !applies {
+        return Ok(first);
+    }
     let mut result = finish(first.clone());
     if result == first {
         return Ok(result);
