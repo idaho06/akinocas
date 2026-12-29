@@ -179,7 +179,7 @@ fn a_solution_is_written_with_reduced_logarithms() {
 fn a_solution_of_a_system_is_written_with_reduced_logarithms() {
     assert_eq!(
         solved("[20x = ln(9), y = 2x - ln(3)]", &["x", "y"]),
-        [canonical("[x = ln(3)/10, y = -ln(81)/5]")]
+        [canonical("[x = ln(3)/10, y = -(ln(81)/5)]")]
     );
 }
 
