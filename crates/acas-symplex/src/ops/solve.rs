@@ -426,10 +426,9 @@ pub(crate) fn single_analysis(
 /// as one result entry instead of an error (see [`echo_entry`]).
 /// Solutions of an equation that is periodic in the unknown (see [`periodic_kind`]) are only
 /// the principal ones, and carry the warning `periodic_warning` gives their kind — Solve's own
-/// text, or General solve's own when it falls back here. A periodic equation with no principal
-/// root that nests one periodic call or constant-base power inside another (see
-/// [`nested_periodic`]) still has the solutions of its other branches: it is echoed as one
-/// result entry instead of an empty answer (see [`echo_entry`]).
+/// text, or General solve's own when it falls back here. A nested periodic equation (see
+/// [`nested_periodic`]) with no principal root is echoed unsolved rather than answered with no
+/// solutions (see [`echo_entry`]).
 /// An equation with exactly one `abs` call in the real domain keeps the unknown real (see
 /// [`build_equation`]), so symplex solves both branches; every root is checked against the
 /// equation (see [`checked_abs_roots`]).
@@ -487,10 +486,8 @@ pub(crate) fn solve_equation(
     // conditions (see [`super::declared`], [`super::conditions`]).
     let complex = super::declared::complex_for(settings, unknown);
     let kind = periodic_kind(&simplified, unknown, complex);
-    // A periodic equation with no principal root that nests one periodic call or constant-base
-    // power inside the argument or exponent of another still has the solutions of its other
-    // branches, which the solvers refuse to list: the equation is shown back unsolved rather
-    // than answered with no solutions.
+    // A nested periodic equation with no principal root still has its other branches: echo it
+    // rather than answer with no solutions.
     if roots.is_empty()
         && kind.is_some()
         && from_ex(&simplified).is_ok_and(|expr| nested_periodic(&expr, unknown))
@@ -609,105 +606,93 @@ pub(crate) fn solution_output(unknown: &str, values: &[Ex]) -> EngineResponse {
     })
 }
 
+/// The family of a periodic node: an angle function call, or an exponential, hyperbolic or
+/// constant-base power.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PeriodicFamily {
+    /// An angle function call.
+    Angle,
+    /// An exponential or hyperbolic call, or a constant-base power.
+    Complex,
+}
+
+/// The argument or exponent of `node` holding the unknown, with the node's family, when `node`
+/// is a periodic call or constant-base power holding the unknown: a call of an angle function
+/// or of [`COMPLEX_PERIODIC_FUNCTIONS`] with the unknown in an argument, or a power whose
+/// exponent holds the unknown and whose base does not — `x^2` and `x^x` are not periodic,
+/// their bases hold the unknown.
+fn periodic_part<'a>(node: &'a Expr, unknown: &str) -> Option<(PeriodicFamily, &'a Expr)> {
+    match node {
+        Expr::Node(Head::Fn(name), arguments) => {
+            let family = if ANGLE_FUNCTIONS.contains(&name.as_str()) {
+                PeriodicFamily::Angle
+            } else if COMPLEX_PERIODIC_FUNCTIONS.contains(&name.as_str()) {
+                PeriodicFamily::Complex
+            } else {
+                return None;
+            };
+            arguments
+                .iter()
+                .find(|argument| contains_sym(argument, unknown))
+                .map(|argument| (family, argument))
+        }
+        Expr::Node(Head::Pow, sides) => match sides.as_slice() {
+            [base, exponent] if contains_sym(exponent, unknown) && !contains_sym(base, unknown) => {
+                Some((PeriodicFamily::Complex, exponent))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// The kind of periodicity of an equation in the unknown, if any: its simplified form
-/// `simplified` (`l - r`) has the unknown inside a call of one of the [`ANGLE_FUNCTIONS`],
-/// or inside one of the [`COMPLEX_PERIODIC_FUNCTIONS`] or in the exponent of a power whose
-/// base does not hold the unknown — `x^2` and `x^x` are not periodic, their bases hold the
-/// unknown. The exponential and hyperbolic cases count in the complex domain (`complex` — the
-/// complex domain or a complex declaration of the unknown), and in any domain when the
+/// `simplified` (`l - r`) has the unknown inside a periodic call or constant-base power (see
+/// [`periodic_part`]). Angle calls count in any domain; the exponential, hyperbolic and
+/// constant-base cases count in the complex domain (`complex`), and in any domain when the
 /// argument or exponent holds the imaginary unit as well as the unknown: `exp(i*x)` has the
 /// real period 2*pi in a real unknown. A form that does not convert back reads as not periodic.
 pub(crate) fn periodic_kind(simplified: &Ex, unknown: &str, complex: bool) -> Option<PeriodicKind> {
     let expr = from_ex(simplified).ok()?;
-    if unknown_inside_functions(&expr, unknown, &ANGLE_FUNCTIONS) {
+    if expr.any(|node| {
+        matches!(
+            periodic_part(node, unknown),
+            Some((PeriodicFamily::Angle, _))
+        )
+    }) {
         return Some(PeriodicKind::Angle);
     }
-    if imaginary_periodic(&expr, unknown) {
+    if expr.any(|node| {
+        matches!(periodic_part(node, unknown), Some((PeriodicFamily::Complex, part)) if contains_sym(part, "i"))
+    }) {
         return Some(PeriodicKind::ComplexOnly);
     }
     if complex
-        && (unknown_inside_functions(&expr, unknown, &COMPLEX_PERIODIC_FUNCTIONS)
-            || unknown_in_constant_base_exponent(&expr, unknown))
+        && expr.any(|node| {
+            matches!(
+                periodic_part(node, unknown),
+                Some((PeriodicFamily::Complex, _))
+            )
+        })
     {
         return Some(PeriodicKind::ComplexOnly);
     }
     None
 }
 
-/// Whether `expr` has the unknown inside a call of one of `functions`.
-fn unknown_inside_functions(expr: &Expr, unknown: &str, functions: &[&str]) -> bool {
-    expr.any(|node| {
-        matches!(node, Expr::Node(Head::Fn(name), arguments)
-            if functions.contains(&name.as_str())
-                && arguments.iter().any(|argument| contains_sym(argument, unknown)))
-    })
-}
-
-/// Whether `expr` has the unknown in the exponent of a power whose base does not hold it —
-/// `2^x`, not `x^2` or `x^x`: only a constant base raised to the unknown is periodic.
-fn unknown_in_constant_base_exponent(expr: &Expr, unknown: &str) -> bool {
-    expr.any(|node| match node {
-        Expr::Node(Head::Pow, sides) => match sides.as_slice() {
-            [base, exponent] => contains_sym(exponent, unknown) && !contains_sym(base, unknown),
-            _ => false,
-        },
-        _ => false,
-    })
-}
-
-/// Whether `expr` has an exponential or hyperbolic call, or a constant-base power, whose
-/// argument or exponent holds both the unknown and the imaginary unit `i`: `exp(i*x)` and
-/// `2^(i*x)` are periodic in a real unknown too, with the real period 2*pi, because the
-/// imaginary unit turns the imaginary period into a real one.
-fn imaginary_periodic(expr: &Expr, unknown: &str) -> bool {
-    fn holds_both(argument: &Expr, unknown: &str) -> bool {
-        contains_sym(argument, unknown) && contains_sym(argument, "i")
-    }
-    let in_call = expr.any(|node| {
-        matches!(node, Expr::Node(Head::Fn(name), arguments)
-            if COMPLEX_PERIODIC_FUNCTIONS.contains(&name.as_str())
-                && arguments.iter().any(|argument| holds_both(argument, unknown)))
-    });
-    let in_power = expr.any(|node| match node {
-        Expr::Node(Head::Pow, sides) => match sides.as_slice() {
-            [base, exponent] => holds_both(exponent, unknown) && !contains_sym(base, unknown),
-            _ => false,
-        },
-        _ => false,
-    });
-    in_call || in_power
-}
-
 /// Whether `expr` nests a periodic call or constant-base power holding the unknown inside the
-/// argument or exponent of another one: `exp(exp(x))` nests, `exp(x)` does not. A nested
-/// periodic equation whose principal branch has no root still has the solutions of its other
-/// branches, which the solvers refuse to list.
+/// argument or exponent of another one: `exp(exp(x))` nests, `exp(x)` does not.
 fn nested_periodic(expr: &Expr, unknown: &str) -> bool {
-    /// Whether `node` is a periodic call or constant-base power holding the unknown.
-    fn is_periodic_node(node: &Expr, unknown: &str) -> bool {
-        match node {
-            Expr::Node(Head::Fn(name), arguments) => {
-                (ANGLE_FUNCTIONS.contains(&name.as_str())
-                    || COMPLEX_PERIODIC_FUNCTIONS.contains(&name.as_str()))
-                    && arguments.iter().any(|arg| contains_sym(arg, unknown))
-            }
-            Expr::Node(Head::Pow, sides) => match sides.as_slice() {
-                [base, exponent] => contains_sym(exponent, unknown) && !contains_sym(base, unknown),
-                _ => false,
-            },
-            _ => false,
-        }
-    }
     expr.any(|node| {
-        if !is_periodic_node(node, unknown) {
+        if periodic_part(node, unknown).is_none() {
             return false;
         }
         match node {
             Expr::Node(Head::Fn(_), arguments) => arguments
                 .iter()
-                .any(|arg| arg.any(|inner| is_periodic_node(inner, unknown))),
+                .any(|arg| arg.any(|inner| periodic_part(inner, unknown).is_some())),
             Expr::Node(Head::Pow, sides) => match sides.as_slice() {
-                [_, exponent] => exponent.any(|inner| is_periodic_node(inner, unknown)),
+                [_, exponent] => exponent.any(|inner| periodic_part(inner, unknown).is_some()),
                 _ => false,
             },
             _ => false,
