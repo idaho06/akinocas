@@ -86,3 +86,18 @@ fn a_negative_whole_order_is_reflected() {
 fn the_derivative_of_order_zero_is_the_negated_order_one() {
     assert_eq!(simplified("diff(BesselJ(0, x), x)"), "-BesselJ(1, x)");
 }
+
+#[test]
+fn a_positive_half_order_vanishes_at_zero() {
+    // The elementary form is 0/0 there.
+    for text in [
+        "BesselJ(1/2, 0)",
+        "BesselJ(3/2, 0)",
+        "BesselJ(21/2, 0)",
+        "BesselJ(1/2, 1 - 1)",
+    ] {
+        assert_eq!(simplified(text), "0", "{text}");
+    }
+    let singular = simplified("BesselJ(-1/2, 0)");
+    assert!(singular.contains("zoo"), "{singular}");
+}
