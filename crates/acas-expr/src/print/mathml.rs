@@ -300,7 +300,12 @@ impl Printer<'_> {
                         [a] => {
                             self.out.push_str("<mrow>");
                             self.write_base(0, a, in_exp);
-                            self.token("mo", mark_op(head));
+                            // `!!` is no dictionary operator, so its spacing is stated.
+                            if *head == Head::DoubleFactorial {
+                                self.out.push_str(r#"<mo lspace="0" rspace="0">!!</mo>"#);
+                            } else {
+                                self.token("mo", mark_op(head));
+                            }
                             self.out.push_str("</mrow>");
                         }
                         _ => self.write_list(children, in_exp),
