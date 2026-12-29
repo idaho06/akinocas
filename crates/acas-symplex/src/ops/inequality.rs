@@ -20,6 +20,7 @@ use crate::present::{infinity, present};
 
 use super::conditions::{cut_by_domain, domain_sets, has_conditions, with_parameter_conditions};
 use super::declared::{Declared, could_not_check_domain, range_relation};
+use super::log_constants::present_value;
 use super::simplify::joined_options;
 use super::solve::{echo, no_solutions, solution_entry, unknown_of};
 
@@ -219,7 +220,7 @@ pub(crate) fn pieces_answer(
 
 /// One interval end converted back and presented.
 fn end(e: &Ex) -> Result<Expr, EngineError> {
-    Ok(present(from_ex(e)?))
+    Ok(present_value(from_ex(e)?))
 }
 
 /// The symbolic linear attempt where symplex left the inequality unevaluated, else the echo:
@@ -278,7 +279,7 @@ fn linear_entry(f: &Ex, var: &Ex, unknown: &str, head: Head) -> Result<Option<Ex
             return Ok(Some(present(node(head, vec![left, right]))));
         }
     };
-    let value = present(from_ex(&((-d.clone()) / c).simplify())?);
+    let value = present_value(from_ex(&((-d.clone()) / c).simplify())?);
     let head = if flipped { flip(head) } else { head };
     Ok(Some(node(head, vec![sym(unknown), value])))
 }

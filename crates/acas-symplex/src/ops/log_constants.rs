@@ -17,6 +17,7 @@ use symplex::num_integer::Integer;
 
 use super::simplify::{numeric_value, rational_literal};
 use crate::context::{free_names, from_ex, new_context, to_ex, to_radians};
+use crate::present;
 
 /// The largest divisor tried when an integer is factored; a rest without smaller divisors
 /// is one base.
@@ -57,6 +58,12 @@ pub(crate) fn pass(expr: Expr, split: bool, settings: &EvalSettings) -> Expr {
         settings,
     };
     rewrite(&expr, how).unwrap_or(expr)
+}
+
+/// A value converted from symplex, presented with its logarithms of constants in normal form.
+/// The angles of such a value are in radians.
+pub(crate) fn present_value(value: Expr) -> Expr {
+    present(pass(value, false, &EvalSettings::default()))
 }
 
 /// The rewritten `expr`, or `None` when nothing in it changes.
@@ -572,7 +579,12 @@ fn write_group(group: Group, how: Reading) -> Result<Vec<Expr>, Vec<Expr>> {
             })
             .collect::<Vec<_>>()
     };
-    let length = |terms: &[Expr]| -> usize { terms.iter().map(|t| print_canonical(t).len()).sum() };
+    let length = |terms: &[Expr]| -> usize {
+        terms
+            .iter()
+            .map(|t| print_canonical(&present(t.clone())).len())
+            .sum()
+    };
     let single = group.terms.len() == 1;
     let only_e = matches!(&powers[..], [(Expr::Sym(name), _)] if name.as_str() == "e");
     let new = if powers.is_empty() {
