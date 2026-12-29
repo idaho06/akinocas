@@ -1,5 +1,5 @@
-//! The algebra (H), equations (M) and calculus (T to X) problems of Wester's review of computer
-//! algebra systems, run through the headless MCP server with the real engine.
+//! The problems of Wester's review of computer algebra systems on sets, numbers, combinatorics
+//! and number theory (B to G), algebra (H), equations (M) and calculus (T to X), run through the headless MCP server with the real engine.
 //!
 //! A case is a list of tool calls in a fresh session; the reply of the last one is graded. `expect`
 //! is the correct answer in canonical text, one line per result, in any order. A case the engine
@@ -24,7 +24,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-const SECTIONS: [&str; 3] = [
+const SECTIONS: [&str; 4] = [
+    include_str!("wester/numbers.json"),
     include_str!("wester/algebra.json"),
     include_str!("wester/equations.json"),
     include_str!("wester/calculus.json"),
