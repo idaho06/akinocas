@@ -1,10 +1,11 @@
-//! The algebra (H) and equations (M) problems of Wester's review of computer algebra systems, run
-//! through the headless MCP server with the real engine.
+//! The algebra (H), equations (M) and calculus (T to X) problems of Wester's review of computer
+//! algebra systems, run through the headless MCP server with the real engine.
 //!
 //! A case is a list of tool calls in a fresh session; the reply of the last one is graded. `expect`
 //! is the correct answer in canonical text, one line per result, in any order. A case the engine
 //! does not answer correctly also has `known`, which pins the reply it gets, so that any change
-//! fails the test. A case with no tool to express it has `skip` with the reason.
+//! fails the test. `remarks` pins the `warning:` and `note:` lines where the answer depends on them.
+//! A case with no tool to express it has `skip` with the reason.
 //!
 //! `WESTER_PRINT=1` prints every reply. `WESTER_WINDOW=<seconds>` runs the cases one after another
 //! in one window, pausing that long on each; the run ends when the window is closed.
@@ -17,9 +18,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-const SECTIONS: [&str; 2] = [
+const SECTIONS: [&str; 3] = [
     include_str!("wester/algebra.json"),
     include_str!("wester/equations.json"),
+    include_str!("wester/calculus.json"),
 ];
 
 /// The time limit of one engine job.
@@ -66,7 +68,10 @@ impl Chat {
         for call in calls {
             let tool = call[0].as_str().expect("a tool name");
             let mut arguments = call[1].clone();
-            if !matches!(tool, "declare" | "declare_function" | "set_setting") {
+            if !matches!(
+                tool,
+                "declare" | "declare_function" | "set_setting" | "library"
+            ) {
                 arguments["time_limit_ms"] = json!(TIME_LIMIT_MS);
             }
             match self.tool(tool, arguments) {
@@ -145,11 +150,11 @@ fn wester_problems_give_the_recorded_answers() {
                 None => "pass",
             };
             let pinned = known.map_or_else(|| expect.clone(), |known| lines(&known["reply"]));
-            let counted = if results == pinned {
-                outcome
-            } else {
-                "changed"
-            };
+            let warned = case
+                .get("remarks")
+                .is_none_or(|expected| lines(expected) == remarks);
+            let kept = results == pinned && warned;
+            let counted = if kept { outcome } else { "changed" };
             *tally.entry(counted.to_owned()).or_default() += 1;
             if let (Some(chat), Some(pause)) = (&mut window, pause) {
                 let title = json!({"expr": format!("\"## {id}: {counted}")});
@@ -159,7 +164,7 @@ fn wester_problems_give_the_recorded_answers() {
             if let Some(chat) = headless {
                 chat.finish();
             }
-            if results != pinned {
+            if !kept {
                 let now = if results == expect {
                     " (now correct)"
                 } else {
