@@ -25,7 +25,7 @@
   {"id": "J11", "missing": "no associated Legendre functions"},
   {"id": "J11-derivative", "calls": [["library", {"topic": "polynomials"}], ["simplify", {"expr": "-sqrt(1 - x^2)*diff(legendre(3, x), x)"}]], "expect": ["-(sqrt(1 - x^2)*(15*x^2/2 - 3/2))"], "workaround": true},
   {"id": "J12", "calls": [["library", {"topic": "polynomials"}], ["simplify", {"expr": "chebyshev_t(1008, x) - 2x*chebyshev_t(1007, x) + chebyshev_t(1006, x)"}]], "expect": ["0"], "known": {"outcome": "error", "reply": ["error: unsupported: iterate: more than 1000 steps"]}},
-  {"id": "J13", "calls": [["declare", {"name": "a", "domain": "integer"}], ["declare", {"name": "a", "domain": "nonnegative"}], ["library", {"topic": "polynomials"}], ["simplify", {"expr": "chebyshev_t(a, -1)"}]], "expect": ["(-1)^a"], "known": {"outcome": "unevaluated", "reply": ["element(iterate([element(v_, 2), -element(v_, 1) - 2*element(v_, 2)], v_, [1, -1], a), 1)"]}},
+  {"id": "J13", "calls": [["declare", {"name": "a", "domain": "integer", "interval": "[0, inf)"}], ["library", {"topic": "polynomials"}], ["simplify", {"expr": "chebyshev_t(a, -1)"}]], "expect": ["(-1)^a"], "known": {"outcome": "unevaluated", "reply": ["element(iterate([element(v_, 2), -element(v_, 1) - 2*element(v_, 2)], v_, [1, -1], a), 1)"]}},
   {"id": "J14", "missing": "no hypergeometric function"},
   {"id": "J15", "missing": "no hypergeometric function"},
   {"id": "J16", "calls": [["limit", {"expr": "diff(Zeta(x), x)", "var": "x", "at": "0"}]], "expect": ["-ln(2*pi)/2"], "known": {"outcome": "unevaluated", "reply": ["lim(diff(Zeta(x), x), x, 0)"]}},
