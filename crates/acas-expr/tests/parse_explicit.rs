@@ -169,7 +169,7 @@ fn power_binds_tighter_than_product() {
 #[test]
 fn factorial() {
     assert_eq!(p("n!"), fact(sym("n")));
-    assert_eq!(p("n!!"), fact(fact(sym("n"))));
+    assert_eq!(p("(n!)!"), fact(fact(sym("n"))));
     assert_eq!(p("(a+b)!"), fact(add(vec![a(), b()])));
 }
 

@@ -119,6 +119,12 @@ fn factorial_of_non_negative_integers() {
     assert_value("0!", &[], &[], 1.0);
     assert_nan("x!", &["x"], &[2.5]);
     assert_nan("x!", &["x"], &[-1.0]);
+    assert_value("x!!", &["x"], &[5.0], 15.0);
+    assert_value("x!!", &["x"], &[6.0], 48.0);
+    assert_value("x!!", &["x"], &[0.0], 1.0);
+    assert_value("x!!", &["x"], &[-1.0], 1.0);
+    assert_nan("x!!", &["x"], &[2.5]);
+    assert_nan("x!!", &["x"], &[-2.0]);
 }
 
 #[test]
