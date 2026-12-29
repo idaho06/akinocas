@@ -63,10 +63,23 @@ fn rewrite_node(node: &Expr) -> Expr {
         if p.abs() > MAX_HALF_ORDER_TWICE {
             return node.clone();
         }
+        // A positive order vanishes at zero, where the elementary form is 0/0.
+        if p > 0 && is_zero_number(z) {
+            return Expr::Int(BigInt::from(0));
+        }
         half_integer_form(p, z)
     } else {
         node.clone()
     }
+}
+
+/// Whether `z` is a number, or a sum of numbers, equal to zero.
+fn is_zero_number(z: &Expr) -> bool {
+    let value = match z {
+        Expr::Node(Head::Add, terms) => terms.iter().map(numeric_value).sum(),
+        _ => numeric_value(z),
+    };
+    value == Some(zero())
 }
 
 /// A rational function of `z` as the coefficients of `1/z^i`: `coeffs[i]` multiplies `z^(-i)`.
