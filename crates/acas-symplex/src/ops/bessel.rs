@@ -21,20 +21,30 @@ fn one() -> BigRational {
 /// The largest `|2n|` of a half-integer order `n` rewritten to its elementary form: `|n| <= 21/2`.
 const MAX_HALF_ORDER_TWICE: i64 = 21;
 
+/// What [`rewrite`] does with a positive half-integer order of an argument that is not zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PositiveHalfOrders {
+    /// The order takes its elementary form.
+    Elementary,
+    /// The call stays: its elementary form is 0/0 where the argument vanishes, so solving
+    /// that form loses the root there.
+    Kept,
+}
+
 /// Rewrites every `BesselJ` call in `expr` bottom-up; a call outside the cases of the module
 /// documentation keeps its shape.
-pub(crate) fn rewrite(expr: &Expr) -> Cow<'_, Expr> {
+pub(crate) fn rewrite(expr: &Expr, positive: PositiveHalfOrders) -> Cow<'_, Expr> {
     // Every simplification runs this, so a tree without the function is not rebuilt.
     let is_bessel =
         |node: &Expr| matches!(node, Expr::Node(Head::Fn(name), _) if name.as_str() == "BesselJ");
     if !expr.any(is_bessel) {
         return Cow::Borrowed(expr);
     }
-    Cow::Owned(expr.map_bottom_up(|node| rewrite_node(&node).unwrap_or(node)))
+    Cow::Owned(expr.map_bottom_up(|node| rewrite_node(&node, positive).unwrap_or(node)))
 }
 
 /// The rewritten form of one node; `None` when it keeps its shape.
-fn rewrite_node(node: &Expr) -> Option<Expr> {
+fn rewrite_node(node: &Expr, positive: PositiveHalfOrders) -> Option<Expr> {
     let Expr::Node(Head::Fn(name), children) = node else {
         return None;
     };
@@ -70,6 +80,9 @@ fn rewrite_node(node: &Expr) -> Option<Expr> {
     // A positive order vanishes at zero, where the elementary form is 0/0.
     if p > 0 && is_zero_number(z) {
         return Some(Expr::Int(BigInt::from(0)));
+    }
+    if p > 0 && positive == PositiveHalfOrders::Kept {
+        return None;
     }
     Some(half_integer_form(p, z))
 }
@@ -182,9 +195,10 @@ fn coeff_term(coeff: &BigRational, fn_z: &Expr, z: &Expr, i: usize) -> Expr {
     } else {
         mul(vec![rational_literal(coeff), fn_z.clone()])
     };
-    if i == 0 {
-        base
-    } else {
-        div(base, pow(z.clone(), Expr::Int(BigInt::from(i))))
+    // An unsolved equation shows these terms unsimplified, so no `z^1` is written.
+    match i {
+        0 => base,
+        1 => div(base, z.clone()),
+        _ => div(base, pow(z.clone(), Expr::Int(BigInt::from(i)))),
     }
 }
