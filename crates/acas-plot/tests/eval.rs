@@ -80,6 +80,13 @@ fn a_huge_integer_is_infinite_not_an_error() {
 }
 
 #[test]
+fn eulers_constant_has_a_value_on_both_paths() {
+    let gamma = 0.577_215_664_901_532_9;
+    assert_value("eulergamma", &[], &[], gamma);
+    assert_value("abs(i*eulergamma)", &[], &[], gamma);
+}
+
+#[test]
 fn constants() {
     assert_value("pi", &[], &[], PI);
     assert_value("e", &[], &[], E);
