@@ -43,6 +43,7 @@ pub(crate) mod integers;
 pub(crate) mod iterates;
 pub(crate) mod linear;
 pub(crate) mod lists;
+pub(crate) mod log_constants;
 pub(crate) mod matrix;
 pub(crate) mod optimize;
 pub(crate) mod piecewise;
