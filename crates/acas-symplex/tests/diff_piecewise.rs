@@ -17,11 +17,16 @@ fn simplify(expr: Expr) -> EngineOutput {
     .unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-/// The one result of `text`, which carries no note and no warning.
+/// The one result of `text`, which carries no note and no warning but the one that explains
+/// an undefined case.
 fn answer(text: &str) -> Expr {
     let mut out = simplify(typed(text));
     assert_eq!(out.note, None, "{text}: {out:?}");
-    assert_eq!(out.warning, None, "{text}: {out:?}");
+    let warning = out.warning.as_deref().unwrap_or_default();
+    assert!(
+        warning.is_empty() || warning.starts_with("`?`"),
+        "{text}: {out:?}"
+    );
     assert_eq!(out.results.len(), 1, "{text}: {out:?}");
     out.results.remove(0)
 }
@@ -123,5 +128,42 @@ fn an_undecided_breakpoint_is_named_in_a_warning() {
         out.warning.as_deref(),
         Some("differentiability at x = a is not checked"),
         "{out:?}"
+    );
+}
+
+#[test]
+fn breakpoints_that_repeat_without_end_are_not_checked_one_by_one() {
+    let out = simplify(typed("diff(piecewise(1, sin(x) < 0, 0), x)"));
+    assert_eq!(
+        out.warning.as_deref(),
+        Some("differentiability at the breakpoints is not checked"),
+        "{out:?}"
+    );
+    assert_eq!(
+        print_canonical(&out.results[0]),
+        "piecewise(0, sin(x) < 0, 0)"
+    );
+}
+
+#[test]
+fn a_smooth_joint_at_a_symbolic_point_keeps_the_branches() {
+    let got = print_canonical(&answer("diff(piecewise(0, x < a, (x - a)^2), x)"));
+    assert!(!got.contains("a /= 0"), "{got}");
+    assert!(!got.contains("x = a"), "{got}");
+}
+
+#[test]
+fn a_point_where_the_function_is_undefined_has_no_derivative() {
+    assert_values(
+        "diff(piecewise(x, x < 0, ln(x)), x)",
+        &[("-1", "1"), ("0", "nan")],
+    );
+}
+
+#[test]
+fn a_point_outside_every_case_adds_nothing() {
+    assert_eq!(
+        print_canonical(&answer("diff(piecewise(x^2, x > 0), x)")),
+        "piecewise(2*x, x > 0)"
     );
 }
