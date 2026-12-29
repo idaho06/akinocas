@@ -6,7 +6,7 @@
 
 use acas_expr::build::{func, node, sym};
 use acas_expr::names::{
-    ATAN2, PIECEWISE_FUNCTION, ROOT_OF, TRANSPOSE_FUNCTION, is_builtin_function,
+    ATAN2, EULER_GAMMA, PIECEWISE_FUNCTION, ROOT_OF, TRANSPOSE_FUNCTION, is_builtin_function,
 };
 use acas_expr::{Expr, Head, Name, has_free_variable};
 use num_bigint::{BigInt, Sign};
@@ -27,6 +27,7 @@ pub fn from_tree(tree: &ExprTree) -> Result<Expr, ConvertError> {
         ExprTree::Symbol { name } => Ok(sym(name)),
         ExprTree::Pi => Ok(sym("pi")),
         ExprTree::E => Ok(sym("e")),
+        ExprTree::EulerGamma => Ok(sym(EULER_GAMMA)),
         ExprTree::ImaginaryUnit => Ok(sym("i")),
         ExprTree::Infinity => Ok(sym("inf")),
         ExprTree::NegInfinity => Ok(node(Head::Neg, vec![sym("inf")])),
@@ -121,7 +122,6 @@ pub fn from_tree(tree: &ExprTree) -> Result<Expr, ConvertError> {
             order,
         } => series(body, var, point, order),
         // Everything else keeps its variant name as an opaque node with its children.
-        ExprTree::EulerGamma => Ok(opaque("EulerGamma", Vec::new())),
         ExprTree::Catalan => Ok(opaque("Catalan", Vec::new())),
         ExprTree::GoldenRatio => Ok(opaque("GoldenRatio", Vec::new())),
         ExprTree::PhysicalConstant { value, .. } => Ok(opaque("PhysicalConstant", all(&[value])?)),

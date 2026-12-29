@@ -555,6 +555,15 @@ pub(crate) fn holds_binder(expr: &Expr) -> bool {
     expr.any(|node| matches!(node, Expr::Node(head, _) if head.is_binder()))
 }
 
+/// Whether `expr` holds one of symplex's constants that has no name in our expressions, which
+/// no symplex tree can be built from again.
+pub(crate) fn holds_unnamed_constant(expr: &Expr) -> bool {
+    expr.any(|node| {
+        matches!(node, Expr::Node(Head::Opaque(name), _)
+            if matches!(name.as_str(), "Catalan" | "GoldenRatio"))
+    })
+}
+
 /// The final pass of [`present`]: `Neg(p/q)` becomes `Div(Neg(p), q)`, as the parser reads
 /// `-p/q`, everywhere except as a power's exponent and as a sum's later term (`first` is
 /// whether `expr` may be rewritten at this position).

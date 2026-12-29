@@ -21,6 +21,10 @@ pub(crate) const DEG_TO_RAD: f64 = PI / 180.0;
 /// [`Angle::Degree`].
 pub(crate) const RAD_TO_DEG: f64 = 1.0 / DEG_TO_RAD;
 
+// Euler's constant: the one in `std` is private.
+#[allow(clippy::approx_constant)]
+pub(crate) const EULER_GAMMA_VALUE: f64 = 0.577_215_664_901_532_9;
+
 /// The f64 value of the angle unit constant `deg` or `rad` in `angle`: the mode's own unit is
 /// 1, the other converts.
 pub(crate) fn angle_unit_value(text: &str, angle: Angle) -> f64 {
@@ -158,6 +162,7 @@ impl<'a> Compiler<'a> {
         let text = name.as_str();
         match text {
             "pi" => Ok(Op::Const(PI)),
+            names::EULER_GAMMA => Ok(Op::Const(EULER_GAMMA_VALUE)),
             "e" => Ok(Op::Const(E)),
             "deg" | "rad" => Ok(Op::Const(angle_unit_value(text, self.angle))),
             _ => match self.vars.get(text) {

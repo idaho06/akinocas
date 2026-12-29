@@ -7,7 +7,7 @@ use super::{
     level_of as base_level_of, piecewise_cases, product_needs_dot, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
-use crate::names::{GREEK_LETTERS, is_piecewise_function, is_solve_function};
+use crate::names::{EULER_GAMMA, GREEK_LETTERS, is_piecewise_function, is_solve_function};
 use crate::radix::{NumberStyle, RADIX_TEN, decimal_in_base, written_integer};
 
 /// Colours of printed math. Kept free of any GUI type so this crate stays egui-free.
@@ -648,6 +648,8 @@ impl Printer<'_> {
             self.out.push_str("<mrow><mo>±</mo><mi>∞</mi></mrow>");
         } else if part == "nan" {
             self.out.push_str("<mi>?</mi>");
+        } else if part == EULER_GAMMA {
+            self.out.push_str("<mi>γ</mi>");
         } else if let Some(letter) = greek_letter(part) {
             self.out.push_str("<mi>");
             self.out.push(letter);

@@ -16,8 +16,8 @@ use num_complex::Complex;
 
 use crate::PlotError;
 use crate::eval::{
-    Angle, Compiler, DEG_TO_RAD, RAD_TO_DEG, bigint_to_f64, integer_exponent, is_angle_fn,
-    is_inverse_angle_fn, op_has_vars, rational_to_f64,
+    Angle, Compiler, DEG_TO_RAD, EULER_GAMMA_VALUE, RAD_TO_DEG, bigint_to_f64, integer_exponent,
+    is_angle_fn, is_inverse_angle_fn, op_has_vars, rational_to_f64,
 };
 
 /// The imaginary unit `i`.
@@ -65,6 +65,7 @@ impl<'a> ComplexCompiler<'a> {
         let text = name.as_str();
         match text {
             "pi" => Ok(COp::Const(Complex::new(PI, 0.0))),
+            names::EULER_GAMMA => Ok(COp::Const(Complex::new(EULER_GAMMA_VALUE, 0.0))),
             "e" => Ok(COp::Const(Complex::new(E, 0.0))),
             "i" => Ok(COp::Const(I)),
             "deg" | "rad" => Ok(COp::Const(Complex::new(

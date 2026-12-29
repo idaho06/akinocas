@@ -27,7 +27,8 @@ use crate::context::{
     all_names, declare_forced, declared_context, free_names, from_ex, new_context, to_ex, to_ex_in,
 };
 use crate::present::{
-    contains_sym, holds_binder, infinity, is_special_constant, is_undefined_constant, is_zero,
+    contains_sym, holds_binder, holds_unnamed_constant, infinity, is_special_constant,
+    is_undefined_constant, is_zero,
 };
 use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 
@@ -1016,10 +1017,10 @@ fn setup(
 /// Converts a computed result back to our AST. A result that still contains a calculus node
 /// (`Diff`, `Integral`, `Limit`, `Taylor`, `Sum` or `Product` — for a limit an unevaluated `Limit` form, for a
 /// series the remaining order term) is an unevaluated result, so the original node is kept
-/// instead.
+/// instead; so is it for a result holding a constant that has no name here.
 fn finish(node: &Expr, result: &Ex) -> Result<Expr, EngineError> {
     let expr = from_ex(result)?;
-    if holds_binder(&expr) {
+    if holds_binder(&expr) || holds_unnamed_constant(&expr) {
         Ok(node.clone())
     } else {
         Ok(expr)
