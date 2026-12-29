@@ -187,3 +187,17 @@ fn a_solution_of_a_system_is_written_with_reduced_logarithms() {
 fn an_inequality_bound_is_written_with_reduced_logarithms() {
     assert_eq!(solved("e^(2x) > 9", &["x"]), [canonical("x > ln(3)")]);
 }
+
+#[test]
+fn a_solution_reads_the_logarithm_of_an_abs() {
+    for (input, expected) in [
+        ("e^x = abs(1 - sqrt(2))", "x = ln(sqrt(2) - 1)"),
+        ("e^x > abs(1 - sqrt(2))", "x > ln(sqrt(2) - 1)"),
+        (
+            "e^(2x) = (3 - 2 sqrt(2))*abs(1 - sqrt(2))^2",
+            "x = ln(3 - 2 sqrt(2))",
+        ),
+    ] {
+        assert_eq!(solved(input, &["x"]), [canonical(expected)], "{input}");
+    }
+}

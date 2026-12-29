@@ -420,3 +420,13 @@ fn a_variable_with_a_declared_bound_keeps_its_degrees() {
     );
     assert_eq!(canonical_one(response), "sin(2*a)");
 }
+
+#[test]
+fn signs_of_constants_are_read_in_degrees() {
+    // Positive in degrees, negative in radians and after converting twice.
+    assert_eq!(simplify("abs(sin(50) - cos(50))"), "sin(50) - cos(50)");
+    assert_eq!(
+        solve("e^x = abs(sin(50) - cos(50))"),
+        ["x = ln(sin(50) - cos(50))"]
+    );
+}
