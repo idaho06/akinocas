@@ -180,13 +180,9 @@ fn node(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree, Co
                 ],
             })
         }
-        Head::Factorial => {
-            let [a] = args::<1>(head, children, indices)?;
-            Ok(ExprTree::Apply {
-                name: "factorial".to_owned(),
-                args: vec![a],
-            })
-        }
+        // The engine has no node for a postfix mark, only its library functions.
+        Head::Factorial => unary_call("factorial", head, children, indices),
+        Head::DoubleFactorial => unary_call("factorial2", head, children, indices),
         Head::Eq | Head::Ne | Head::Gt | Head::Ge | Head::Lt | Head::Le => {
             relation(head, children, indices)
         }
@@ -251,6 +247,20 @@ fn relation(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree
     })
 }
 
+/// A unary node as an application of the engine's library function `name`.
+fn unary_call(
+    name: &str,
+    head: &Head,
+    children: &[Expr],
+    indices: &[&str],
+) -> Result<ExprTree, ConvertError> {
+    let [a] = args::<1>(head, children, indices)?;
+    Ok(ExprTree::Apply {
+        name: name.to_owned(),
+        args: vec![a],
+    })
+}
+
 /// The engine nodes `RootOf(poly, index)`, `RootOf(poly, var, index)` and `Atan2(y, x)`,
 /// which have no built-in name, so they arrive as a function or, read from canonical text, as a
 /// call. `Ok(None)` for any other name or argument count.
@@ -309,6 +319,12 @@ fn fn_node(name: &Name, children: &[Expr], indices: &[&str]) -> Result<ExprTree,
     match name.as_str() {
         "max" if !args.is_empty() => Ok(ExprTree::Max { args }),
         "min" if !args.is_empty() => Ok(ExprTree::Min { args }),
+        // The engine's Bessel function of the first kind is an application of `besselj`,
+        // spelled `BesselJ` here.
+        "BesselJ" if args.len() == 2 => Ok(ExprTree::Apply {
+            name: "besselj".to_owned(),
+            args,
+        }),
         // symplex rebuilds an application of this name as its binomial node, whose sums it
         // closes. A call of numbers alone stays unknown to it: the integer pass values the
         // ones of a bounded size, and symplex computes any other without a bound. So does a

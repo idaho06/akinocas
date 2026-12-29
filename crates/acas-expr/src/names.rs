@@ -79,8 +79,8 @@ pub fn is_unimplemented_function(name: &str) -> bool {
 /// the same call.
 #[rustfmt::skip]
 pub const SPECIAL_FUNCTIONS: &[&str] = &[
-    "Beta", "Ci", "Digamma", "DiracDelta", "Ei", "Erfc", "Heaviside", "KroneckerDelta",
-    "LambertW", "Li", "LogGamma", "Polygamma", "Si", "Zeta",
+    "BesselJ", "Beta", "Ci", "Digamma", "DiracDelta", "Ei", "Erfc", "Heaviside",
+    "KroneckerDelta", "LambertW", "Li", "LogGamma", "Polygamma", "Si", "Zeta",
 ];
 
 /// The name of the transpose function: the postfix backquote ``A` ``, also accepted
@@ -485,7 +485,9 @@ pub(crate) fn needs_parentheses(name: &str) -> bool {
 pub fn builtin_accepts(name: &str, n: usize) -> bool {
     match name {
         "log" => (1..=2).contains(&n),
-        "comb" | "perm" | "cross" | "mod" | "Beta" | "KroneckerDelta" | "Polygamma" => n == 2,
+        "comb" | "perm" | "cross" | "mod" | "BesselJ" | "Beta" | "KroneckerDelta" | "Polygamma" => {
+            n == 2
+        }
         "chi" => n == 3,
         "element" => (2..=3).contains(&n),
         "minor" | "cofactor" => n == 3,

@@ -135,6 +135,7 @@ fn collect_wrong_kind(expr: &Expr, warnings: &mut Vec<String>) {
             _ => {}
         },
         Head::Factorial => number_argument_warnings("!", children, warnings),
+        Head::DoubleFactorial => number_argument_warnings("!!", children, warnings),
         Head::Pow => sqrt_power_warning(children, warnings),
         _ => {}
     }

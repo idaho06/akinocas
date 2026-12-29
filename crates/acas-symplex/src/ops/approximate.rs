@@ -285,7 +285,10 @@ fn walk_node(
                             if super::matrix::is_matrix(child)
                                 && (matches!(
                                     head,
-                                    Head::Fn(_) | Head::Call(_) | Head::Factorial
+                                    Head::Fn(_)
+                                        | Head::Call(_)
+                                        | Head::Factorial
+                                        | Head::DoubleFactorial
                                 ) || sibling_holds_list) =>
                         {
                             Ok(child.clone())
@@ -306,16 +309,15 @@ fn walk_node(
     }
 }
 
-/// Whether a node with this head stays unevaluated holding a list argument, kept
-/// as typed: a function that takes a number
-/// ([`is_number_function`]) and the factorial. No evaluation
-/// removes such a list, so valuing the node as a whole could only fail. A call that
-/// works on lists — a matrix function, say — is not kept: valuing it fails here,
-/// and the caller's simplify-first fallback evaluates it (see [`crate::engine`]).
+/// Whether a node with this head stays unevaluated holding a list argument, kept as
+/// typed: a function that takes a number ([`is_number_function`]) and the factorials. No
+/// evaluation removes such a list, so valuing the node as a whole could only fail. A call
+/// that works on lists — a matrix function, say — is not kept: valuing it fails here, and
+/// the caller's simplify-first fallback evaluates it (see [`crate::engine`]).
 fn keeps_list_argument(head: &Head) -> bool {
     match head {
         Head::Fn(name) => is_number_function(name.as_str()),
-        Head::Factorial => true,
+        Head::Factorial | Head::DoubleFactorial => true,
         _ => false,
     }
 }

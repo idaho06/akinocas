@@ -8,7 +8,9 @@
 //! operation maps over an expression; `commands` holds `solve` with `factor` and `expand`, and
 //! [`optimize`] holds `maximize` and `minimize`. [`piecewise`] holds the
 //! guards against handing symplex what it cannot hold — a `piecewise` condition with an
-//! undefined side, a list where a scalar is expected. [`special_values`] reads the matrix calls
+//! undefined side, a list where a scalar is expected. [`diff_piecewise`] checks a derivative
+//! at the points where a `piecewise` in the body changes cases and patches the branchwise
+//! answer. [`special_values`] reads the matrix calls
 //! whose answer is the one for general parameter values and works out the warning that names
 //! the values to check. [`student_warnings`] works out the warnings for an answer a reader may
 //! not expect: a result unbounded or undefined, a pole inside a definite integral's interval,
@@ -20,6 +22,7 @@
 
 pub(crate) mod angle_scale;
 pub(crate) mod approximate;
+pub(crate) mod bessel;
 pub(crate) mod calculus;
 pub(crate) mod check;
 pub(crate) mod commands;
@@ -27,6 +30,7 @@ pub(crate) mod complex;
 pub(crate) mod complex_args;
 pub(crate) mod conditions;
 pub(crate) mod declared;
+pub(crate) mod diff_piecewise;
 pub(crate) mod divergence;
 pub(crate) mod expand;
 pub(crate) mod factor;

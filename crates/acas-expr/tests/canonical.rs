@@ -103,7 +103,7 @@ fn c5_powers_and_factorials() {
     check(pow(a(), add(vec![b(), c()])), "a^(b + c)");
     check(pow(a(), mul(vec![b(), c()])), "a^(b*c)");
     check(fact(sym("n")), "n!");
-    check(fact(fact(sym("n"))), "n!!");
+    check(fact(fact(sym("n"))), "(n!)!");
     check(fact(add(vec![sym("n"), int(1)])), "(n + 1)!");
     check(fact(pow(x(), int(2))), "(x^2)!");
     check(pow(fact(sym("n")), int(2)), "n!^2");

@@ -160,6 +160,7 @@ pub fn syntax_page() -> HelpPage {
             ("2^3^2", "Powers associate to the right: 2^(3^2).", "P2"),
             ("-x^2", "Prefix minus binds looser than `^`: −(x^2).", "P1"),
             ("n!", "Factorial, postfix.", "L3"),
+            ("n!!", "Double factorial, postfix: two adjacent marks are one operator.", "L3c"),
             ("a/b", "Division.", ""),
             ("A`", "The postfix transpose of a matrix.", ""),
             ("a≤b", "Unicode synonyms: ≤ ≥ ≠ ×, as <= >= /= *.", "L3"),

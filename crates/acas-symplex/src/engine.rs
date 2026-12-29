@@ -1,5 +1,6 @@
 //! The symplex engine.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use acas_engine::{
@@ -139,6 +140,7 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     let mut warnings = Vec::new();
     let op = evaluate_operands(op, &plan, settings, &mut warnings)?;
     let op = evaluate_integers(op, &plan, settings);
+    let op = rewrite_bessel(op, &plan);
     refuse_absent_unknown(&asked, &op, &plan)?;
     // What a Solve leaves for its parameter warnings, filled by the operation itself.
     let mut findings = ops::solve::SolveFindings::default();
@@ -401,6 +403,11 @@ struct OpPlan {
     operand_pass: OperandPass,
     /// Whether `evaluate_integers` replaces the `mod`/`gcd`/`lcm`/`comb`/`perm` calls.
     integer_pass: bool,
+    /// Whether [`rewrite_bessel`] gives the `BesselJ` calls their elementary forms, and what
+    /// it does with positive half orders. Simplify rewrites inside its own pipeline, and
+    /// Approximate keeps the calls, whose values the engine computes without the cancellation
+    /// of the elementary form near zero.
+    bessel_pass: Option<ops::bessel::PositiveHalfOrders>,
     /// Whether `refuse_absent_unknown` checks that the unknown occurs in the relation.
     absent_unknown_check: bool,
     /// Whether the degree-mode boundary applies: the operation runs in radian settings with
@@ -424,6 +431,7 @@ impl OpPlan {
                 }),
                 operand_pass: OperandPass::None,
                 integer_pass: false,
+                bessel_pass: None,
                 absent_unknown_check: false,
                 degree_boundary: true,
                 precision_pass: true,
@@ -432,6 +440,7 @@ impl OpPlan {
                 list_mode: Some(EvalMode::Exact),
                 operand_pass: OperandPass::Matrix,
                 integer_pass: true,
+                bessel_pass: Some(ops::bessel::PositiveHalfOrders::Elementary),
                 absent_unknown_check: false,
                 degree_boundary: true,
                 precision_pass: true,
@@ -440,6 +449,7 @@ impl OpPlan {
                 list_mode: Some(EvalMode::Approx(*digits)),
                 operand_pass: OperandPass::None,
                 integer_pass: true,
+                bessel_pass: None,
                 absent_unknown_check: false,
                 degree_boundary: false,
                 precision_pass: false,
@@ -448,6 +458,7 @@ impl OpPlan {
                 list_mode: None,
                 operand_pass: OperandPass::Full,
                 integer_pass: true,
+                bessel_pass: Some(ops::bessel::PositiveHalfOrders::Kept),
                 absent_unknown_check: true,
                 degree_boundary: true,
                 precision_pass: true,
@@ -456,6 +467,7 @@ impl OpPlan {
                 list_mode: None,
                 operand_pass: OperandPass::Full,
                 integer_pass: true,
+                bessel_pass: Some(ops::bessel::PositiveHalfOrders::Elementary),
                 absent_unknown_check: false,
                 degree_boundary: true,
                 precision_pass: false,
@@ -608,6 +620,20 @@ fn evaluate_integers(mut op: EngineOp, plan: &OpPlan, settings: &EvalSettings) -
         for expr in op.exprs_mut() {
             if let Some(evaluated) = ops::integers::evaluate(expr, settings) {
                 *expr = evaluated;
+            }
+        }
+    }
+    op
+}
+
+/// The operation with its `BesselJ` calls rewritten (see `ops::bessel`), when the plan asks
+/// for it. It runs behind the degree-mode boundary, where the sines and cosines it writes read
+/// radians.
+fn rewrite_bessel(mut op: EngineOp, plan: &OpPlan) -> EngineOp {
+    if let Some(positive_half_orders) = plan.bessel_pass {
+        for expr in op.exprs_mut() {
+            if let Cow::Owned(rewritten) = ops::bessel::rewrite(expr, positive_half_orders) {
+                *expr = rewritten;
             }
         }
     }

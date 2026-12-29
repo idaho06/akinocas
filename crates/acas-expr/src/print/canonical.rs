@@ -10,7 +10,7 @@
 
 use super::{
     IntervalPrint, Level, SumTerm, declaration_parts, factor_level, interval_print, is_int_one,
-    leading_minus, level_of, piecewise_cases, sum_term,
+    leading_minus, level_of, mark_op, piecewise_cases, sum_term,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
@@ -84,16 +84,18 @@ fn write_bare(style: &NumberStyle, expr: &Expr, out: &mut String) {
                 out.push('^');
                 write_expr(style, b, Level::Neg, out);
             }),
-            // The postfix transpose: the operand at postfix level followed by a
-            // backquote (`A``), parenthesised like the operand of `!`.
+            // The postfix transpose: the operand at postfix level followed by a backquote. A
+            // mark operator under it stays bare — the backquote itself keeps the marks apart.
             Head::Transpose => write_unary(style, children, out, |style, a, out| {
                 write_expr(style, a, Level::Postfix, out);
                 out.push('`');
             }),
-            Head::Factorial => write_unary(style, children, out, |style, a, out| {
-                write_expr(style, a, Level::Postfix, out);
-                out.push('!');
-            }),
+            Head::Factorial | Head::DoubleFactorial => {
+                write_unary(style, children, out, |style, a, out| {
+                    write_mark_operand(style, a, out);
+                    out.push_str(mark_op(head));
+                })
+            }
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge => {
                 match relation_op(head) {
                     Some(op) => write_binary(style, children, out, |style, l, r, out| {
@@ -351,6 +353,19 @@ fn write_list(style: &NumberStyle, children: &[Expr], out: &mut String) {
         write_expr(style, child, Level::Atom, out);
     }
     out.push(')');
+}
+
+/// Appends the operand of a postfix `!` or `!!`: at postfix level, but parenthesised when it
+/// is itself a mark node — the marks of two nested mark operators must never touch, since
+/// `n!!` reads as one operator. A transpose between them keeps the marks apart by itself.
+fn write_mark_operand(style: &NumberStyle, a: &Expr, out: &mut String) {
+    if matches!(a, Expr::Node(Head::Factorial | Head::DoubleFactorial, _)) {
+        out.push('(');
+        write_bare(style, a, out);
+        out.push(')');
+    } else {
+        write_expr(style, a, Level::Postfix, out);
+    }
 }
 
 /// Appends a unary node via `f(u)`, falling back to [`write_list`] when the arity is not 1.

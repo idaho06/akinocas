@@ -295,11 +295,17 @@ impl Printer<'_> {
                         }
                         _ => self.write_list(children, in_exp),
                     },
-                    Head::Factorial => match children {
+                    Head::Factorial | Head::DoubleFactorial => match children {
                         [a] => {
                             self.out.push_str("<mrow>");
                             self.write_base(0, a, in_exp);
-                            self.out.push_str("<mo>!</mo></mrow>");
+                            // `!!` is no dictionary operator, so its spacing is stated.
+                            if *head == Head::DoubleFactorial {
+                                self.out.push_str(r#"<mo lspace="0" rspace="0">!!</mo>"#);
+                            } else {
+                                self.token("mo", "!");
+                            }
+                            self.out.push_str("</mrow>");
                         }
                         _ => self.write_list(children, in_exp),
                     },
@@ -712,6 +718,14 @@ impl Printer<'_> {
                 self.write_child(0, n, Level::Relation, in_exp);
                 self.write_child(1, k, Level::Relation, in_exp);
                 self.out.push_str("</mfrac><mo>)</mo></mrow>");
+            }
+            ("BesselJ", [n, z]) => {
+                self.out.push_str("<mrow><msub><mi>J</mi>");
+                self.write_child(0, n, Level::Relation, in_exp);
+                self.out
+                    .push_str("</msub><mo>&#x2061;</mo><mrow><mo>(</mo>");
+                self.write_child(1, z, Level::Sum, in_exp);
+                self.out.push_str("<mo>)</mo></mrow></mrow>");
             }
             ("gamma", [a]) => {
                 self.out

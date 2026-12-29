@@ -40,8 +40,8 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
             Head::Mul | Head::Div => Level::Product,
             Head::Neg => Level::Neg,
             Head::Pow => Level::Power,
-            // `!` and the transpose print postfix (``A` ``), so they bind at postfix level.
-            Head::Factorial | Head::Transpose => Level::Postfix,
+            // `!`, `!!` and the transpose print postfix (``A` ``), so they bind at postfix level.
+            Head::Factorial | Head::DoubleFactorial | Head::Transpose => Level::Postfix,
             // A declaration binds like a relation: `x :∈ Real (0, inf)`.
             Head::Declare | Head::Chain(_) => Level::Relation,
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Define => {
@@ -59,6 +59,16 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
             | Head::Product
             | Head::Taylor => Level::Atom,
         },
+    }
+}
+
+/// The postfix mark a mark operator prints — `!` for the factorial, `!!` for the double
+/// factorial — the same text in all three printers, so one shared mapping.
+pub(crate) fn mark_op(head: &Head) -> &'static str {
+    match head {
+        Head::Factorial => "!",
+        Head::DoubleFactorial => "!!",
+        _ => unreachable!("`mark_op` is called only for the mark heads"),
     }
 }
 

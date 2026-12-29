@@ -15,7 +15,7 @@
   {"id": "Y11", "missing": "no Mellin transform"},
   {"id": "Y11-integral", "calls": [["declare", {"name": "s", "domain": "real", "interval": "(0, 1)"}], ["simplify", {"expr": "int(x^(s - 1)/(1 - x), x, 0, inf)"}]], "expect": ["pi*cot(pi*s)"], "workaround": true, "known": {"outcome": "unevaluated", "reply": ["int(x^(s - 1)/(1 - x), x, 0, inf)"]}, "remarks": ["warning: the integrand is not defined at x = 1 inside the interval"]},
   {"id": "Y12", "missing": "no Mellin transform"},
-  {"id": "Y12-integral", "calls": [["declare", {"name": "s", "domain": "real", "interval": "(0, 1)"}], ["library", {"topic": "special"}], ["simplify", {"expr": "int(x^(s - 1)*bessel_j(3, x)/x^3, x, 0, inf)"}]], "expect": ["2^(s - 4)*gamma(s/2)/gamma(4 - s/2)"], "workaround": true, "known": {"outcome": "unevaluated", "reply": ["int(x^(s - 4)*int(cos(3*t_ - x*sin(t_)), t_, 0, pi)/pi, x, 0, inf)"]}},
+  {"id": "Y12-integral", "calls": [["declare", {"name": "s", "domain": "real", "interval": "(0, 1)"}], ["library", {"topic": "special"}], ["simplify", {"expr": "int(x^(s - 1)*bessel_j(3, x)/x^3, x, 0, inf)"}]], "expect": ["2^(s - 4)*gamma(s/2)/gamma(4 - s/2)"], "workaround": true, "known": {"outcome": "unevaluated", "reply": ["int(x^(s - 4)*BesselJ(3, x), x, 0, inf)"]}},
   {"id": "Y13", "missing": "no z-transform"},
   {"id": "Y13-sum", "calls": [["declare", {"name": "m", "domain": "integer", "interval": "(0, inf)"}], ["declare", {"name": "z", "domain": "real", "interval": "(1, inf)"}], ["sum", {"expr": "z^-n", "var": "n", "lower": "m", "upper": "inf"}]], "expect": ["z/(z^m*(z - 1))"], "workaround": true, "known": {"outcome": "unevaluated", "reply": ["sum(z^-n, n, m, inf)"]}},
   {"id": "Y14", "missing": "no z-transform"},

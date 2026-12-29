@@ -10,7 +10,8 @@ mod common;
 use common::{parse_err, parse_ok, word_ctx};
 
 /// `(name, argument count)`.
-const SPECIAL: [(&str, usize); 14] = [
+const SPECIAL: [(&str, usize); 15] = [
+    ("BesselJ", 2),
     ("Beta", 2),
     ("Ci", 1),
     ("Digamma", 1),
@@ -104,4 +105,13 @@ fn products_of_the_letters_stay_products() {
 fn zeta_stays_a_greek_name() {
     assert_eq!(parse_ok("zeta", &word_ctx()), sym("zeta"));
     assert_eq!(parse_ok("ζ", &word_ctx()), sym("zeta"));
+}
+
+#[test]
+fn the_bessel_function_is_written_with_its_order_as_an_index() {
+    let call = parse_ok("BesselJ(n, x)", &word_ctx());
+    let latex = acas_expr::print_latex(&call);
+    assert!(latex.starts_with("J_{n}"), "{latex}");
+    let mathml = acas_expr::print_mathml(&call, None, &acas_expr::MathTheme::default());
+    assert!(mathml.contains("<msub><mi>J</mi>"), "{mathml}");
 }

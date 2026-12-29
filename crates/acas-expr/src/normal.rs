@@ -50,7 +50,9 @@ fn node_ok(head: &Head, children: &[Expr]) -> bool {
         Head::Chain(_) => children.len() == 3,
         Head::Declare => declare_ok(children),
         // Rule 4: unary heads.
-        Head::Neg | Head::Factorial | Head::Transpose => children.len() == 1,
+        Head::Neg | Head::Factorial | Head::DoubleFactorial | Head::Transpose => {
+            children.len() == 1
+        }
         // Rule 4: functions take any number of arguments, and their name must be one the
         // parser maps back to the same head, so the printed text reparses to the same node:
         // an `Fn` name is a built-in that parses to `Fn` itself, a `Call` name one the parser

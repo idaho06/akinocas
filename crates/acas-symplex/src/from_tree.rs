@@ -236,11 +236,12 @@ fn root_of(
     Ok(func(ROOT_OF, all(&trees)?))
 }
 
-/// `Apply`: [`BINOMIAL`] is a `comb` call, `factorial` is a factorial node, a one-sided limit call (`limit_left` / `limit_right`
-/// with three arguments, see [`crate::to_tree`]) a `Limit` node with its direction, a held sum or
-/// product call ([`SUM_HELD`] / [`PRODUCT_HELD`] with four arguments, see [`crate::to_tree`]) a
-/// `Sum` / `Product` node, a one-argument `transpose` application the transpose's own head, a
-/// built-in name a function, anything else a call.
+/// `Apply`: [`BINOMIAL`] is a `comb` call, `factorial` is a factorial node, `factorial2` the
+/// double factorial node, a one-sided limit call (`limit_left` / `limit_right` with three
+/// arguments, see [`crate::to_tree`]) a `Limit` node with its direction, a held sum or product
+/// call ([`SUM_HELD`] / [`PRODUCT_HELD`] with four arguments, see [`crate::to_tree`]) a `Sum` /
+/// `Product` node, a one-argument `transpose` application the transpose's own head, a built-in
+/// name a function, anything else a call.
 fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
     if name == BINOMIAL_HELD {
         return Ok(node(Head::Call(Name::new(BINOMIAL)), kids(args)?));
@@ -249,8 +250,11 @@ fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
     if name == BINOMIAL && args.len() == 2 {
         return Ok(func("comb", all(&[&args[0], &args[1]])?));
     }
-    if name == "factorial" {
-        Ok(node(Head::Factorial, kids(args)?))
+    if let Some(head) = factorial_head(name) {
+        Ok(node(head, kids(args)?))
+    } else if name == "besselj" && args.len() == 2 {
+        // The engine's Bessel function of the first kind reads back as `BesselJ`.
+        Ok(func("BesselJ", kids(args)?))
     } else if let Some(dir) = one_sided_limit(name)
         && args.len() == 3
     {
@@ -267,6 +271,15 @@ fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
         Ok(func(name, kids(args)?))
     } else {
         Ok(node(Head::Call(Name::new(name)), kids(args)?))
+    }
+}
+
+/// The head of the factorial call `name` (`factorial` / `factorial2`), if it is one.
+fn factorial_head(name: &str) -> Option<Head> {
+    match name {
+        "factorial" => Some(Head::Factorial),
+        "factorial2" => Some(Head::DoubleFactorial),
+        _ => None,
     }
 }
 

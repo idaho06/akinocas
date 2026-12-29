@@ -5,7 +5,8 @@
 use super::{
     IntervalPrint, Level, SumTerm, declaration_parts, factor_level, interval_print, is_frac,
     is_int_one, is_negative_literal, is_sym, is_trailing_deg, leading_minus,
-    level_of as base_level_of, piecewise_cases, product_needs_dot, sum_term, write_decimal_point,
+    level_of as base_level_of, mark_op, piecewise_cases, product_needs_dot, sum_term,
+    write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::{GREEK_NAMES, is_piecewise_function, is_solve_function};
@@ -150,10 +151,12 @@ fn write_bare(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) 
                 write_power_base(style, a, in_exp, out);
                 out.push_str("^{\\mathsf{T}}");
             }),
-            Head::Factorial => write_unary(style, children, in_exp, out, |style, a, out| {
-                write_base(style, a, in_exp, out);
-                out.push('!');
-            }),
+            Head::Factorial | Head::DoubleFactorial => {
+                write_unary(style, children, in_exp, out, |style, a, out| {
+                    write_base(style, a, in_exp, out);
+                    out.push_str(mark_op(head));
+                })
+            }
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge => {
                 match relation_op(head) {
                     Some(op) => write_binary(style, children, in_exp, out, |style, l, r, out| {
@@ -453,6 +456,12 @@ fn write_fn(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out: &
             out.push_str("}{");
             write_loose(style, k, Level::Relation, in_exp, out);
             out.push('}');
+        }
+        ("BesselJ", [n, z]) => {
+            out.push_str("J_{");
+            write_loose(style, n, Level::Relation, in_exp, out);
+            out.push('}');
+            write_paren_args(style, std::slice::from_ref(z), in_exp, out);
         }
         ("gamma", [a]) => {
             out.push_str("\\Gamma");
