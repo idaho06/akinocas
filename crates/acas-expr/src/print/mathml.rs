@@ -303,6 +303,14 @@ impl Printer<'_> {
                         }
                         _ => self.write_list(children, in_exp),
                     },
+                    Head::DoubleFactorial => match children {
+                        [a] => {
+                            self.out.push_str("<mrow>");
+                            self.write_base(0, a, in_exp);
+                            self.out.push_str("<mo>!!</mo></mrow>");
+                        }
+                        _ => self.write_list(children, in_exp),
+                    },
                     Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge => {
                         match relation_op(head) {
                             Some(op) => match children {

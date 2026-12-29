@@ -1,6 +1,6 @@
 //! Parser: input text → expression tree in normal form.
 //!
-//! Numbers, names, parentheses, precedence levels 2–7 (postfix `!` and the transpose
+//! Numbers, names, parentheses, precedence levels 2–7 (postfix `!`, `!!` and the transpose
 //! backquote included), implicit multiplication in normal and tight mode, character mode,
 //! function application, definitions with `:=`, declarations with `:∈`, vectors and
 //! matrices, and entry references `#n`.
@@ -916,7 +916,7 @@ impl<'a> Parser<'a> {
 
     /// Scans, without consuming anything, the end byte of the factor starting at token index
     /// `i` (for the ambiguous-argument hints): one primary — a number, a name, `#n`, or a balanced
-    /// `( … )` / `[ … ]` — followed by any postfix tokens (`!` or `` ` ``). `None` when token
+    /// `( … )` / `[ … ]` — followed by any postfix tokens (`!`, `!!` or `` ` ``). `None` when token
     /// `i` cannot start a primary.
     fn factor_end(&self, i: usize) -> Option<usize> {
         let tok = self.tokens.get(i)?;
@@ -947,7 +947,10 @@ impl<'a> Parser<'a> {
             }
         }
         while let Some(tok) = self.tokens.get(i) {
-            if !matches!(tok.kind, TokenKind::Bang | TokenKind::Backquote) {
+            if !matches!(
+                tok.kind,
+                TokenKind::Bang | TokenKind::BangBang | TokenKind::Backquote
+            ) {
                 break;
             }
             end = tok.span.end;
@@ -1203,8 +1206,9 @@ impl<'a> Parser<'a> {
         self.build(Head::Pow, vec![(base, base_span), (exponent, exp_span)])
     }
 
-    /// postfix := primary (('!' | '`')*) — each '!' wraps `Factorial`, each '`' wraps
-    /// `Head::Transpose` (the postfix transpose; a typed `transpose(A)` is the same node).
+    /// postfix := primary (('!' | '!!' | '`')*) — each '!' wraps `Factorial`, each '!!' wraps
+    /// `Head::DoubleFactorial`, each '`' wraps `Head::Transpose` (the postfix transpose; a typed
+    /// `transpose(A)` is the same node).
     fn postfix(&mut self) -> Result<Expr, ParseError> {
         let start = self.pos;
         let expr = self.primary()?;
@@ -1214,8 +1218,8 @@ impl<'a> Parser<'a> {
     }
 
     /// The run of postfix tokens after a primary of span `span`: each '!' wraps the operand on
-    /// its left in `Factorial`, each '`' in `Head::Transpose` (a relation as the operand is
-    /// refused), the
+    /// its left in `Factorial`, each '!!' in `Head::DoubleFactorial`, each '`' in
+    /// `Head::Transpose` (a relation as the operand is refused), the
     /// tokens applying in the order they appear — `A!` is `Factorial(A)` and ``A!` `` is
     /// `transpose(Factorial(A))`. Every consumed token adds a nesting level that stays
     /// counted until the run ends, so the 101st token of a run is `TooDeep` on its own span.
@@ -1230,6 +1234,7 @@ impl<'a> Parser<'a> {
         };
         let head = match tok.kind {
             TokenKind::Bang => Head::Factorial,
+            TokenKind::BangBang => Head::DoubleFactorial,
             TokenKind::Backquote => Head::Transpose,
             _ => return Ok((expr, span)),
         };
@@ -1747,7 +1752,7 @@ fn unexpected_token(span: Range<usize>) -> ParseError {
 }
 
 /// Whether a token can start an implicit factor (M1): a number, a name, `(`, `[` or `#n`. The previous
-/// token always ends an operand (number, name, `)`, `]`, `!` or `` ` ``), because `product` only gets
+/// token always ends an operand (number, name, `)`, `]`, `!`, `!!` or `` ` ``), because `product` only gets
 /// here after a complete factor.
 fn starts_operand(kind: &TokenKind) -> bool {
     matches!(

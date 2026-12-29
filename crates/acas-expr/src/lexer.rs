@@ -59,6 +59,9 @@ pub enum TokenKind {
     Caret,
     /// `!`
     Bang,
+    /// `!!` — two adjacent `!`, one token: the double factorial. A space between the marks
+    /// keeps them two `!` tokens.
+    BangBang,
     /// `` ` `` — the postfix transpose.
     Backquote,
     /// `(`
@@ -123,6 +126,13 @@ pub enum LexErrorKind {
     /// `²` or `³` followed by another superscript, `^` or `!`: `x²³`, `x²^3`, `x²!`.
     #[error("a superscript power cannot be followed by another power or `!`")]
     AmbiguousSuperscript,
+    /// Three or more adjacent `!` (`n!!!`): two adjacent marks are the double factorial, so a
+    /// longer run reads ambiguously between the nestings `(n!!)!` and `(n!)!!` and needs
+    /// parentheses to say which one is meant. Span: the whole run of marks.
+    #[error(
+        "three or more adjacent `!` are ambiguous: use parentheses, as in `(n!!)!` or `(n!)!!`"
+    )]
+    TooManyBangs,
     /// A decimal whose power of ten is beyond [`Decimal::MAX_EXP10`]:
     /// `1e100001`, `1e-100001`.
     #[error("number too large: the power of ten is limited to ±100000")]
@@ -759,7 +769,7 @@ impl<'a> Lexer<'a> {
     }
 
     /// Lexes the operator or punctuation starting with `c` at byte `start`. Two-char operators
-    /// (`<=`, `>=`, `/=`, `:=`) win over their one-char prefixes; a `.` reaching here has no
+    /// (`<=`, `>=`, `/=`, `:=`, `!!`) win over their one-char prefixes; a `.` reaching here has no
     /// digit after it and does not follow an operand, so it is a malformed number. `∞`
     /// (U+221E) is a Unicode synonym of the name `inf`, like `π` is of `pi`, and `°` (U+00B0)
     /// is one of `deg`: each lexes as the single name token of its constant.
@@ -778,7 +788,20 @@ impl<'a> Lexer<'a> {
             }
             '\u{2260}' => TokenKind::Ne,
             '^' => TokenKind::Caret,
-            '!' => TokenKind::Bang,
+            '!' => {
+                // A maximal run of adjacent `!` marks: one is the factorial, two are the double
+                // factorial; three or more are refused, since the run reads ambiguously between
+                // the nestings and only parentheses can say which one is meant.
+                let mut marks = 1;
+                while self.eat('!') {
+                    marks += 1;
+                }
+                match marks {
+                    1 => TokenKind::Bang,
+                    2 => TokenKind::BangBang,
+                    _ => return Err(self.error(start, LexErrorKind::TooManyBangs)),
+                }
+            }
             '`' => TokenKind::Backquote,
             '(' => TokenKind::LParen,
             ')' => TokenKind::RParen,

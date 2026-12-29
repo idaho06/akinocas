@@ -187,6 +187,15 @@ fn node(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree, Co
                 args: vec![a],
             })
         }
+        // The double factorial is the engine's `factorial2` library function, whose tree form
+        // is an application of that name, exactly as the factorial's is of `factorial`.
+        Head::DoubleFactorial => {
+            let [a] = args::<1>(head, children, indices)?;
+            Ok(ExprTree::Apply {
+                name: "factorial2".to_owned(),
+                args: vec![a],
+            })
+        }
         Head::Eq | Head::Ne | Head::Gt | Head::Ge | Head::Lt | Head::Le => {
             relation(head, children, indices)
         }

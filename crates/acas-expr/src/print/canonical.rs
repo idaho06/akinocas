@@ -85,14 +85,19 @@ fn write_bare(style: &NumberStyle, expr: &Expr, out: &mut String) {
                 write_expr(style, b, Level::Neg, out);
             }),
             // The postfix transpose: the operand at postfix level followed by a
-            // backquote (`A``), parenthesised like the operand of `!`.
+            // backquote. A mark operator under it stays bare: the backquote separates
+            // its marks from the outer operator's, so the text reads back unambiguously.
             Head::Transpose => write_unary(style, children, out, |style, a, out| {
                 write_expr(style, a, Level::Postfix, out);
                 out.push('`');
             }),
             Head::Factorial => write_unary(style, children, out, |style, a, out| {
-                write_expr(style, a, Level::Postfix, out);
+                write_mark_operand(style, a, out);
                 out.push('!');
+            }),
+            Head::DoubleFactorial => write_unary(style, children, out, |style, a, out| {
+                write_mark_operand(style, a, out);
+                out.push_str("!!");
             }),
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge => {
                 match relation_op(head) {
@@ -351,6 +356,21 @@ fn write_list(style: &NumberStyle, children: &[Expr], out: &mut String) {
         write_expr(style, child, Level::Atom, out);
     }
     out.push(')');
+}
+
+/// Appends the operand of a postfix `!` or `!!`: at postfix level, but parenthesised when it
+/// is itself a postfix `!`/`!!` node. The marks of two nested mark operators must never touch
+/// in the text — `n!!` reads as the double factorial, so a factorial of a factorial writes
+/// `(n!)!` and the mixes write `(n!!)!`, `(n!)!!`, `(n!!)!!`. A transpose between two mark
+/// operators keeps their marks apart by itself, so it needs no parentheses.
+fn write_mark_operand(style: &NumberStyle, a: &Expr, out: &mut String) {
+    if matches!(a, Expr::Node(Head::Factorial | Head::DoubleFactorial, _)) {
+        out.push('(');
+        write_bare(style, a, out);
+        out.push(')');
+    } else {
+        write_expr(style, a, Level::Postfix, out);
+    }
 }
 
 /// Appends a unary node via `f(u)`, falling back to [`write_list`] when the arity is not 1.

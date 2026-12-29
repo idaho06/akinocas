@@ -154,6 +154,10 @@ fn write_bare(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) 
                 write_base(style, a, in_exp, out);
                 out.push('!');
             }),
+            Head::DoubleFactorial => write_unary(style, children, in_exp, out, |style, a, out| {
+                write_base(style, a, in_exp, out);
+                out.push_str("!!");
+            }),
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge => {
                 match relation_op(head) {
                     Some(op) => write_binary(style, children, in_exp, out, |style, l, r, out| {

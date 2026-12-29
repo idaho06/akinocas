@@ -236,7 +236,8 @@ fn root_of(
     Ok(func(ROOT_OF, all(&trees)?))
 }
 
-/// `Apply`: [`BINOMIAL`] is a `comb` call, `factorial` is a factorial node, a one-sided limit call (`limit_left` / `limit_right`
+/// `Apply`: [`BINOMIAL`] is a `comb` call, `factorial` is a factorial node, `factorial2` the
+/// double factorial node, a one-sided limit call (`limit_left` / `limit_right`
 /// with three arguments, see [`crate::to_tree`]) a `Limit` node with its direction, a held sum or
 /// product call ([`SUM_HELD`] / [`PRODUCT_HELD`] with four arguments, see [`crate::to_tree`]) a
 /// `Sum` / `Product` node, a one-argument `transpose` application the transpose's own head, a
@@ -251,6 +252,8 @@ fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
     }
     if name == "factorial" {
         Ok(node(Head::Factorial, kids(args)?))
+    } else if name == "factorial2" {
+        Ok(node(Head::DoubleFactorial, kids(args)?))
     } else if name == "besselj" && args.len() == 2 {
         // The engine's Bessel function of the first kind reads back as `BesselJ`.
         Ok(func("BesselJ", kids(args)?))

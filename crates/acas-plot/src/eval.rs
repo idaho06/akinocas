@@ -196,6 +196,7 @@ impl<'a> Compiler<'a> {
                 Ok(Op::Pow(Box::new(base), exp))
             }
             Head::Factorial => Ok(Op::Factorial(Box::new(self.one(children)?))),
+            Head::DoubleFactorial => Ok(Op::DoubleFactorial(Box::new(self.one(children)?))),
             // A transpose has no f64 value: refused under its function name.
             Head::Transpose => Err(PlotError::unsupported(names::TRANSPOSE_FUNCTION)),
             // A declaration states an assumption; it
@@ -338,6 +339,8 @@ pub(crate) enum Op {
     PowI(Box<Op>, i32),
     /// Factorial.
     Factorial(Box<Op>),
+    /// Double factorial.
+    DoubleFactorial(Box<Op>),
     /// A built-in function over its arguments.
     Fn(FnKind, Vec<Op>),
     /// A real-valued part of a complex tree: `re`/`im`/`phase` of its argument, or `abs` of an
@@ -438,6 +441,7 @@ impl Op {
             },
             Op::PowI(base, n) => base.eval(args).powi(*n),
             Op::Factorial(op) => factorial(op.eval(args)),
+            Op::DoubleFactorial(op) => double_factorial(op.eval(args)),
             Op::Fn(kind, ops) => kind.eval(ops, args),
             Op::Part(part, cop) => {
                 let z = cop.eval(args);
@@ -477,7 +481,7 @@ pub(crate) fn op_has_vars(op: &Op) -> bool {
         Op::Const(_) => false,
         Op::Var(_) => true,
         Op::Add(ops) | Op::Mul(ops) | Op::Fn(_, ops) => ops.iter().any(op_has_vars),
-        Op::Neg(a) | Op::Factorial(a) => op_has_vars(a),
+        Op::Neg(a) | Op::Factorial(a) | Op::DoubleFactorial(a) => op_has_vars(a),
         Op::Div(a, b) => op_has_vars(a) || op_has_vars(b),
         Op::Pow(a, PowExp::Exp(b)) => op_has_vars(a) || op_has_vars(b),
         Op::Pow(a, PowExp::Root(_)) | Op::PowI(a, _) => op_has_vars(a),
@@ -532,7 +536,7 @@ fn fold(op: Op) -> Op {
     let children_const = match &op {
         Op::Const(_) | Op::Var(_) => return op,
         Op::Add(ops) | Op::Mul(ops) | Op::Fn(_, ops) => ops.iter().all(is_const),
-        Op::Neg(a) | Op::Factorial(a) => is_const(a),
+        Op::Neg(a) | Op::Factorial(a) | Op::DoubleFactorial(a) => is_const(a),
         Op::Div(a, b) => is_const(a) && is_const(b),
         Op::Pow(a, PowExp::Exp(b)) => is_const(a) && is_const(b),
         Op::Pow(a, PowExp::Root(_)) | Op::PowI(a, _) => is_const(a),
@@ -616,6 +620,24 @@ fn factorial(n: f64) -> f64 {
     let mut r = 1.0;
     for i in 2..=(n as u64) {
         r *= i as f64;
+    }
+    r
+}
+
+/// `n!!` for a whole `n ≥ −1` — `(−1)!! = 0!! = 1`, `inf` from 301!! on, where the value
+/// overflows f64 — and `NaN` for a non-whole `n` or one below −1.
+fn double_factorial(n: f64) -> f64 {
+    if n.is_nan() || n < -1.0 || n.fract() != 0.0 {
+        return f64::NAN;
+    }
+    if n >= 301.0 {
+        return f64::INFINITY;
+    }
+    let mut r = 1.0;
+    let mut k = n as i64;
+    while k > 1 {
+        r *= k as f64;
+        k -= 2;
     }
     r
 }

@@ -5,8 +5,8 @@
 //! 1. No negative literals: `Int` and `Decimal` mantissas are ≥ 0; a negative value is `Neg(x)`.
 //! 2. `Add` and `Mul` have ≥ 2 children, and no child has the same head as its parent (flat).
 //! 3. Subtraction is a negated term: `a - b + c` = `Add[a, Neg b, c]`.
-//! 4. `Div`, `Pow`, the relations and `Define` are binary; `Neg`, `Factorial` and `Transpose`
-//!    are unary; `Vector` has any number of children (`[]` is the empty list); `Matrix` has
+//! 4. `Div`, `Pow`, the relations and `Define` are binary; `Neg`, `Factorial`, `DoubleFactorial`
+//!    and `Transpose` are unary; `Vector` has any number of children (`[]` is the empty list); `Matrix` has
 //!    ≥ 1 child, all `Vector` rows of equal length (a row is never empty and holds no
 //!    relation); `Declare` is
 //!    `[Sym, Sym, Sym]` or the five-child range shape (see [`Head::Declare`]).
@@ -177,6 +177,9 @@ pub enum Head {
     Pow,
     /// Factorial `n!`, unary.
     Factorial,
+    /// Double factorial `n!!`, unary: two adjacent postfix marks are one operator, distinct
+    /// from the factorial of a factorial, which parentheses write as `(n!)!`.
+    DoubleFactorial,
     /// Transpose ``A` ``, unary: the postfix backquote; a typed one-argument
     /// `transpose(A)` parses to the same node.
     Transpose,

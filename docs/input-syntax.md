@@ -35,7 +35,7 @@ gives the built-in function names, constants, Greek names and the session's **us
   case) and one `.` followed by digits of the base. A token that starts with a letter is a name (`ff` is `f·f` in hex, `0ff` is 255, `1a` is 26, `10.8` is 16.5). A decimal digit the base does not have is the error `InvalidDigit`
   (`12` in base 2); a letter that is not a digit of the base ends the number (`1g` in hex is `1·g`). Exponent notation (L2) is read only in base 10. A fraction is a decimal when its value is a finite decimal, else the exact quotient. In a base of 11 or more a number glued to letters that are digits is one
   number (`2a` in hex is 42). With `radix_in` 10 nothing changes.
-- **L3** Operators and punctuation: `+ - * · / ^ ( ) [ ] , = := < > <= >= /= !`.
+- **L3** Operators and punctuation: `+ - * · / ^ ( ) [ ] , = := < > <= >= /= ! !!`.
   Unicode synonyms: `−` (minus) = `-`, `×` = `*`, `≤` = `<=`, `≥` = `>=`, `≠` = `/=`.
 - **L3a** Superscript powers: `²` and `³` are the powers `^2` and `^3`, exactly as if typed
   (the lexer reads `²` as `^` `2`), so every rule for `^` applies: `x²` = `x^2`, `2x³` = `2·x^3`,
@@ -47,6 +47,13 @@ gives the built-in function names, constants, Greek names and the session's **us
   error `AmbiguousSuperscript`, underlining both: `x²³`, `x²^3` and `x²!` would otherwise read as
   `x^(2^3)`, `x^(2^3)` and `x^(2!)`, which is not what they look like. Write `x^23`, `(x^2)^3` or
   `(x^2)!`. Other superscript characters (`¹`, `⁴`, `ⁿ`, …) stay unexpected characters.
+- **L3c** Two adjacent `!` are one operator, the **double factorial** `n!!` = n·(n−2)·(n−4)·…·2 or
+  ·1 (so `5!!` = 15, `6!!` = 48, `0!!` = `(−1)!!` = 1). A space keeps the marks apart: `n! !` is
+  the factorial of a factorial, `(n!)!`. Three or more adjacent `!` (`n!!!`, `n!!!!`) are the
+  error `TooManyBangs`, which suggests parentheses: a longer run reads ambiguously between the
+  nestings `(n!!)!` and `(n!)!!`. A factorial or double factorial whose operand is itself a
+  factorial or double factorial writes with parentheses — `(n!)!`, `(n!!)!`, `(n!)!!`, `(n!!)!!` —
+  so the marks of two nested operators never touch.
 - **L4** Names: a letter followed by letters, digits or `_`. Unicode Greek letters (`α`, `π`, …)
   are letters.
 - **L4a** A name is at most 255 characters (not bytes); a longer one is the error
@@ -126,7 +133,7 @@ gives the built-in function names, constants, Greek names and the session's **us
 ## 4. Multiplication
 
 - **M1** Implicit multiplication happens when a token that can **end** an operand (number, name
-  that is not a function, `)`, `]`, `!`) is followed by a token that can **start** an operand
+  that is not a function, `)`, `]`, `!`, `!!`) is followed by a token that can **start** an operand
   (number, name, `(`, `[`, prefix `#n`), with or without whitespace between them.
 - **M2** `*`, `·` and implicit multiplication denote the same operation. Their precedence is equal
   in `normal` mode; see P-table for `tight`.
@@ -249,7 +256,7 @@ From lowest to highest:
 | 4b | **implicit multiplication in `tight` mode** (with or without space) | left |
 | 5 | prefix `-` `+` | — |
 | 6 | `^` | right |
-| 7 | postfix `!` | — |
+| 7 | postfix `!` `!!` | — |
 | 8 | function application, `( )`, `[ ]`, atoms | — |
 
 - **P1** `-x^2` = `−(x^2)`; `x^-2` = `x^(−2)` (prefix minus allowed as exponent start).
@@ -410,8 +417,8 @@ From lowest to highest:
 
   Other errors have no hint.
 - **E3** Nesting is limited to 100 levels (`MAX_DEPTH`); deeper input is the error
-  `TooDeep`. `(`, `[`, a function's parentheses, a sign, the operand of `^` and each `!` add a
-  level. The limit protects the stack: one level costs about 2–4 KiB in release and 8–16 KiB in
+  `TooDeep`. `(`, `[`, a function's parentheses, a sign, the operand of `^` and each postfix mark
+  (`!`, `!!`) add a level. The limit protects the stack: one level costs about 2–4 KiB in release and 8–16 KiB in
   debug builds.
 - **E4** An error from equation arithmetic (R2–R4) underlines the operand at fault, as typed
   (with its parentheses and a leading `-`); an operand that is a group of implicit factors (tight

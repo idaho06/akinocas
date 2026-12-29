@@ -204,10 +204,11 @@ fn e3_definition_right_side() {
 
 #[test]
 fn e3_factorials() {
-    // each `!` nests the tree one level deeper; the 101st `!` is at byte 101
-    let fact = |n: usize| format!("x{}", "!".repeat(n));
+    // each `!` nests the tree one level deeper; the marks are spaced, as adjacent ones are
+    // one operator, so the 101st `!` is at byte 201
+    let fact = |n: usize| format!("x{}", "! ".repeat(n));
     assert!(parse(&fact(MAX_DEPTH), &ParseContext::default()).is_ok());
-    assert_too_deep(&fact(MAX_DEPTH + 1), 101..102);
+    assert_too_deep(&fact(MAX_DEPTH + 1), 201..202);
 }
 
 #[test]
