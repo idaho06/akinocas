@@ -1,12 +1,11 @@
-//! Euler's constant `eulergamma`: the results that hold it come back under that name, it
-//! approximates to any number of digits, and a result holding a constant with no name stays
-//! unevaluated.
+//! The constants `eulergamma` and `catalanconstant`: the results that hold them come back
+//! under those names, and they approximate to any number of digits.
 
 mod common;
 use common::*;
 
 use acas_engine::{EngineOp, SimplifyOptions};
-use acas_expr::print_canonical;
+use acas_expr::{Name, print_canonical};
 
 fn simplified(text: &str) -> String {
     let output = run_default(EngineOp::Simplify {
@@ -52,7 +51,29 @@ fn it_approximates_to_the_digits_asked() {
 }
 
 #[test]
-fn a_constant_with_no_name_leaves_the_result_unevaluated() {
+fn results_with_catalans_constant_answer() {
     let sum = "sum((-1)^k/(2k + 1)^2, k, 0, inf)";
-    assert_eq!(simplified(sum), print_canonical(&typed(sum)));
+    for (input, expected) in [
+        (sum.to_owned(), "catalanconstant"),
+        (format!("2x + 3x + {sum}"), "5x + catalanconstant"),
+    ] {
+        assert_eq!(
+            simplified(&input),
+            print_canonical(&typed(expected)),
+            "{input}"
+        );
+    }
+    let solve = run_default(EngineOp::Solve {
+        expr: typed(&format!("x = {sum}")),
+        vars: vec![Name::new("x")],
+    });
+    assert_eq!(canonical_one(solve), "x = catalanconstant");
+    let approximate = run_default(EngineOp::Approximate {
+        expr: typed("Catalan"),
+        digits: 40,
+    });
+    assert_eq!(
+        canonical_one(approximate),
+        "0.9159655941772190150546035149323841107741"
+    );
 }

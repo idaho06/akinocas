@@ -98,6 +98,23 @@ fn a_binder_that_cannot_take_terms_stays_as_typed() {
 }
 
 #[test]
+fn each_entry_of_a_list_body_takes_its_own_terms() {
+    assert_simplified(&[
+        ("sum([element([1, 2, 3], k), 1], k, 1, 3)", "[6, 3]"),
+        ("prod([element([1, 2, 3], k), 2], k, 1, 3)", "[6, 8]"),
+        ("sum([iterate(2a, a, 1, k), 1], k, 0, 3)", "[15, 4]"),
+        (
+            "sum([[element([1, 2], k), 0], [0, k]], k, 1, 2)",
+            "[[3, 0], [0, 3]]",
+        ),
+        (
+            "sum([element([1, 2, 3], k), k], k, 1, n)",
+            "[sum(element([1, 2, 3], k), k, 1, n), n*(n + 1)/2]",
+        ),
+    ]);
+}
+
+#[test]
 fn what_already_has_a_closed_form_keeps_it() {
     assert_simplified(&[
         (

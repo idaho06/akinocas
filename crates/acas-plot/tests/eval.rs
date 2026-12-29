@@ -89,6 +89,13 @@ fn eulers_constant_has_a_value_on_both_paths() {
 }
 
 #[test]
+fn catalans_constant_has_a_value_on_both_paths() {
+    let g = 0.915_965_594_177_219;
+    assert_value("catalanconstant", &[], &[], g);
+    assert_value("abs(i*Catalan)", &[], &[], g);
+}
+
+#[test]
 fn constants() {
     assert_value("pi", &[], &[], PI);
     assert_value("e", &[], &[], E);
