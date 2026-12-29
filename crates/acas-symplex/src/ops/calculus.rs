@@ -28,8 +28,7 @@ use crate::context::{
     all_names, declare_forced, declared_context, free_names, from_ex, new_context, to_ex, to_ex_in,
 };
 use crate::present::{
-    contains_sym, holds_binder, holds_unnamed_constant, infinity, is_special_constant,
-    is_undefined_constant, is_zero,
+    contains_sym, holds_binder, infinity, is_special_constant, is_undefined_constant, is_zero,
 };
 use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 
@@ -830,20 +829,25 @@ fn eval_sum_or_product(
 }
 
 impl IndexCall {
-    /// The sum or product of the terms, each through `eval`; `None` for a held node.
+    /// The sum or product of the terms, or the list of the entries' binders, each through
+    /// `eval`; `None` for a held node.
     pub(crate) fn combine(
         self,
         mut eval: impl FnMut(&Expr) -> Result<Expr, EngineError>,
     ) -> Result<Option<Expr>, EngineError> {
-        let Self::Terms { terms, is_sum } = self else {
-            return Ok(None);
-        };
-        let evaluated = terms.iter().map(&mut eval).collect::<Result<Vec<_>, _>>()?;
-        Ok(Some(if is_sum {
-            add(evaluated)
-        } else {
-            mul(evaluated)
-        }))
+        let mut all = |parts: Vec<Expr>| parts.iter().map(&mut eval).collect::<Result<Vec<_>, _>>();
+        Ok(match self {
+            Self::Held => None,
+            Self::Entries { head, binders } => Some(Expr::Node(head, all(binders)?)),
+            Self::Terms {
+                terms,
+                is_sum: true,
+            } => Some(add(all(terms)?)),
+            Self::Terms {
+                terms,
+                is_sum: false,
+            } => Some(mul(all(terms)?)),
+        })
     }
 }
 
@@ -854,6 +858,9 @@ const MAX_INDEX_TERMS: u64 = 1000;
 pub(crate) enum IndexCall {
     /// The limits are not a short integer range: the node stays as typed, its body not walked.
     Held,
+    /// A list body whose entries wait: the list's head over one binder per entry, which the
+    /// caller evaluates in turn.
+    Entries { head: Head, binders: Vec<Expr> },
     /// The body with each index value substituted, in range order; the caller evaluates the
     /// terms and combines them with the node's head.
     Terms { terms: Vec<Expr>, is_sum: bool },
@@ -956,8 +963,18 @@ fn needs_value(body: &Expr, index: &str) -> bool {
     })
 }
 
+/// Whether some entry of a vector or matrix, at any depth, [`needs_value`] of `index`.
+fn entry_needs_value(list: &Expr, index: &str) -> bool {
+    match list {
+        Expr::Node(_, entries) if is_matrix(list) => {
+            entries.iter().any(|entry| entry_needs_value(entry, index))
+        }
+        entry => needs_value(entry, index),
+    }
+}
+
 /// The decision for a binder whose body, once evaluated, still waits for the bound variable
-/// (see [`needs_value`]) and is not a list itself. `asked` is the node before its children
+/// (see [`needs_value`]), or has a list body with such an entry. `asked` is the node before its children
 /// are evaluated and `walked` the node after. A sum or product over a short integer range is
 /// [`IndexCall::Terms`], each term with its generators evaluated, since only a value of the
 /// variable resolves the call; any other binder is [`IndexCall::Held`]. `None` for a node that
@@ -976,9 +993,35 @@ pub(crate) fn waiting_binder(
     else {
         return Ok(None);
     };
-    let waits = !is_matrix(body) && needs_value(body, index.as_str());
+    let waits = if is_matrix(body) {
+        entry_needs_value(body, index.as_str())
+    } else {
+        needs_value(body, index.as_str())
+    };
     if !waits || super::piecewise::holds_undefined(walked, settings) {
         return Ok(None);
+    }
+    // A list body is one binder per entry: a sum or product of the whole lists would multiply
+    // them as matrices. Each entry's binder decides for itself.
+    if is_matrix(body) {
+        let Expr::Node(_, typed) = asked else {
+            return Ok(None);
+        };
+        let Some(Expr::Node(list, entries)) = typed.first().filter(|body| is_matrix(body)) else {
+            return Ok(None);
+        };
+        let binders = entries
+            .iter()
+            .map(|entry| {
+                let mut parts = typed.clone();
+                parts[0] = entry.clone();
+                Expr::Node(head.clone(), parts)
+            })
+            .collect();
+        return Ok(Some(IndexCall::Entries {
+            head: list.clone(),
+            binders,
+        }));
     }
     let is_sum = match head {
         Head::Sum => true,
@@ -1055,10 +1098,10 @@ fn setup(
 /// Converts a computed result back to our AST. A result that still contains a calculus node
 /// (`Diff`, `Integral`, `Limit`, `Taylor`, `Sum` or `Product` — for a limit an unevaluated `Limit` form, for a
 /// series the remaining order term) is an unevaluated result, so the original node is kept
-/// instead; so is it for a result holding a constant that has no name here.
+/// instead.
 fn finish(node: &Expr, result: &Ex) -> Result<Expr, EngineError> {
     let expr = from_ex(result)?;
-    if holds_binder(&expr) || holds_unnamed_constant(&expr) {
+    if holds_binder(&expr) {
         Ok(node.clone())
     } else {
         Ok(expr)

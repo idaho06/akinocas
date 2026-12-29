@@ -262,7 +262,6 @@ fn simplify_pipeline(
     options: &SimplifyOptions,
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
-    let asked = expr;
     // The BesselJ rewrites run first: a half-integer order becomes its elementary form and a
     // negative whole order reflects, so the engine simplifies the rewritten terms and like
     // terms combine (the derivative of `BesselJ(0, x)` arrives as `(J_{-1} - J_1)/2`).
@@ -298,10 +297,6 @@ fn simplify_pipeline(
         Some(expanded) => from_ex(&expanded)?,
         None => expr,
     };
-    // A constant with no name here cannot be read again: the part stays as it was.
-    if crate::present::holds_unnamed_constant(&expr) {
-        return Ok(asked.clone());
-    }
     Ok(present(expr))
 }
 

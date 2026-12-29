@@ -84,7 +84,8 @@ gives the built-in function names, constants, Greek names and the session's **us
 - **N5** Reserved constant names: `pi` (π), `e` (Euler's number, always), `i` (the imaginary
   unit, always: the session domain is about the variables, so results may be complex in either),
   `inf` (∞), `eulergamma` (Euler's constant, shown γ; also typed `EulerGamma` and `euler_gamma`;
-  a typed `γ` is the variable `gamma`, which looks the same on screen), and
+  a typed `γ` is the variable `gamma`, which looks the same on screen), `catalanconstant`
+  (Catalan's constant, shown G, also typed `Catalan`; `catalan` is not it), and
   `zoo` (the undirected infinity `±∞`, the result of `1/0`)
   and `nan` (undefined `?`, the result of `0/0`), also typed `uinf` and `undef`; replies and files spell only
   `zoo` and `nan`, the screen shows `±∞` and `?`.

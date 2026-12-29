@@ -9,7 +9,9 @@ use super::{
     write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
-use crate::names::{EULER_GAMMA, GREEK_NAMES, is_piecewise_function, is_solve_function};
+use crate::names::{
+    EULER_GAMMA, GREEK_NAMES, constant_letter, is_piecewise_function, is_solve_function,
+};
 use crate::radix::{NumberStyle, RADIX_TEN, decimal_in_base, written_integer};
 
 /// Prints `expr` as math-mode LaTeX in base 10. Needs no package beyond `amsmath`.
@@ -406,6 +408,8 @@ fn write_name_part(part: &str, out: &mut String) {
         out.push('o');
     } else if part == EULER_GAMMA {
         out.push_str("\\gamma");
+    } else if let Some(letter) = constant_letter(part) {
+        out.push(letter);
     } else if part == "inf" {
         out.push_str("\\infty");
     } else if part == "zoo" {

@@ -6,7 +6,8 @@
 
 use acas_expr::build::{func, node, sym};
 use acas_expr::names::{
-    ATAN2, EULER_GAMMA, PIECEWISE_FUNCTION, ROOT_OF, TRANSPOSE_FUNCTION, is_builtin_function,
+    ATAN2, CATALAN_CONSTANT, EULER_GAMMA, PIECEWISE_FUNCTION, ROOT_OF, TRANSPOSE_FUNCTION,
+    is_builtin_function,
 };
 use acas_expr::{Expr, Head, Name, has_free_variable};
 use num_bigint::{BigInt, Sign};
@@ -28,6 +29,8 @@ pub fn from_tree(tree: &ExprTree) -> Result<Expr, ConvertError> {
         ExprTree::Pi => Ok(sym("pi")),
         ExprTree::E => Ok(sym("e")),
         ExprTree::EulerGamma => Ok(sym(EULER_GAMMA)),
+        ExprTree::Catalan => Ok(sym(CATALAN_CONSTANT)),
+        ExprTree::GoldenRatio => Ok(golden_ratio()),
         ExprTree::ImaginaryUnit => Ok(sym("i")),
         ExprTree::Infinity => Ok(sym("inf")),
         ExprTree::NegInfinity => Ok(node(Head::Neg, vec![sym("inf")])),
@@ -122,8 +125,6 @@ pub fn from_tree(tree: &ExprTree) -> Result<Expr, ConvertError> {
             order,
         } => series(body, var, point, order),
         // Everything else keeps its variant name as an opaque node with its children.
-        ExprTree::Catalan => Ok(opaque("Catalan", Vec::new())),
-        ExprTree::GoldenRatio => Ok(opaque("GoldenRatio", Vec::new())),
         ExprTree::PhysicalConstant { value, .. } => Ok(opaque("PhysicalConstant", all(&[value])?)),
         ExprTree::BoolTrue => Ok(opaque("BoolTrue", Vec::new())),
         ExprTree::BoolFalse => Ok(opaque("BoolFalse", Vec::new())),
@@ -363,4 +364,16 @@ fn func1(name: &str, arg: &ExprTree) -> Result<Expr, ConvertError> {
 /// `Opaque(name)[children]`.
 fn opaque(name: &str, children: Vec<Expr>) -> Expr {
     node(Head::Opaque(name.to_owned()), children)
+}
+
+/// The golden ratio, which has no name here, as `(1 + sqrt(5))/2`.
+fn golden_ratio() -> Expr {
+    let root = func("sqrt", vec![Expr::Int(BigInt::from(5))]);
+    node(
+        Head::Div,
+        vec![
+            node(Head::Add, vec![Expr::Int(BigInt::from(1)), root]),
+            Expr::Int(BigInt::from(2)),
+        ],
+    )
 }

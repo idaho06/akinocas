@@ -1,6 +1,8 @@
 //! Our AST → `symplex::tree::ExprTree`.
 
-use acas_expr::names::{ATAN2, EULER_GAMMA, ROOT_OF, TRANSPOSE_FUNCTION, is_piecewise_function};
+use acas_expr::names::{
+    ATAN2, CATALAN_CONSTANT, EULER_GAMMA, ROOT_OF, TRANSPOSE_FUNCTION, is_piecewise_function,
+};
 use acas_expr::{Decimal, Expr, Head, Name, free_variable_names};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -90,6 +92,7 @@ fn symbol(name: &str) -> ExprTree {
         "pi" => ExprTree::Pi,
         "e" => ExprTree::E,
         EULER_GAMMA => ExprTree::EulerGamma,
+        CATALAN_CONSTANT => ExprTree::Catalan,
         "i" => ExprTree::ImaginaryUnit,
         "inf" => ExprTree::Infinity,
         "zoo" => ExprTree::ComplexInfinity,
