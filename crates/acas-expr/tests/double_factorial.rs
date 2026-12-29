@@ -68,3 +68,14 @@ fn the_rendered_forms_keep_the_two_apart() {
         print_mathml(&twice, None, &MathTheme::default())
     );
 }
+
+#[test]
+fn the_double_mark_sits_against_its_operand() {
+    // A two-character operator has no entry in the operator dictionary of a renderer, which
+    // then gives it the space of a binary operator.
+    let mathml = print_mathml(&parse_ok("n!!", &word_ctx()), None, &MathTheme::default());
+    assert!(
+        mathml.contains(r#"<mo lspace="0" rspace="0">!!</mo>"#),
+        "{mathml}"
+    );
+}
