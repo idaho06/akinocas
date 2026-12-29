@@ -39,6 +39,10 @@ fn trees() -> Vec<T> {
         T::Zeta { arg: arg() },
         T::Heaviside { arg: arg() },
         T::DiracDelta { arg: arg() },
+        T::Apply {
+            name: "besselj".into(),
+            args: vec![num(2), num(3)],
+        },
         T::Beta {
             a: bx(num(2)),
             b: bx(num(3)),
@@ -57,7 +61,7 @@ fn trees() -> Vec<T> {
 #[test]
 fn every_printed_name_is_a_known_function_of_its_arity() {
     let trees = trees();
-    assert_eq!(trees.len(), 14);
+    assert_eq!(trees.len(), 15);
     for tree in &trees {
         let Expr::Node(Head::Fn(name), args) = from_tree(tree).expect("converts") else {
             panic!("{tree:?} is not a function call");
