@@ -266,6 +266,45 @@ fn an_exponential_without_a_family_does_not_ask_for_an_interval() {
     );
 }
 
+// ---- An imaginary coefficient of the unknown ----
+
+#[test]
+fn an_exponential_of_an_imaginary_multiple_is_periodic_for_a_real_unknown() {
+    for text in ["exp(i*x) = 1", "e^(i*x) = 1"] {
+        assert_eq!(families(text), ["x = 2*pi*@n1"], "{text}");
+    }
+    let base_two = families("2^(i*x) = 1");
+    assert_eq!(base_two.len(), 1, "{base_two:?}");
+    assert!(base_two[0].contains("@n1"), "{base_two:?}");
+    assert_eq!(
+        plain_solve(EvalSettings::default(), "e^(i*x) = 1")
+            .warning
+            .as_deref(),
+        Some("periodic equation: only its principal solutions are listed; try General solve")
+    );
+}
+
+// ---- Nested exponentials ----
+
+#[test]
+fn a_nested_exponential_without_a_principal_root_is_not_without_solutions() {
+    // `e^x = 2*pi*n*i` has solutions for every `n` but 0, the principal one.
+    let general = output(general_in(complex(), "exp(exp(x)) = 1", "x"));
+    assert_eq!(general.note, None, "{general:?}");
+    echoed(Ok(general));
+    let plain = plain_solve(complex(), "exp(exp(x)) = 1");
+    assert_eq!(plain.note, None, "{plain:?}");
+    echoed(Ok(plain));
+}
+
+#[test]
+fn an_equation_without_a_value_still_has_no_solution() {
+    let none = Some("No solutions found");
+    assert_eq!(plain_solve(complex(), "e^x = 0").note.as_deref(), none);
+    let real = plain_solve(EvalSettings::default(), "exp(exp(x)) = 1");
+    assert_eq!(real.note.as_deref(), none);
+}
+
 // ---- Answers that are Solve's own ----
 
 #[test]
