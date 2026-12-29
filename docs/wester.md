@@ -8,7 +8,7 @@ survey shows what AkinoCAS can do and what changes from one version to the next.
 
 ## Results
 
-AkinoCAS 1.3.1 with `symplex` 0.60.1 answers **184 of 393 problems (47%)**: 161 as typed and 23
+The development version after AkinoCAS 1.3.1, with `symplex` 0.60.1, answers **184 of 393 problems (47%)**: 161 as typed and 23
 after rewording.
 
 | Section | Problems | Pass | Reworded | Partly | Unevaluated | Error | Wrong | Missing |
@@ -81,7 +81,9 @@ inequalities in one unknown; continued fractions of numbers.
 ## Where the answers differ from SymPy's
 
 The expected answer is not SymPy's where that one is inconsistent with its own problem or comment:
-K3, L9, R23, W10 and Y12. For P21 it is `det(m - x*I)`, the sign convention of `charpoly`.
+K3, L9, R23, W10 and Y12, and U2 and U3, where SymPy gives the derivative a value at a point where
+the function has none: AkinoCAS replies `nan` there. For P21 it is `det(m - x*I)`, the sign
+convention of `charpoly`.
 The survey covers SymPy's version of the list, which has no problems for sections A, E and Q and
 leaves out some in G, K and O.
 
