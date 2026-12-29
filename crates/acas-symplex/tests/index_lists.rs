@@ -50,7 +50,11 @@ fn elements_over_a_short_range_are_added_and_multiplied() {
 
 #[test]
 fn an_index_past_the_list_stays_as_a_call() {
-    assert_simplified(&[("sum(element([1, 2], k), k, 1, 3)", "element([1, 2], 3) + 3")]);
+    // What holds a list is simplified part by part, so the numbers beside the call stay apart.
+    assert_simplified(&[(
+        "sum(element([1, 2], k), k, 1, 3)",
+        "1 + 2 + element([1, 2], 3)",
+    )]);
 }
 
 #[test]

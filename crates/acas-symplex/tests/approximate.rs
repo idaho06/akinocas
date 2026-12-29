@@ -119,7 +119,10 @@ fn what_fails_both_ways_keeps_the_direct_error() {
     for text in ["[1, 2] + [1, 2, 3]", "element([1, 2], 5)"] {
         match run(text, 6) {
             Err(EngineError::Unsupported(message)) => {
-                assert!(message.starts_with("vectors have no"), "{text}: {message}")
+                assert!(
+                    message.starts_with("a vector cannot be used"),
+                    "{text}: {message}"
+                )
             }
             other => panic!("{text}: {other:?}"),
         }

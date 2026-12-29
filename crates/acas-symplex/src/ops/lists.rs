@@ -128,7 +128,7 @@ pub(crate) fn evaluate(
     }
 }
 
-/// `expr` with every `vector(..)` and `iterate(..)` generator replaced by its value, inner ones
+/// `expr` with every `vector(..)`, `iterate(..)` and `iterates(..)` generator replaced by its value, inner ones
 /// first, and every other command left as a call. These are the values the operand passes cannot
 /// reach, since the engine's tree holds neither. The generators' warnings go to `warnings`.
 pub(crate) fn evaluate_generators(
@@ -140,7 +140,7 @@ pub(crate) fn evaluate_generators(
         Expr::Node(head, children) => {
             if let Head::Fn(name) = &head {
                 let value = match name.as_str() {
-                    name @ ("vector" | "iterate") => {
+                    name @ ("vector" | "iterate" | "iterates") => {
                         eval_generator(name, &children, settings, EvalMode::Exact, warnings)?
                     }
                     _ => None,

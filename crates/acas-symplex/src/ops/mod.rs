@@ -77,21 +77,7 @@ pub(crate) fn evaluate_operands(
         calculus: &mut Option<&mut Vec<String>>,
     ) -> Result<Expr, EngineError> {
         if let Some(decided) = calculus::index_call(expr, settings) {
-            return match decided {
-                calculus::IndexCall::Held => Ok(expr.clone()),
-                calculus::IndexCall::Terms { terms, is_sum } => {
-                    let mut evaluated = Vec::with_capacity(terms.len());
-                    for term in &terms {
-                        evaluated.push(go(term, settings, calculus)?);
-                    }
-                    let combined = if is_sum {
-                        build::add(evaluated)
-                    } else {
-                        build::mul(evaluated)
-                    };
-                    passes(combined, settings, calculus)
-                }
-            };
+            return decide(expr, decided, settings, calculus);
         }
         let Expr::Node(head, children) = expr else {
             return Ok(expr.clone());
@@ -100,7 +86,39 @@ pub(crate) fn evaluate_operands(
             .iter()
             .map(|child| go(child, settings, calculus))
             .collect::<Result<Vec<_>, _>>()?;
-        passes(Expr::Node(head.clone(), children), settings, calculus)
+        let walked = Expr::Node(head.clone(), children);
+        let mut found = Vec::new();
+        let waiting = calculus::waiting_binder(expr, &walked, settings, &mut found)?;
+        if let Some(warnings) = calculus.as_deref_mut() {
+            warnings.append(&mut found);
+        }
+        match waiting {
+            Some(decided) => decide(expr, decided, settings, calculus),
+            None => passes(walked, settings, calculus),
+        }
+    }
+
+    fn decide(
+        expr: &Expr,
+        decided: calculus::IndexCall,
+        settings: &EvalSettings,
+        calculus: &mut Option<&mut Vec<String>>,
+    ) -> Result<Expr, EngineError> {
+        match decided {
+            calculus::IndexCall::Held => Ok(expr.clone()),
+            calculus::IndexCall::Terms { terms, is_sum } => {
+                let mut evaluated = Vec::with_capacity(terms.len());
+                for term in &terms {
+                    evaluated.push(go(term, settings, calculus)?);
+                }
+                let combined = if is_sum {
+                    build::add(evaluated)
+                } else {
+                    build::mul(evaluated)
+                };
+                passes(combined, settings, calculus)
+            }
+        }
     }
 
     fn passes(

@@ -14,6 +14,7 @@ use symplex::context::Context;
 use symplex::prelude::Ex;
 use symplex::tree::ExprTree;
 
+use super::calculus::IndexCall;
 use crate::context::{
     all_names, declare, declared_context, declared_in_request, free_names, from_ex, math,
     new_context, single_var, to_ex,
@@ -111,21 +112,7 @@ fn walk(
     warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
     if let Some(decided) = super::calculus::index_call(expr, settings) {
-        return match decided {
-            super::calculus::IndexCall::Held => Ok(expr.clone()),
-            super::calculus::IndexCall::Terms { terms, is_sum } => {
-                let mut evaluated = Vec::with_capacity(terms.len());
-                for term in &terms {
-                    evaluated.push(walk(term, settings, warnings)?);
-                }
-                let combined = if is_sum {
-                    add(evaluated)
-                } else {
-                    mul(evaluated)
-                };
-                passes(combined, true, settings, warnings)
-            }
-        };
+        return decide(expr, decided, settings, warnings);
     }
     let Expr::Node(head, children) = expr else {
         return Ok(expr.clone());
@@ -134,12 +121,36 @@ fn walk(
         .iter()
         .map(|child| walk(child, settings, warnings))
         .collect::<Result<Vec<_>, _>>()?;
-    passes(
-        Expr::Node(head.clone(), children),
-        head.is_binder(),
-        settings,
-        warnings,
-    )
+    let walked = Expr::Node(head.clone(), children);
+    if let Some(decided) = super::calculus::waiting_binder(expr, &walked, settings, warnings)? {
+        return decide(expr, decided, settings, warnings);
+    }
+    passes(walked, head.is_binder(), settings, warnings)
+}
+
+/// The value of a binder node `expr` that [`walk`] does not evaluate as a whole: the node as
+/// typed, or the sum or product of its walked terms.
+fn decide(
+    expr: &Expr,
+    decided: IndexCall,
+    settings: &EvalSettings,
+    warnings: &mut Vec<String>,
+) -> Result<Expr, EngineError> {
+    match decided {
+        IndexCall::Held => Ok(expr.clone()),
+        IndexCall::Terms { terms, is_sum } => {
+            let mut evaluated = Vec::with_capacity(terms.len());
+            for term in &terms {
+                evaluated.push(walk(term, settings, warnings)?);
+            }
+            let combined = if is_sum {
+                add(evaluated)
+            } else {
+                mul(evaluated)
+            };
+            passes(combined, true, settings, warnings)
+        }
+    }
 }
 
 /// The per-node passes of [`walk`] on a node whose children are already walked: the calculus

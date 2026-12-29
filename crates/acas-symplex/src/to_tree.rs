@@ -216,10 +216,10 @@ fn node(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree, Co
             })
         }
         Head::Vector => Err(ConvertError::Unsupported(
-            "vectors have no symplex tree (matrices are a separate type)".to_owned(),
+            "a vector cannot be used here".to_owned(),
         )),
         Head::Matrix => Err(ConvertError::Unsupported(
-            "matrices have no symplex tree".to_owned(),
+            "a matrix cannot be used here".to_owned(),
         )),
         Head::Diff => derivative(children, indices),
         Head::Integral => integral(children, indices),
