@@ -1,10 +1,12 @@
 //! The Bessel function of the first kind, `BesselJ(n, z)`: numeric values, the elementary form
-//! of a half-integer order, the reflection of a negative whole order, and its derivative.
+//! of a half-integer order, the reflection of a negative whole order, its derivative, and the
+//! same forms in Expand, Factor, Check and Solve.
 
 mod common;
 use common::*;
 
-use acas_engine::{EngineOp, EvalSettings, SimplifyOptions};
+use acas_engine::{AngleUnit, EngineOp, EvalSettings, SimplifyOptions};
+use acas_expr::{Name, print_canonical};
 
 fn simplified_with(text: &str, settings: EvalSettings) -> String {
     canonical_one(run(
@@ -100,4 +102,86 @@ fn a_positive_half_order_vanishes_at_zero() {
     }
     let singular = simplified("BesselJ(-1/2, 0)");
     assert!(singular.contains("zoo"), "{singular}");
+}
+
+fn degrees() -> EvalSettings {
+    EvalSettings {
+        angle_unit: AngleUnit::Degree,
+        ..Default::default()
+    }
+}
+
+fn checked(text: &str, settings: EvalSettings) -> String {
+    canonical_one(run(EngineOp::Check(typed(text)), settings))
+}
+
+/// The solutions of `text` in `x` between `lower` and `upper`.
+fn solutions_between(text: &str, lower: &str, upper: &str) -> Vec<String> {
+    let response = run_default(EngineOp::SolveGeneral {
+        expr: typed(text),
+        var: Some(Name::new("x")),
+        interval: Some((typed(lower), typed(upper))),
+    });
+    let output = response.unwrap_or_else(|e| panic!("{text}: {e:?}"));
+    output.results.iter().map(print_canonical).collect()
+}
+
+#[test]
+fn check_proves_the_elementary_form() {
+    let identity = "BesselJ(1/2, z) = sqrt(2/pi)*sin(z)/sqrt(z)";
+    assert_eq!(checked(identity, EvalSettings::default()), "true");
+    assert_eq!(
+        checked("BesselJ(-2, z) = BesselJ(2, z)", EvalSettings::default()),
+        "true"
+    );
+    assert_eq!(
+        checked("BesselJ(3/2, 0) = 0", EvalSettings::default()),
+        "true"
+    );
+}
+
+#[test]
+fn the_sine_of_the_elementary_form_reads_radians_in_degree_mode() {
+    // `pi` is the argument of the Bessel function, not an angle in degrees: its sine is 0.
+    assert_eq!(checked("BesselJ(1/2, pi) = 0", degrees()), "true");
+}
+
+#[test]
+fn expand_and_factor_use_the_elementary_form() {
+    for text in ["BesselJ(1/2, z)*(1 + z)", "BesselJ(1/2, z)"] {
+        let expanded = canonical_one(run_default(EngineOp::Expand {
+            expr: typed(text),
+            vars: Vec::new(),
+        }));
+        let factored = canonical_one(run_default(EngineOp::Factor {
+            expr: typed(text),
+            amount: acas_engine::FactorAmount::Rational,
+            vars: Vec::new(),
+        }));
+        for got in [expanded, factored] {
+            assert!(got.contains("sin(z)") && !got.contains("BesselJ"), "{got}");
+        }
+    }
+}
+
+#[test]
+fn solve_finds_the_zeros_of_a_half_order() {
+    assert_eq!(
+        solutions_between("BesselJ(1/2, x) = 0", "1", "10"),
+        ["x = pi", "x = 2*pi", "x = 3*pi"]
+    );
+}
+
+#[test]
+fn solving_keeps_the_root_at_zero() {
+    // J_{1/2}(0) = 0, where the elementary form is 0/0.
+    assert_eq!(
+        solutions_between("BesselJ(1/2, x) = 0", "0", "4"),
+        ["x = 0", "x = pi"]
+    );
+}
+
+#[test]
+fn approximate_keeps_the_native_value_near_zero() {
+    assert_eq!(approximated("BesselJ(3/2, 1/10^8)"), "2.659615203e-13");
 }
