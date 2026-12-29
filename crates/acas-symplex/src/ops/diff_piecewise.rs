@@ -13,8 +13,8 @@ use symplex::assumptions::Assumption;
 use symplex::context::Context;
 use symplex::errors::SymplexError;
 use symplex::expr::Ex;
-use symplex::tree::ExprTree;
 
+use super::calculus::fresh_name;
 use crate::context::{all_names, declared_context, from_ex, math, to_ex};
 use crate::present::{contains_sym, is_special_constant};
 
@@ -41,8 +41,20 @@ fn collect_breakpoints(
     var: &str,
     settings: &EvalSettings,
 ) -> Result<Option<Vec<Expr>>, EngineError> {
+    let mut conditions = Vec::new();
+    collect_conditions(body, var, &mut conditions);
+    let mut seen = HashSet::new();
+    conditions.retain(|condition| seen.insert(*condition));
     let mut points = Vec::new();
-    if collect_into(body, var, settings, &mut points)? {
+    let mut undecided = false;
+    // Every condition is solved, so that a failure in any of them propagates.
+    for condition in conditions {
+        match condition_breakpoints(condition, var, settings)? {
+            Some(found) => points.extend(found),
+            None => undecided = true,
+        }
+    }
+    if undecided {
         return Ok(None);
     }
     let mut seen = HashSet::new();
@@ -50,40 +62,28 @@ fn collect_breakpoints(
     Ok(Some(points))
 }
 
-/// The walk of [`collect_breakpoints`]: every `piecewise` call contributes the breakpoints of
-/// its conditions mentioning `var`, and its values are walked for nested calls. Returns whether
-/// a condition mentioning `var` met breakpoints that cannot be found; the walk continues
-/// regardless, so a failure anywhere still propagates.
-fn collect_into(
-    expr: &Expr,
-    var: &str,
-    settings: &EvalSettings,
-    points: &mut Vec<Expr>,
-) -> Result<bool, EngineError> {
-    let mut undecided = false;
+/// The conditions mentioning `var` of the `piecewise` calls in `expr`, the calls nested in
+/// their values included.
+fn collect_conditions<'a>(expr: &'a Expr, var: &str, conditions: &mut Vec<&'a Expr>) {
     match expr {
         Expr::Node(head, args) if super::piecewise::is_piecewise_head(head) => {
-            for condition in args.iter().skip(1).step_by(2) {
-                if !contains_sym(condition, var) {
-                    continue;
-                }
-                match condition_breakpoints(condition, var, settings)? {
-                    Some(found) => points.extend(found),
-                    None => undecided = true,
-                }
-            }
+            conditions.extend(
+                args.iter()
+                    .skip(1)
+                    .step_by(2)
+                    .filter(|condition| contains_sym(condition, var)),
+            );
             for value in args.iter().step_by(2) {
-                undecided |= collect_into(value, var, settings, points)?;
+                collect_conditions(value, var, conditions);
             }
         }
         Expr::Node(_, children) => {
             for child in children {
-                undecided |= collect_into(child, var, settings, points)?;
+                collect_conditions(child, var, conditions);
             }
         }
         _ => {}
     }
-    Ok(undecided)
 }
 
 /// The points where the two sides of `condition` are equal, solved for `var`; `None` when
@@ -245,9 +245,6 @@ pub(crate) fn patch_derivative(
     settings: &EvalSettings,
     warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
-    if !holds_piecewise_mentioning(body, var) {
-        return Ok(branchwise.clone());
-    }
     let Some(points) = collect_breakpoints(body, var, settings)? else {
         warnings.push(BREAKPOINTS_UNCHECKED.to_owned());
         return Ok(branchwise.clone());
@@ -288,7 +285,7 @@ pub(crate) fn patch_derivative(
             Verdict::Nan => {
                 // No case holds at the point: the body has no value there, so the branchwise
                 // answer has none either — no case and no warning are due.
-                if !no_case_holds(body, var, point, &ctx) {
+                if !no_case_holds(body, var, point, settings) {
                     patch_cases.push((sym("nan"), point.clone()));
                 }
             }
@@ -318,24 +315,14 @@ fn fresh_shift(
     for point in points {
         used.extend(all_names(point));
     }
-    let mut index = 0;
-    loop {
-        let name = if index == 0 {
-            "t".to_owned()
-        } else {
-            format!("t{index}")
-        };
-        if !used.contains(name.as_str()) {
-            let ex = ctx.symbol_with(&name, &[Assumption::Real]).map_err(math)?;
-            return Ok((ex, name));
-        }
-        index += 1;
-    }
+    let name = fresh_name("t", &used);
+    let ex = ctx.symbol_with(&name, &[Assumption::Real]).map_err(math)?;
+    Ok((ex, name))
 }
 
 /// Whether some `piecewise` call in `body` has no else value and no case holding at `point` —
 /// every condition decides false there — so the body has no value at the point.
-fn no_case_holds(body: &Expr, var: &str, point: &Expr, ctx: &Context) -> bool {
+fn no_case_holds(body: &Expr, var: &str, point: &Expr, settings: &EvalSettings) -> bool {
     body.any(|node| {
         let Expr::Node(head, args) = node else {
             return false;
@@ -347,55 +334,43 @@ fn no_case_holds(body: &Expr, var: &str, point: &Expr, ctx: &Context) -> bool {
         args.iter()
             .skip(1)
             .step_by(2)
-            .all(|condition| condition_false_at(condition, var, point, ctx))
+            // A condition that stays undecided counts as not false, so only a certainly
+            // valueless point qualifies.
+            .all(|condition| {
+                let at_point = substitute(condition, &[(sym(var), point.clone())]);
+                super::piecewise::decide(&at_point, settings) == Some(false)
+            })
     })
-}
-
-/// Whether `condition` with `var` replaced by `point` decides false. A condition that stays
-/// undecided — a parameter it still holds, a side that does not convert — counts as not
-/// false, so only a certainly valueless point qualifies.
-fn condition_false_at(condition: &Expr, var: &str, point: &Expr, ctx: &Context) -> bool {
-    let substituted = substitute(condition, &[(sym(var), point.clone())]);
-    to_ex(ctx, &substituted).is_ok_and(|ex| ex.simplify().to_tree() == ExprTree::BoolFalse)
 }
 
 /// The patched answer: the patch cases in front of the branchwise derivative, with any point
 /// case of the branchwise derivative a patch case supersedes removed.
 fn build_patched(branchwise: &Expr, var: &str, patch_cases: &[(Expr, Expr)]) -> Expr {
-    let (cases, else_value) = match branchwise {
-        Expr::Node(head, args) if super::piecewise::is_piecewise_head(head) => {
-            let (pairs, remainder) = args.as_chunks::<2>();
-            let cases: Vec<(Expr, Expr)> = pairs
-                .iter()
-                .map(|pair| (pair[0].clone(), pair[1].clone()))
-                .collect();
-            let else_value = match remainder {
-                [value] => value.clone(),
-                // No else value: the branchwise answer stays whole behind the patch.
-                _ => return prepend_cases(patch_cases, var, branchwise.clone()),
-            };
-            (cases, else_value)
-        }
-        _ => (Vec::new(), branchwise.clone()),
+    let superseded = |condition: &Expr| {
+        patch_cases
+            .iter()
+            .any(|(_, point)| is_point_case(condition, var, point))
     };
-    let kept: Vec<(Expr, Expr)> = cases
-        .into_iter()
-        .filter(|(_, condition)| {
-            !patch_cases
+    let remaining = match branchwise {
+        // Only an answer with an else value drops cases; one without stays whole.
+        Expr::Node(head, args)
+            if super::piecewise::is_piecewise_head(head) && args.len() % 2 == 1 =>
+        {
+            let (pairs, else_value) = args.as_chunks::<2>();
+            let mut kept: Vec<Expr> = pairs
                 .iter()
-                .any(|(_, point)| is_point_case(condition, var, point))
-        })
-        .collect();
-    let remaining = if kept.is_empty() {
-        else_value
-    } else {
-        let mut args = Vec::with_capacity(kept.len() * 2 + 1);
-        for (value, condition) in kept {
-            args.push(value);
-            args.push(condition);
+                .filter(|[_, condition]| !superseded(condition))
+                .flatten()
+                .cloned()
+                .collect();
+            if kept.is_empty() {
+                else_value[0].clone()
+            } else {
+                kept.extend_from_slice(else_value);
+                func(PIECEWISE_FUNCTION, kept)
+            }
         }
-        args.push(else_value);
-        func(PIECEWISE_FUNCTION, args)
+        _ => branchwise.clone(),
     };
     prepend_cases(patch_cases, var, remaining)
 }

@@ -180,7 +180,9 @@ fn node(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree, Co
                 ],
             })
         }
-        Head::Factorial | Head::DoubleFactorial => mark(head, children, indices),
+        // The engine has no node for a postfix mark, only its library functions.
+        Head::Factorial => unary_call("factorial", head, children, indices),
+        Head::DoubleFactorial => unary_call("factorial2", head, children, indices),
         Head::Eq | Head::Ne | Head::Gt | Head::Ge | Head::Lt | Head::Le => {
             relation(head, children, indices)
         }
@@ -245,15 +247,14 @@ fn relation(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree
     })
 }
 
-/// A postfix mark node as an application of the engine's library function of its mark — the
-/// engine has no mark node of its own, only `factorial` / `factorial2` calls.
-fn mark(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree, ConvertError> {
+/// A unary node as an application of the engine's library function `name`.
+fn unary_call(
+    name: &str,
+    head: &Head,
+    children: &[Expr],
+    indices: &[&str],
+) -> Result<ExprTree, ConvertError> {
     let [a] = args::<1>(head, children, indices)?;
-    let name = match head {
-        Head::Factorial => "factorial",
-        Head::DoubleFactorial => "factorial2",
-        _ => unreachable!("`mark` is called only for the mark heads"),
-    };
     Ok(ExprTree::Apply {
         name: name.to_owned(),
         args: vec![a],

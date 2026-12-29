@@ -632,13 +632,7 @@ fn double_factorial(n: f64) -> f64 {
     if n >= 301.0 {
         return f64::INFINITY;
     }
-    let mut r = 1.0;
-    let mut k = n as i64;
-    while k > 1 {
-        r *= k as f64;
-        k -= 2;
-    }
-    r
+    (1..=n as i64).rev().step_by(2).map(|k| k as f64).product()
 }
 
 /// `sign(x)`: −1, 0 or 1, with `sign(0) = 0` (`f64::signum` gives 1 at zero).

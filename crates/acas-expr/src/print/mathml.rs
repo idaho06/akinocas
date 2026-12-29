@@ -4,8 +4,7 @@
 use super::{
     IntervalPrint, Level, SumTerm, abs_literal, declaration_parts, domain_letter, factor_level,
     interval_print, is_frac, is_int_one, is_negative_literal, is_trailing_deg, leading_minus,
-    level_of as base_level_of, mark_op, piecewise_cases, product_needs_dot, sum_term,
-    write_decimal_point,
+    level_of as base_level_of, piecewise_cases, product_needs_dot, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
 use crate::names::{GREEK_LETTERS, is_piecewise_function, is_solve_function};
@@ -304,7 +303,7 @@ impl Printer<'_> {
                             if *head == Head::DoubleFactorial {
                                 self.out.push_str(r#"<mo lspace="0" rspace="0">!!</mo>"#);
                             } else {
-                                self.token("mo", mark_op(head));
+                                self.token("mo", "!");
                             }
                             self.out.push_str("</mrow>");
                         }

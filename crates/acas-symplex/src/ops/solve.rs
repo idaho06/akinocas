@@ -56,6 +56,7 @@ pub(crate) const COMPLEX_PERIODIC_FUNCTIONS: [&str; 4] = ["exp", "sinh", "cosh",
 /// The kind of periodicity of an equation in the unknown: an angle function involving the
 /// unknown, or the complex-domain cases alone — the two carry different warnings, an interval
 /// listing real solutions only.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PeriodicKind {
     /// An angle function involves the unknown.
     Angle,
@@ -606,28 +607,18 @@ pub(crate) fn solution_output(unknown: &str, values: &[Ex]) -> EngineResponse {
     })
 }
 
-/// The family of a periodic node: an angle function call, or an exponential, hyperbolic or
-/// constant-base power.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PeriodicFamily {
-    /// An angle function call.
-    Angle,
-    /// An exponential or hyperbolic call, or a constant-base power.
-    Complex,
-}
-
-/// The argument or exponent of `node` holding the unknown, with the node's family, when `node`
+/// The argument or exponent of `node` holding the unknown, with the node's kind, when `node`
 /// is a periodic call or constant-base power holding the unknown: a call of an angle function
 /// or of [`COMPLEX_PERIODIC_FUNCTIONS`] with the unknown in an argument, or a power whose
 /// exponent holds the unknown and whose base does not — `x^2` and `x^x` are not periodic,
 /// their bases hold the unknown.
-fn periodic_part<'a>(node: &'a Expr, unknown: &str) -> Option<(PeriodicFamily, &'a Expr)> {
+fn periodic_part<'a>(node: &'a Expr, unknown: &str) -> Option<(PeriodicKind, &'a Expr)> {
     match node {
         Expr::Node(Head::Fn(name), arguments) => {
             let family = if ANGLE_FUNCTIONS.contains(&name.as_str()) {
-                PeriodicFamily::Angle
+                PeriodicKind::Angle
             } else if COMPLEX_PERIODIC_FUNCTIONS.contains(&name.as_str()) {
-                PeriodicFamily::Complex
+                PeriodicKind::ComplexOnly
             } else {
                 return None;
             };
@@ -638,7 +629,7 @@ fn periodic_part<'a>(node: &'a Expr, unknown: &str) -> Option<(PeriodicFamily, &
         }
         Expr::Node(Head::Pow, sides) => match sides.as_slice() {
             [base, exponent] if contains_sym(exponent, unknown) && !contains_sym(base, unknown) => {
-                Some((PeriodicFamily::Complex, exponent))
+                Some((PeriodicKind::ComplexOnly, exponent))
             }
             _ => None,
         },
@@ -654,49 +645,24 @@ fn periodic_part<'a>(node: &'a Expr, unknown: &str) -> Option<(PeriodicFamily, &
 /// real period 2*pi in a real unknown. A form that does not convert back reads as not periodic.
 pub(crate) fn periodic_kind(simplified: &Ex, unknown: &str, complex: bool) -> Option<PeriodicKind> {
     let expr = from_ex(simplified).ok()?;
-    if expr.any(|node| {
-        matches!(
-            periodic_part(node, unknown),
-            Some((PeriodicFamily::Angle, _))
-        )
-    }) {
+    if expr.any(|node| matches!(periodic_part(node, unknown), Some((PeriodicKind::Angle, _)))) {
         return Some(PeriodicKind::Angle);
     }
-    if expr.any(|node| {
-        matches!(periodic_part(node, unknown), Some((PeriodicFamily::Complex, part)) if contains_sym(part, "i"))
-    }) {
-        return Some(PeriodicKind::ComplexOnly);
-    }
-    if complex
-        && expr.any(|node| {
-            matches!(
-                periodic_part(node, unknown),
-                Some((PeriodicFamily::Complex, _))
-            )
-        })
-    {
-        return Some(PeriodicKind::ComplexOnly);
-    }
-    None
+    expr.any(|node| {
+        matches!(
+            periodic_part(node, unknown),
+            Some((PeriodicKind::ComplexOnly, part)) if complex || contains_sym(part, "i")
+        )
+    })
+    .then_some(PeriodicKind::ComplexOnly)
 }
 
 /// Whether `expr` nests a periodic call or constant-base power holding the unknown inside the
 /// argument or exponent of another one: `exp(exp(x))` nests, `exp(x)` does not.
 fn nested_periodic(expr: &Expr, unknown: &str) -> bool {
     expr.any(|node| {
-        if periodic_part(node, unknown).is_none() {
-            return false;
-        }
-        match node {
-            Expr::Node(Head::Fn(_), arguments) => arguments
-                .iter()
-                .any(|arg| arg.any(|inner| periodic_part(inner, unknown).is_some())),
-            Expr::Node(Head::Pow, sides) => match sides.as_slice() {
-                [_, exponent] => exponent.any(|inner| periodic_part(inner, unknown).is_some()),
-                _ => false,
-            },
-            _ => false,
-        }
+        periodic_part(node, unknown)
+            .is_some_and(|(_, part)| part.any(|inner| periodic_part(inner, unknown).is_some()))
     })
 }
 

@@ -131,11 +131,10 @@ fn element_error(name: &str, index: usize, error: EngineError) -> EngineError {
 
 /// `Diff [f, x, n]`: the `n`th derivative of `f` with respect to `x` (`n = 0` is `f` itself). A
 /// variable that is not a symbol, or a negative order, stays unchanged; an order above
-/// [`MAX_DIFF_ORDER`], however large, is refused. Above order one, a body whose `piecewise`
-/// conditions mention the variable is differentiated one order at a time, each order's
-/// branchwise answer patched at the breakpoints against the previous order's patched answer
-/// (see [`super::diff_piecewise`]); otherwise the whole order goes to symplex at once, and the
-/// answer is patched at order one.
+/// [`MAX_DIFF_ORDER`], however large, is refused. A body whose `piecewise` conditions mention
+/// the variable is differentiated one order at a time, each order's branchwise answer patched
+/// at the breakpoints against the previous order's patched answer (see
+/// [`super::diff_piecewise`]); otherwise the whole order goes to symplex at once.
 fn eval_diff(
     node: &Expr,
     children: &[Expr],
@@ -160,22 +159,10 @@ fn eval_diff(
         return Ok(body.clone());
     }
     let name_str = name.as_str();
-    if n == 1 || !super::diff_piecewise::holds_piecewise_mentioning(body, name_str) {
+    if !super::diff_piecewise::holds_piecewise_mentioning(body, name_str) {
         let (ctx, parts) = setup(node, &[body], settings)?;
         let result = parts[0].diff_n(&ctx.symbol(name_str), n);
-        let derivative = finish(node, &result)?;
-        // Above order one this path is reached only without a `piecewise` condition mentioning
-        // the variable, so there is no breakpoint to check and patching is the identity.
-        if n > 1 {
-            return Ok(derivative);
-        }
-        return super::diff_piecewise::patch_derivative(
-            body,
-            name_str,
-            &derivative,
-            settings,
-            warnings,
-        );
+        return finish(node, &result);
     }
     // One order at a time, each order checked against the previous order's patched
     // derivative; a point that is `nan` at one order stays `nan` at the next.
@@ -426,7 +413,9 @@ fn fallback(
     let indefinite = Expr::Node(Head::Integral, vec![body.clone(), var.clone()]);
     let mut sink = Vec::new();
     let antiderivative = eval_integral(&indefinite, settings, &mut sink)?;
-    if holds_binder(&antiderivative) || piecewise_conditions_mention(&antiderivative, name.as_str())
+    // A condition on the integration variable would be left dangling in a definite answer.
+    if holds_binder(&antiderivative)
+        || super::diff_piecewise::holds_piecewise_mentioning(&antiderivative, name.as_str())
     {
         return Ok(None);
     }
@@ -488,7 +477,7 @@ fn shifted_answer(
         .into_iter()
         .chain(settings.assumptions.iter().map(|a| a.var.as_str()))
         .collect();
-    let s = fresh_name(&used);
+    let s = fresh_name("s", &used);
     // `b = L + s` for the lower end, `b = U - s` for the upper end.
     let shifted = if lower {
         add(vec![end_expr.clone(), sym(&s)])
@@ -579,14 +568,14 @@ fn shift_candidate<'b, 'a>(
         })
 }
 
-/// A name for the shifted symbol that occurs in none of `used`: `s`, then `s1`, `s2`, ….
-fn fresh_name(used: &BTreeSet<&str>) -> String {
+/// A name that occurs in none of `used`: `base`, then `base1`, `base2`, ….
+pub(crate) fn fresh_name(base: &str, used: &BTreeSet<&str>) -> String {
     let mut n = 0;
     loop {
         let candidate = if n == 0 {
-            "s".to_owned()
+            base.to_owned()
         } else {
-            format!("s{n}")
+            format!("{base}{n}")
         };
         if !used.contains(candidate.as_str()) {
             return candidate;
@@ -668,20 +657,6 @@ fn map_piecewise_values(func: &Name, args: &[Expr], value: impl Fn(&Expr) -> Exp
             })
             .collect(),
     )
-}
-
-/// Whether any `piecewise` call in `expr` mentions `name` in one of its conditions (the
-/// odd-indexed arguments, the 2nd, 4th, …): a condition on the integration variable would be
-/// left dangling in a definite answer.
-fn piecewise_conditions_mention(expr: &Expr, name: &str) -> bool {
-    expr.any(|node| match node {
-        Expr::Node(Head::Fn(func), args) if is_piecewise_function(func.as_str()) => args
-            .iter()
-            .skip(1)
-            .step_by(2)
-            .any(|arg| contains_sym(arg, name)),
-        _ => false,
-    })
 }
 
 /// `expr` simplified once in a fresh symplex context with its free variables declared (see
