@@ -9,7 +9,7 @@
   {"id": "T7", "calls": [["limit", {"expr": "1/n * gamma(n+1)^(1/n)", "var": "n", "at": "inf"}]], "expect": ["1/e"]},
   {"id": "T8", "calls": [["declare", {"name": "a", "domain": "positive"}], ["declare", {"name": "z", "domain": "positive"}], ["limit", {"expr": "gamma(z + a)/gamma(z) * exp(-a*ln(z))", "var": "z", "at": "inf"}]], "expect": ["1"]},
   {"id": "T9", "missing": "no hypergeometric function"},
-  {"id": "T10", "calls": [["limit", {"expr": "Zeta(x) - 1/(x - 1)", "var": "x", "at": "1"}]], "expect": ["EulerGamma"], "known": {"outcome": "error", "reply": ["error: unsupported: opaque node \"EulerGamma\" has no symplex tree"]}},
+  {"id": "T10", "calls": [["limit", {"expr": "Zeta(x) - 1/(x - 1)", "var": "x", "at": "1"}]], "expect": ["eulergamma"]},
   {"id": "T11", "calls": [["declare", {"name": "x", "domain": "positive"}], ["declare", {"name": "k", "domain": "integer"}], ["declare", {"name": "n", "domain": "integer"}], ["limit", {"expr": "n^x/(x*prod(1 + x/k, k, 1, n))", "var": "n", "at": "inf"}]], "expect": ["gamma(x)"], "known": {"outcome": "unevaluated", "reply": ["lim(n^x/(x*prod(x/k + 1, k, 1, n)), n, inf)"]}},
   {"id": "T12", "calls": [["declare", {"name": "x", "domain": "real"}], ["declare", {"name": "t", "domain": "real"}], ["limit", {"expr": "x*int(exp(-t^2), t, 0, x)/(1 - exp(-x^2))", "var": "x", "at": "0"}]], "expect": ["1"]},
   {"id": "T13-left", "calls": [["declare", {"name": "x", "domain": "real"}], ["limit", {"expr": "x/abs(x)", "var": "x", "at": "0", "side": "left"}]], "expect": ["-1"]},

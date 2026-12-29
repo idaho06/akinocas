@@ -10,6 +10,7 @@ use acas_expr::build::{add, int, mul, neg, sym};
 use acas_expr::exact_number;
 use acas_expr::free_variables;
 use acas_expr::names::is_piecewise_function;
+use acas_expr::relation::is_relation_or_chain;
 use acas_expr::substitute;
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
@@ -925,6 +926,14 @@ fn index_terms(body: &Expr, index: &Name, lower: &Expr, upper: &Expr) -> Option<
     Some(terms)
 }
 
+/// Whether some vector of `expr` has a relation or a chain among its elements.
+fn lists_a_relation(expr: &Expr) -> bool {
+    expr.any(|node| {
+        matches!(node, Expr::Node(Head::Vector, items)
+            if items.iter().any(is_relation_or_chain))
+    })
+}
+
 /// Whether the evaluated `body` of a binder over `index` only resolves at a value of it: it
 /// holds a list, such as that of `element(v, k)`, a list generator over `index`, such as
 /// `iterate(f, x, x0, k)`, or a sum or product that itself waits and whose limits mention
@@ -981,9 +990,10 @@ pub(crate) fn waiting_binder(
     let (Expr::Node(_, typed), [_, _, lower, upper]) = (asked, children.as_slice()) else {
         return Ok(Some(IndexCall::Held));
     };
+    // Equations in a list do not add or multiply into anything, so such a node stays too.
     let terms = typed
         .first()
-        .filter(|body| !super::lists::holds_open_binder(body, index))
+        .filter(|body| !super::lists::holds_open_binder(body, index) && !lists_a_relation(body))
         .and_then(|body| index_terms(body, index, lower, upper));
     let Some(terms) = terms else {
         return Ok(Some(IndexCall::Held));

@@ -16,7 +16,7 @@
   {"id": "J2", "calls": [["library", {"topic": "special"}], ["derivative", {"expr": "elliptic_e(x, y^2)", "var": "y"}]], "expect": ["(elliptic_e(x, y^2) - elliptic_f(x, y^2))/y"], "known": {"outcome": "unevaluated", "reply": ["diff(int(sqrt(1 - y^2*sin(t_)^2), t_, 0, x), y)"]}},
   {"id": "J3", "missing": "no Jacobi elliptic functions"},
   {"id": "J4", "calls": [["simplify", {"expr": "gamma(-1/2)"}]], "expect": ["-2*sqrt(pi)"], "known": {"outcome": "unevaluated", "reply": ["gamma(-1/2)"]}},
-  {"id": "J5", "calls": [["simplify", {"expr": "Digamma(1/3)"}]], "expect": ["-ln(3) - sqrt(3)*pi/6 - EulerGamma - ln(sqrt(3))"], "known": {"outcome": "unevaluated", "reply": ["Digamma(1/3)"]}},
+  {"id": "J5", "calls": [["simplify", {"expr": "Digamma(1/3)"}]], "expect": ["-ln(3) - sqrt(3)*pi/6 - eulergamma - ln(sqrt(3))"], "known": {"outcome": "unevaluated", "reply": ["Digamma(1/3)"]}},
   {"id": "J6", "calls": [["library", {"topic": "special"}], ["approximate", {"expr": "bessel_j(2, 1 + i)", "digits": 15}]], "expect": ["0.0415798869439621 + 0.247397641513306*i"]},
   {"id": "J7", "calls": [["library", {"topic": "special"}], ["simplify", {"expr": "bessel_j(-5/2, pi/2)"}]], "expect": ["12/pi^2"]},
   {"id": "J8", "calls": [["library", {"topic": "special"}], ["simplify", {"expr": "bessel_j(3/2, z) - (sin(z)/z - cos(z))/sqrt(pi*z/2)"}]], "expect": ["0"]},

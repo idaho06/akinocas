@@ -89,6 +89,9 @@ fn a_binder_that_cannot_take_terms_stays_as_typed() {
         "lim(element([x, x^2], k), x, 1)",
         "taylor(element([x, x^2], k), x, 0, 2)",
         "sum(diff(element([k, k^2], j), k), k, 1, 3)",
+        // Equations do not add or multiply into anything.
+        "prod(x - element([x = 1, x = 2], k), k, 1, 2)",
+        "sum(element([x = 1, x = 2], k), k, 1, 2)",
     ] {
         assert_eq!(simplified(text), canonical(text), "{text}");
     }

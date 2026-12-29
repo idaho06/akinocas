@@ -8,7 +8,7 @@ survey shows what AkinoCAS can do and what changes from one version to the next.
 
 ## Results
 
-The development version after AkinoCAS 1.3.1, with `symplex` 0.60.1, answers **185 of 393 problems (47%)**: 162 as typed and 23
+The development version after AkinoCAS 1.3.1, with `symplex` 0.60.1, answers **187 of 393 problems (48%)**: 163 as typed and 24
 after rewording.
 
 | Section | Problems | Pass | Reworded | Partly | Unevaluated | Error | Wrong | Missing |
@@ -25,18 +25,18 @@ after rewording.
 | L. Zero equivalence | 9 | 2 | 3 | 0 | 4 | 0 | 0 | 0 |
 | M. Equations | 37 | 19 | 2 | 2 | 14 | 0 | 0 | 0 |
 | N. Inequalities | 17 | 8 | 3 | 0 | 5 | 0 | 0 | 1 |
-| O. Vector analysis | 6 | 2 | 2 | 0 | 1 | 0 | 0 | 1 |
+| O. Vector analysis | 6 | 2 | 3 | 0 | 0 | 0 | 0 | 1 |
 | P. Matrices | 45 | 21 | 3 | 0 | 8 | 1 | 0 | 12 |
-| R. Sums | 23 | 5 | 0 | 0 | 11 | 3 | 0 | 4 |
+| R. Sums | 23 | 5 | 0 | 1 | 13 | 0 | 0 | 4 |
 | S. Products | 10 | 4 | 0 | 1 | 5 | 0 | 0 | 0 |
-| T. Limits | 14 | 10 | 0 | 0 | 2 | 1 | 0 | 1 |
+| T. Limits | 14 | 11 | 0 | 0 | 2 | 0 | 0 | 1 |
 | U. Differential calculus | 14 | 3 | 5 | 0 | 1 | 1 | 0 | 4 |
 | V. Indefinite integrals | 16 | 13 | 0 | 0 | 2 | 0 | 0 | 1 |
 | W. Definite integrals | 28 | 12 | 0 | 0 | 14 | 0 | 0 | 2 |
 | X. Series | 22 | 8 | 1 | 1 | 6 | 0 | 0 | 6 |
 | Y. Transforms | 13 | 1 | 1 | 0 | 3 | 0 | 0 | 8 |
 | Z. Recurrences and differential equations | 6 | 0 | 1 | 0 | 0 | 0 | 0 | 5 |
-| **All** | **393** | **162** | **23** | **12** | **104** | **10** | **0** | **82** |
+| **All** | **393** | **163** | **24** | **13** | **105** | **6** | **0** | **82** |
 
 - **Pass**: the answer is correct for the input a user would type.
 - **Reworded**: it is correct only for an input the user has to work out, such as a determinant in
@@ -74,9 +74,8 @@ inequalities in one unknown; continued fractions of numbers.
 - **Unevaluated**: many definite integrals, symbolic and infinite sums and products, harder
   equations, polynomial `gcd`, functions of a matrix, and denesting of cube and fifth roots.
 - **Wrong answers**: none among the recorded replies.
-- **Errors**: some limits and sums end in `opaque node "EulerGamma"`, solving for `f(x)` in an
-  internal engine error, and some sums over vector elements or `fibonacci` in
-  `vectors have no symplex tree`.
+- **Errors**: solving for `f(x)` ends in an internal engine error; the others are a timeout,
+  results or iterations past a limit, and problems the engine refuses.
 
 ## Where the answers differ from SymPy's
 
