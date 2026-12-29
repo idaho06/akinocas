@@ -4,7 +4,8 @@ use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSet
 use acas_expr::{Expr, Name};
 use symplex::prelude::Ex;
 
-use crate::context::{declared_context, free_names, single_var, to_ex};
+use crate::context::{declared_context, free_names, from_ex, single_var, to_ex};
+use crate::present::contains_sym;
 use crate::{from_tree, present};
 
 /// What this operation adds to the engine's capabilities: the operation itself.
@@ -62,12 +63,16 @@ fn expand_one(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Result<Exp
     let expanded = from_tree(&out)?;
     // The expansion can leave a power of a complex number standing in a term; its value can
     // then combine with other terms.
-    let evaluated = super::complex::rectangular(&expanded, settings)?;
+    let evaluated = if contains_sym(&expanded, "i") {
+        super::complex::rectangular(&expanded, settings)?
+    } else {
+        expanded.clone()
+    };
     if evaluated == expanded {
         return Ok(present(expanded));
     }
     let ex = to_ex(&ctx, &evaluated)?.expand();
-    Ok(present(from_tree(&ex.to_tree())?))
+    Ok(present(from_ex(&ex)?))
 }
 
 /// The variable of the partial-fraction decomposition: the one name of `vars` when it has

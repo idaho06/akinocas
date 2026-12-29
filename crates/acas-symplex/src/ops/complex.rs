@@ -210,8 +210,6 @@ const MAX_COMPLEX_POWER: u64 = 1000;
 /// arithmetic: `(1 + i)^5` → `-4 - 4*i`. Anything else keeps its node.
 fn eval_rational_powers(expr: &Expr) -> Expr {
     expr.map_bottom_up(|node| {
-        // Only a `Pow` node is evaluated — as the complex value `complex_value` computes
-        // for it — any other node keeps its shape.
         if let Expr::Node(Head::Pow, _) = &node
             && let Some((re, im)) = complex_value(&node)
         {
@@ -307,19 +305,25 @@ fn complex_mul(
 
 /// `(re + im·i)^n` for a positive `n` of at most [`MAX_COMPLEX_POWER`], by repeated squaring.
 fn complex_pow(re: BigRational, im: BigRational, n: u64) -> (BigRational, BigRational) {
-    let mut acc = (
+    let one = (
         BigRational::from_integer(BigInt::from(1)),
         BigRational::from_integer(BigInt::from(0)),
     );
-    let mut factor = (re, im);
+    power_by_squaring(one, (re, im), n, |a, b| complex_mul(&a.0, &a.1, &b.0, &b.1))
+}
+
+/// `base^n` by repeated squaring, from `one` and the product `mul`.
+fn power_by_squaring<T>(one: T, base: T, n: u64, mul: impl Fn(&T, &T) -> T) -> T {
+    let mut acc = one;
+    let mut factor = base;
     let mut n = n;
     while n > 0 {
         if n & 1 == 1 {
-            acc = complex_mul(&acc.0, &acc.1, &factor.0, &factor.1);
+            acc = mul(&acc, &factor);
         }
         n >>= 1;
         if n > 0 {
-            factor = complex_mul(&factor.0, &factor.1, &factor.0, &factor.1);
+            factor = mul(&factor, &factor);
         }
     }
     acc
@@ -450,18 +454,8 @@ fn is_monomial(expr: &Expr) -> bool {
 /// The value of `power`, by repeated squaring with each product expanded; a negative exponent
 /// gives the rectangular form (see [`quotient`]) of one over the positive power.
 fn evaluate_surd_power(power: &SurdPower, ctx: &Context) -> Result<Expr, EngineError> {
-    let mut acc = ctx.int(1);
-    let mut factor = to_ex(ctx, power.base)?;
-    let mut n = power.exponent;
-    while n > 0 {
-        if n & 1 == 1 {
-            acc = (&acc * &factor).expand();
-        }
-        n >>= 1;
-        if n > 0 {
-            factor = (&factor * &factor).expand();
-        }
-    }
+    let base = to_ex(ctx, power.base)?;
+    let acc = power_by_squaring(ctx.int(1), base, power.exponent, |a, b| (a * b).expand());
     let value = from_ex(&acc)?;
     if !power.negative {
         return Ok(value);

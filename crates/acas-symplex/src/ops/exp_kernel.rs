@@ -3,12 +3,15 @@
 //! multiples of each other are integer powers of one exponential `t`, so a quotient of them
 //! cancels as a quotient of polynomials in `t`.
 
-use acas_expr::build::{mul, neg, pow, sym};
+use acas_expr::build::{mul, pow, sym};
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
+use symplex::num_integer::Integer;
 
+use super::calculus::fresh_name;
 use super::simplify::{numeric_value, rational_literal};
+use crate::context::all_names;
 
 /// The largest power of `t` a member of a family is written as: it bounds the degree of the
 /// polynomials the cancellation works on.
@@ -44,6 +47,8 @@ impl Kernel {
     pub(crate) fn substitute(expr: &Expr) -> Option<(Kernel, Expr)> {
         let mut found: Vec<(Expr, Expr, Vec<BigRational>)> = Vec::new();
         collect(expr, &mut found);
+        // One name free in `expr` prefixes every unknown.
+        let prefix = fresh_name("expk", &all_names(expr));
         let families: Vec<Family> = found
             .into_iter()
             .filter(|(_, _, coefficients)| coefficients.len() > 1)
@@ -56,7 +61,7 @@ impl Kernel {
                 base,
                 argument,
                 unit,
-                name: Name::new(format!("expk{index}_")),
+                name: Name::new(format!("{prefix}_{index}")),
             })
             .collect();
         if families.is_empty() {
@@ -100,10 +105,8 @@ impl Kernel {
             let unknown = sym(family.name.as_str());
             return if power == BigInt::from(1) {
                 unknown
-            } else if power.sign() == Sign::Minus {
-                pow(unknown, neg(Expr::Int(-power)))
             } else {
-                pow(unknown, Expr::Int(power))
+                pow(unknown, rational_literal(&BigRational::from_integer(power)))
             };
         }
         match expr {
@@ -149,6 +152,9 @@ fn exponential(expr: &Expr) -> Option<Exponential> {
     let Expr::Node(head, children) = expr else {
         return None;
     };
+    if children.last().is_none_or(|w| numeric_value(w).is_some()) {
+        return None;
+    }
     let (base, times, exponent) = match (head, children.as_slice()) {
         (Head::Fn(name), [exponent]) if name.as_str() == "exp" => (sym("e"), 1, exponent),
         (Head::Pow, [base @ Expr::Sym(name), exponent]) if name.as_str() == "e" => {
@@ -160,9 +166,6 @@ fn exponential(expr: &Expr) -> Option<Exponential> {
         }
         _ => return None,
     };
-    if numeric_value(exponent).is_some() {
-        return None;
-    }
     let (coefficient, argument) = split(exponent);
     let coefficient = coefficient * BigRational::from_integer(BigInt::from(times));
     (coefficient.numer().sign() != Sign::NoSign).then_some(Exponential {
@@ -180,7 +183,9 @@ fn smallest_root(n: &BigInt) -> Option<(BigInt, u32)> {
     if *n > BigInt::from(MAX_BASE) {
         return Some((n.clone(), 1));
     }
-    let root = (2..=MAX_BASE.ilog2()).rev().find_map(|times| {
+    // A root of at least 2 to the power `times` needs more than `times` bits.
+    let bits = u32::try_from(n.bits()).ok()?;
+    let root = (2..bits).rev().find_map(|times| {
         let root = n.nth_root(times);
         (root.pow(times) == *n).then_some((root, times))
     });
@@ -230,12 +235,12 @@ fn split(exponent: &Expr) -> (BigRational, Expr) {
 /// The largest positive rational that every coefficient is an integer multiple of; `None` when
 /// a multiple passes [`MAX_POWER`].
 fn common_unit(coefficients: &[BigRational]) -> Option<BigRational> {
-    let denom = coefficients.iter().fold(BigInt::from(1), |denom, c| {
-        &denom / gcd(&denom, c.denom()) * c.denom()
-    });
+    let denom = coefficients
+        .iter()
+        .fold(BigInt::from(1), |denom, c| denom.lcm(c.denom()));
     let numer = coefficients
         .iter()
-        .fold(BigInt::from(0), |numer, c| gcd(&numer, c.numer()));
+        .fold(BigInt::from(0), |numer, c| numer.gcd(c.numer()));
     let unit = BigRational::new(numer, denom);
     let limit = BigInt::from(MAX_POWER);
     coefficients
@@ -245,13 +250,4 @@ fn common_unit(coefficients: &[BigRational]) -> Option<BigRational> {
             multiple <= limit && multiple >= -&limit
         })
         .then_some(unit)
-}
-
-/// The greatest common divisor, not negative.
-fn gcd(a: &BigInt, b: &BigInt) -> BigInt {
-    let (mut a, mut b) = (a.clone(), b.clone());
-    while b.sign() != Sign::NoSign {
-        (a, b) = (b.clone(), a % b);
-    }
-    if a.sign() == Sign::Minus { -a } else { a }
 }

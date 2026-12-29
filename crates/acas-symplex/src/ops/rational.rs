@@ -15,8 +15,7 @@ use symplex::context::Context;
 use symplex::prelude::Ex;
 
 use super::exp_kernel::Kernel;
-use crate::context::from_ex;
-use crate::to_tree;
+use crate::context::{from_ex, to_ex};
 
 /// A cancelled fraction can come back larger than its input — `ratsimp` multiplies out a
 /// common denominator before it can cancel — so a result more than this factor times the
@@ -39,20 +38,28 @@ pub(crate) fn pass(ctx: &Context, ex: &Ex) -> Ex {
 /// first reduced to a quotient of polynomials, so that `1/(1 + 1/t)` shares the denominator of
 /// `1/(1 + t)`. `None` when no exponentials are related or the round trip fails.
 fn cancel_exponentials(ctx: &Context, ex: &Ex) -> Option<Ex> {
-    if top_level_terms(ex)
-        .iter()
-        .all(|term| term.as_numer_denom().1.is_constant())
-    {
+    if !top_level_terms(ex).iter().any(has_denominator) {
         return None;
     }
     let (kernel, substituted) = Kernel::substitute(&from_ex(ex).ok()?)?;
-    let substituted = ctx.from_tree(&to_tree(&substituted).ok()?);
+    let substituted = to_ex(ctx, &substituted).ok()?;
     let reduced = top_level_terms(&substituted)
         .into_iter()
-        .map(|term| term.ratsimp())
+        .map(|term| {
+            if has_denominator(&term) {
+                term.ratsimp()
+            } else {
+                term
+            }
+        })
         .reduce(|sum, term| &sum + &term)?;
     let restored = kernel.restore(&from_ex(&cancel(ctx, &reduced)).ok()?);
-    Some(ctx.from_tree(&to_tree(&restored).ok()?))
+    to_ex(ctx, &restored).ok()
+}
+
+/// Whether `term` has a non-numeric denominator.
+fn has_denominator(term: &Ex) -> bool {
+    !term.as_numer_denom().1.is_constant()
 }
 
 /// Cancels the quotients of `ex`, top level only. The terms of
@@ -235,5 +242,5 @@ fn pull_out(ctx: &Context, frac: &Ex) -> Option<Ex> {
         mul(vec![from_ex(&factor).ok()?, from_ex(&inner).ok()?]),
         from_ex(&denom).ok()?,
     );
-    Some(ctx.from_tree(&to_tree(&factored).ok()?))
+    to_ex(ctx, &factored).ok()
 }

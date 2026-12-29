@@ -193,8 +193,7 @@ fn simplify_one(
 /// The symplex pipeline of [`simplify_one`], for a part with no vector or matrix below it and
 /// no held `piecewise` (see [`super::piecewise::map_held`]): the Branch rewrite of numeric
 /// roots, then for `Branch::Any` the force-denesting of powers (see [`force_denest`]), then
-/// the evaluation of the positive integer powers of numeric complex bases (see
-/// [`eval_complex_powers`]), the rectangular form of complex quotients and of `abs` (see
+/// the rectangular form of complex powers, quotients and `abs` (see
 /// [`super::complex::rectangular`]), then — in the main context — the conversion (see
 /// [`to_ex`]), `simplify()`, the half-turn reduction of an integer multiple of pi inside a trig
 /// argument (see [`super::trig::reduce_half_turns`], simplified once more when it reduces
