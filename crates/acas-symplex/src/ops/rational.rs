@@ -1,5 +1,6 @@
 //! The rational pass: cancel a quotient's common factor over all variables, and sum the
-//! fractions of a sum that share one denominator.
+//! fractions of a sum that share one denominator. Related exponentials are also read as powers
+//! of one unknown (see [`super::exp_kernel`]), and that reading stands when it is shorter.
 //!
 //! symplex's `simplify()` cancels a univariate quotient but leaves a multivariate one, and it
 //! splits a numerator over its denominator (`(a*c*g - b*c*d)/(a*g - b*d)` becomes two
@@ -13,8 +14,8 @@ use acas_expr::build::{div, mul};
 use symplex::context::Context;
 use symplex::prelude::Ex;
 
-use crate::context::from_ex;
-use crate::to_tree;
+use super::exp_kernel::Kernel;
+use crate::context::{from_ex, to_ex};
 
 /// A cancelled fraction can come back larger than its input — `ratsimp` multiplies out a
 /// common denominator before it can cancel — so a result more than this factor times the
@@ -23,12 +24,50 @@ use crate::to_tree;
 /// bounding pathological growth on adversarial inputs.
 const MAX_GROWTH: usize = 8;
 
-/// Runs the rational pass on the simplified symplex value `ex`, top level only. The terms of
+/// Runs the rational pass on the simplified symplex value `ex`: [`cancel`], and for related
+/// exponentials [`cancel_exponentials`] when its result has fewer operations. Never fails.
+pub(crate) fn pass(ctx: &Context, ex: &Ex) -> Ex {
+    let plain = cancel(ctx, ex);
+    match cancel_exponentials(ctx, ex) {
+        Some(shorter) if shorter.count_ops() < plain.count_ops() => shorter,
+        _ => plain,
+    }
+}
+
+/// [`cancel`] on `ex` with its related exponentials as powers of one unknown each, every term
+/// first reduced to a quotient of polynomials, so that `1/(1 + 1/t)` shares the denominator of
+/// `1/(1 + t)`. `None` when no exponentials are related or the round trip fails.
+fn cancel_exponentials(ctx: &Context, ex: &Ex) -> Option<Ex> {
+    if !top_level_terms(ex).iter().any(has_denominator) {
+        return None;
+    }
+    let (kernel, substituted) = Kernel::substitute(&from_ex(ex).ok()?)?;
+    let substituted = to_ex(ctx, &substituted).ok()?;
+    let reduced = top_level_terms(&substituted)
+        .into_iter()
+        .map(|term| {
+            if has_denominator(&term) {
+                term.ratsimp()
+            } else {
+                term
+            }
+        })
+        .reduce(|sum, term| &sum + &term)?;
+    let restored = kernel.restore(&from_ex(&cancel(ctx, &reduced)).ok()?);
+    to_ex(ctx, &restored).ok()
+}
+
+/// Whether `term` has a non-numeric denominator.
+fn has_denominator(term: &Ex) -> bool {
+    !term.as_numer_denom().1.is_constant()
+}
+
+/// Cancels the quotients of `ex`, top level only. The terms of
 /// a sum (a non-sum is one term) that share a structurally equal non-numeric denominator are
 /// summed into one fraction and cancelled with `ratsimp`; a lone fraction is cancelled only
 /// when it was not in lowest terms. Returns `ex` unchanged when no term has a non-numeric
 /// denominator or nothing improves. Never fails.
-pub(crate) fn pass(ctx: &Context, ex: &Ex) -> Ex {
+fn cancel(ctx: &Context, ex: &Ex) -> Ex {
     let parts: Vec<Part> = top_level_terms(ex)
         .into_iter()
         .map(|term| {
@@ -203,5 +242,5 @@ fn pull_out(ctx: &Context, frac: &Ex) -> Option<Ex> {
         mul(vec![from_ex(&factor).ok()?, from_ex(&inner).ok()?]),
         from_ex(&denom).ok()?,
     );
-    Some(ctx.from_tree(&to_tree(&factored).ok()?))
+    to_ex(ctx, &factored).ok()
 }

@@ -6,7 +6,7 @@ use acas_engine::{
     Branch, Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, LogMode, OpKind,
     SimplifyOptions, TrigMode,
 };
-use acas_expr::build::{add, int, mul, neg, sym};
+use acas_expr::build::{add, mul, neg};
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -193,8 +193,7 @@ fn simplify_one(
 /// The symplex pipeline of [`simplify_one`], for a part with no vector or matrix below it and
 /// no held `piecewise` (see [`super::piecewise::map_held`]): the Branch rewrite of numeric
 /// roots, then for `Branch::Any` the force-denesting of powers (see [`force_denest`]), then
-/// the evaluation of the positive integer powers of numeric complex bases (see
-/// [`eval_complex_powers`]), the rectangular form of complex quotients and of `abs` (see
+/// the rectangular form of complex powers, quotients and `abs` (see
 /// [`super::complex::rectangular`]), then — in the main context — the conversion (see
 /// [`to_ex`]), `simplify()`, the half-turn reduction of an integer multiple of pi inside a trig
 /// argument (see [`super::trig::reduce_half_turns`], simplified once more when it reduces
@@ -229,13 +228,6 @@ fn simplify_pipeline(
     let rewritten = match options.branch {
         Branch::Any => force_denest(&rewritten, settings)?,
         _ => rewritten,
-    };
-    // The complex-power rewrite is skipped when there is no `Pow` node, so the tree is not
-    // rebuilt for nothing.
-    let rewritten = if rewritten.any(|node| matches!(node, Expr::Node(Head::Pow, _))) {
-        eval_complex_powers(&rewritten)
-    } else {
-        rewritten
     };
     let rewritten = super::complex::rectangular(&rewritten, settings)?;
     let ctx = declared_context(&rewritten, settings)?;
@@ -421,150 +413,6 @@ pub(crate) fn numeric_value(expr: &Expr) -> Option<BigRational> {
         },
         _ => None,
     }
-}
-
-// ---------------------------------------------------------------- numeric complex powers
-
-/// The largest exponent of a numeric complex power that is evaluated exactly: symplex's own
-/// evaluation of `(1 + i)^n` stops where its size heuristic prefers the unexpanded power, so
-/// the value is computed here instead.
-const MAX_COMPLEX_POWER: u64 = 1000;
-
-/// Evaluates every `Pow` node whose base is a numeric complex number and whose exponent is a
-/// positive integer of at most [`MAX_COMPLEX_POWER`], bottom-up, with exact rational complex
-/// arithmetic: `(1 + i)^5` → `-4 - 4*i`. Anything else keeps its node.
-fn eval_complex_powers(expr: &Expr) -> Expr {
-    expr.map_bottom_up(|node| {
-        // Only a `Pow` node is evaluated — as the complex value `complex_value` computes
-        // for it — any other node keeps its shape.
-        if let Expr::Node(Head::Pow, _) = &node
-            && let Some((re, im)) = complex_value(&node)
-        {
-            return complex_expr(re, im);
-        }
-        node
-    })
-}
-
-/// The exponent of a numeric complex power as a `u64`: a positive integer of at most
-/// [`MAX_COMPLEX_POWER`]; `None` for anything else.
-fn complex_exponent(exp: &Expr) -> Option<u64> {
-    let exp = numeric_value(exp)?;
-    if !exp.is_integer() || exp.numer().sign() != Sign::Plus {
-        return None;
-    }
-    let n = u64::try_from(exp.numer()).ok()?;
-    (n <= MAX_COMPLEX_POWER).then_some(n)
-}
-
-/// The exact value of a numeric complex expression as `(re, im)`: a number literal (its real
-/// value, see [`numeric_value`]), the imaginary unit `i`, and `Neg`, `Add`, `Mul`, `Div` and
-/// positive integer powers of those. `None` for anything else — a free variable, `pi`, `e`,
-/// `inf`, `zoo`, `nan`, a function call, a non-integer power — so those expressions keep their
-/// nodes.
-fn complex_value(expr: &Expr) -> Option<(BigRational, BigRational)> {
-    let zero = || BigRational::from_integer(BigInt::from(0));
-    let one = || BigRational::from_integer(BigInt::from(1));
-    if let Some(re) = numeric_value(expr) {
-        return Some((re, zero()));
-    }
-    match expr {
-        Expr::Sym(name) if name.as_str() == "i" => Some((zero(), one())),
-        Expr::Node(Head::Neg, children) => match children.as_slice() {
-            [inner] => complex_value(inner).map(|(re, im)| (-re, -im)),
-            _ => None,
-        },
-        Expr::Node(Head::Add, terms) => {
-            terms
-                .iter()
-                .map(complex_value)
-                .try_fold((zero(), zero()), |(ar, ai), v| {
-                    let (re, im) = v?;
-                    Some((ar + re, ai + im))
-                })
-        }
-        Expr::Node(Head::Mul, factors) => {
-            factors
-                .iter()
-                .map(complex_value)
-                .try_fold((one(), zero()), |(ar, ai), v| {
-                    let (re, im) = v?;
-                    Some(complex_mul(&ar, &ai, &re, &im))
-                })
-        }
-        Expr::Node(Head::Div, children) => match children.as_slice() {
-            [a, b] => {
-                let (ar, ai) = complex_value(a)?;
-                let (br, bi) = complex_value(b)?;
-                let denom = &br * &br + &bi * &bi;
-                if denom.numer().sign() == Sign::NoSign {
-                    None
-                } else {
-                    Some((
-                        (&ar * &br + &ai * &bi) / &denom,
-                        (&ai * &br - &ar * &bi) / &denom,
-                    ))
-                }
-            }
-            _ => None,
-        },
-        Expr::Node(Head::Pow, children) => match children.as_slice() {
-            [base, exp] => {
-                let n = complex_exponent(exp)?;
-                let (re, im) = complex_value(base)?;
-                Some(complex_pow(re, im, n))
-            }
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// The product `(ar + ai·i)·(br + bi·i)`.
-fn complex_mul(
-    ar: &BigRational,
-    ai: &BigRational,
-    br: &BigRational,
-    bi: &BigRational,
-) -> (BigRational, BigRational) {
-    (ar * br - ai * bi, ar * bi + ai * br)
-}
-
-/// `(re + im·i)^n` for a positive `n` of at most [`MAX_COMPLEX_POWER`], by repeated squaring.
-fn complex_pow(re: BigRational, im: BigRational, n: u64) -> (BigRational, BigRational) {
-    let mut acc = (
-        BigRational::from_integer(BigInt::from(1)),
-        BigRational::from_integer(BigInt::from(0)),
-    );
-    let mut factor = (re, im);
-    let mut n = n;
-    while n > 0 {
-        if n & 1 == 1 {
-            acc = complex_mul(&acc.0, &acc.1, &factor.0, &factor.1);
-        }
-        n >>= 1;
-        if n > 0 {
-            factor = complex_mul(&factor.0, &factor.1, &factor.0, &factor.1);
-        }
-    }
-    acc
-}
-
-/// The expression `re + im·i`, with a zero part dropped: a lone `Int 0` when both are zero.
-fn complex_expr(re: BigRational, im: BigRational) -> Expr {
-    let real = rational_expr(re);
-    let imag = rational_expr(im).map(|coefficient| mul(vec![coefficient, sym("i")]));
-    match (real, imag) {
-        (Some(real), Some(imag)) => add(vec![real, imag]),
-        (Some(real), None) => real,
-        (None, Some(imag)) => imag,
-        (None, None) => int(0),
-    }
-}
-
-/// A non-zero rational as a literal expression (see [`rational_literal`]); `None` for zero.
-fn rational_expr(q: BigRational) -> Option<Expr> {
-    (q.numer().sign() != Sign::NoSign).then(|| rational_literal(&q))
 }
 
 /// The exact value `q` as a literal expression: an `Int` when integral, else a `Rational`,

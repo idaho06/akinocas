@@ -11,7 +11,7 @@
   {"id": "H10", "missing": "no resultant"},
   {"id": "H11", "missing": "no resultant"},
   {"id": "H12", "calls": [["simplify", {"expr": "(x^2 - 4)/(x^2 + 4x + 4)"}]], "expect": ["(x - 2)/(x + 2)"]},
-  {"id": "H13", "calls": [["simplify", {"expr": "(exp(x) - 1)/(exp(x/2) + 1)"}]], "expect": ["exp(x/2) - 1"], "known": {"outcome": "unevaluated", "reply": ["(e^x - 1)/(e^(x/2) + 1)"]}},
+  {"id": "H13", "calls": [["simplify", {"expr": "(exp(x) - 1)/(exp(x/2) + 1)"}]], "expect": ["e^(x/2) - 1"]},
   {"id": "H14-expand", "calls": [["derivative", {"expr": "expand((x+1)^20)", "var": "x"}]], "expect": ["20*x^19 + 380*x^18 + 3420*x^17 + 19380*x^16 + 77520*x^15 + 232560*x^14 + 542640*x^13 + 1007760*x^12 + 1511640*x^11 + 1847560*x^10 + 1847560*x^9 + 1511640*x^8 + 1007760*x^7 + 542640*x^6 + 232560*x^5 + 77520*x^4 + 19380*x^3 + 3420*x^2 + 380*x + 20"]},
   {"id": "H14-factor", "calls": [["derivative", {"expr": "expand((x+1)^20)", "var": "x"}], ["factor", {"expr": "#1"}]], "expect": ["20*(x + 1)^19"]},
   {"id": "H14-inline", "calls": [["factor", {"expr": "diff(expand((x+1)^20), x)"}]], "expect": ["20*(x + 1)^19"], "known": {"outcome": "unevaluated", "reply": ["diff(x^20 + 20*x^19 + 190*x^18 + 1140*x^17 + 4845*x^16 + 15504*x^15 + 38760*x^14 + 77520*x^13 + 125970*x^12 + 167960*x^11 + 184756*x^10 + 167960*x^9 + 125970*x^8 + 77520*x^7 + 38760*x^6 + 15504*x^5 + 4845*x^4 + 1140*x^3 + 190*x^2 + 20*x + 1, x)"]}, "extra": true},

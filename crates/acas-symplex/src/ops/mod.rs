@@ -32,6 +32,7 @@ pub(crate) mod conditions;
 pub(crate) mod declared;
 pub(crate) mod diff_piecewise;
 pub(crate) mod divergence;
+pub(crate) mod exp_kernel;
 pub(crate) mod expand;
 pub(crate) mod factor;
 pub(crate) mod families;
