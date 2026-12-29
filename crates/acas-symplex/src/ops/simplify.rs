@@ -6,7 +6,7 @@ use acas_engine::{
     Branch, Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, LogMode, OpKind,
     SimplifyOptions, TrigMode,
 };
-use acas_expr::build::{add, mul, neg};
+use acas_expr::build::neg;
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -136,20 +136,9 @@ fn decide(
     settings: &EvalSettings,
     warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
-    match decided {
-        IndexCall::Held => Ok(expr.clone()),
-        IndexCall::Terms { terms, is_sum } => {
-            let mut evaluated = Vec::with_capacity(terms.len());
-            for term in &terms {
-                evaluated.push(walk(term, settings, warnings)?);
-            }
-            let combined = if is_sum {
-                add(evaluated)
-            } else {
-                mul(evaluated)
-            };
-            passes(combined, true, settings, warnings)
-        }
+    match decided.combine(|term| walk(term, settings, warnings))? {
+        Some(combined) => passes(combined, true, settings, warnings),
+        None => Ok(expr.clone()),
     }
 }
 

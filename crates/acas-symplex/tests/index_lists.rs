@@ -63,6 +63,8 @@ fn generators_that_count_with_the_index_are_evaluated() {
         ("sum(iterate(2a, a, 1, k), k, 0, 3)", "15"),
         ("sum(dimension(vector(j, j, 1, k)), k, 1, 3)", "6"),
         ("sum(dimension(iterates(2a, a, 1, k)), k, 0, 2)", "6"),
+        // The inner sum waits for its own index, so the outer one is taken term by term too.
+        ("sum(sum(iterate(2a, a, 1, j), j, 1, k), k, 1, 3)", "22"),
     ]);
     assert_eq!(simplified(&format!("sum({FIB}, k, 0, 5)")), "12");
     assert_eq!(simplified(&format!("sum(({FIB})^2, k, 0, 5)")), "40");

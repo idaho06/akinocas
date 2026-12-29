@@ -58,7 +58,7 @@ pub(crate) mod student_warnings;
 pub(crate) mod trig;
 
 use acas_engine::{EngineError, EvalSettings};
-use acas_expr::{Expr, Head, build};
+use acas_expr::{Expr, Head};
 
 /// `expr` with the value of every node the engine's tree cannot hold, children first: the matrix
 /// pass on each node and, with `calculus`, the calculus pass before it, which collects its
@@ -87,12 +87,9 @@ pub(crate) fn evaluate_operands(
             .map(|child| go(child, settings, calculus))
             .collect::<Result<Vec<_>, _>>()?;
         let walked = Expr::Node(head.clone(), children);
-        let mut found = Vec::new();
-        let waiting = calculus::waiting_binder(expr, &walked, settings, &mut found)?;
-        if let Some(warnings) = calculus.as_deref_mut() {
-            warnings.append(&mut found);
-        }
-        match waiting {
+        let mut unused = Vec::new();
+        let warnings = calculus.as_deref_mut().unwrap_or(&mut unused);
+        match calculus::waiting_binder(expr, &walked, settings, warnings)? {
             Some(decided) => decide(expr, decided, settings, calculus),
             None => passes(walked, settings, calculus),
         }
@@ -104,20 +101,9 @@ pub(crate) fn evaluate_operands(
         settings: &EvalSettings,
         calculus: &mut Option<&mut Vec<String>>,
     ) -> Result<Expr, EngineError> {
-        match decided {
-            calculus::IndexCall::Held => Ok(expr.clone()),
-            calculus::IndexCall::Terms { terms, is_sum } => {
-                let mut evaluated = Vec::with_capacity(terms.len());
-                for term in &terms {
-                    evaluated.push(go(term, settings, calculus)?);
-                }
-                let combined = if is_sum {
-                    build::add(evaluated)
-                } else {
-                    build::mul(evaluated)
-                };
-                passes(combined, settings, calculus)
-            }
+        match decided.combine(|term| go(term, settings, calculus))? {
+            Some(combined) => passes(combined, settings, calculus),
+            None => Ok(expr.clone()),
         }
     }
 

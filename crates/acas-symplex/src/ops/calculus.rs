@@ -828,6 +828,24 @@ fn eval_sum_or_product(
     finish(node, &result)
 }
 
+impl IndexCall {
+    /// The sum or product of the terms, each through `eval`; `None` for a held node.
+    pub(crate) fn combine(
+        self,
+        mut eval: impl FnMut(&Expr) -> Result<Expr, EngineError>,
+    ) -> Result<Option<Expr>, EngineError> {
+        let Self::Terms { terms, is_sum } = self else {
+            return Ok(None);
+        };
+        let evaluated = terms.iter().map(&mut eval).collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(if is_sum {
+            add(evaluated)
+        } else {
+            mul(evaluated)
+        }))
+    }
+}
+
 /// The most terms a sum/product evaluates term by term.
 const MAX_INDEX_TERMS: u64 = 1000;
 
@@ -907,9 +925,30 @@ fn index_terms(body: &Expr, index: &Name, lower: &Expr, upper: &Expr) -> Option<
     Some(terms)
 }
 
-/// The decision for a binder whose body, once evaluated, still waits for the bound variable:
-/// it is not a list itself but holds one, such as `element(v, k)`, or holds a list generator
-/// over the variable, such as `iterate(f, x, x0, k)`. `asked` is the node before its children
+/// Whether the evaluated `body` of a binder over `index` only resolves at a value of it: it
+/// holds a list, such as that of `element(v, k)`, a list generator over `index`, such as
+/// `iterate(f, x, x0, k)`, or a sum or product that itself waits and whose limits mention
+/// `index`.
+fn needs_value(body: &Expr, index: &str) -> bool {
+    body.any(|node| match node {
+        Expr::Node(Head::Fn(name), _) if super::lists::is_value_generator(name.as_str()) => {
+            free_names(node).contains(index)
+        }
+        Expr::Node(Head::Sum | Head::Product, children) => match children.as_slice() {
+            [inner, Expr::Sym(own), lower, upper] => {
+                [lower, upper]
+                    .iter()
+                    .any(|limit| free_names(limit).contains(index))
+                    && needs_value(inner, own.as_str())
+            }
+            _ => false,
+        },
+        other => is_matrix(other),
+    })
+}
+
+/// The decision for a binder whose body, once evaluated, still waits for the bound variable
+/// (see [`needs_value`]) and is not a list itself. `asked` is the node before its children
 /// are evaluated and `walked` the node after. A sum or product over a short integer range is
 /// [`IndexCall::Terms`], each term with its generators evaluated, since only a value of the
 /// variable resolves the call; any other binder is [`IndexCall::Held`]. `None` for a node that
@@ -928,13 +967,7 @@ pub(crate) fn waiting_binder(
     else {
         return Ok(None);
     };
-    let waits = !is_matrix(body)
-        && (holds_list(body)
-            || body.any(|node| {
-                matches!(node, Expr::Node(Head::Fn(name), _)
-                    if matches!(name.as_str(), "vector" | "iterate" | "iterates"))
-                    && free_names(node).contains(index.as_str())
-            }));
+    let waits = !is_matrix(body) && needs_value(body, index.as_str());
     if !waits || super::piecewise::holds_undefined(walked, settings) {
         return Ok(None);
     }
@@ -943,20 +976,15 @@ pub(crate) fn waiting_binder(
         Head::Product => false,
         _ => return Ok(Some(IndexCall::Held)),
     };
-    let Expr::Node(_, typed) = asked else {
-        return Ok(Some(IndexCall::Held));
-    };
     // The body as typed takes the values: evaluated for a general index, it can differ from
     // its value at a special one. A derivative in the index cannot take a value at all.
-    let terms = match typed.first() {
-        Some(typed_body) if !super::lists::holds_open_binder(typed_body, index) => {
-            match children.as_slice() {
-                [_, _, lower, upper] => index_terms(typed_body, index, lower, upper),
-                _ => None,
-            }
-        }
-        _ => None,
+    let (Expr::Node(_, typed), [_, _, lower, upper]) = (asked, children.as_slice()) else {
+        return Ok(Some(IndexCall::Held));
     };
+    let terms = typed
+        .first()
+        .filter(|body| !super::lists::holds_open_binder(body, index))
+        .and_then(|body| index_terms(body, index, lower, upper));
     let Some(terms) = terms else {
         return Ok(Some(IndexCall::Held));
     };
