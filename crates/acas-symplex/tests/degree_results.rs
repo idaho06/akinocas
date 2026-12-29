@@ -143,7 +143,10 @@ fn inverse_functions_answer_in_degrees() {
 
 #[test]
 fn lists_and_matrices_convert_once() {
-    assert_eq!(simplify("sqrt([sin(20), 0]*[sin(20), 0])"), "abs(sin(20))");
+    // The sine of 20 degrees is positive, so the `abs` of the root resolves.
+    assert_eq!(simplify("sqrt([sin(20), 0]*[sin(20), 0])"), "sin(20)");
+    // The sign is read in degrees: in radians `cos(2) - sin(2)` is negative.
+    assert_eq!(simplify("abs(cos(2) - sin(2))"), "cos(2) - sin(2)");
     // Approximate reaches this through a simplification, which keeps the angle in degrees,
     // so its value converts once. `sin(30)` would simplify to `1/2` and hide a second
     // conversion.

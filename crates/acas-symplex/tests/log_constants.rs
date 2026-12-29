@@ -74,6 +74,35 @@ fn surd_arguments_combine_exactly() {
 }
 
 #[test]
+fn a_combined_argument_is_reduced_again() {
+    assert_simplified(&[("ln(2 + sqrt(2)) - ln(1 + sqrt(2))", "ln(2)/2")]);
+}
+
+#[test]
+fn a_surd_that_is_a_power_of_another_joins_it() {
+    assert_simplified(&[(
+        "ln(3 - 2 sqrt(2))/12 + ln(17 - 12 sqrt(2))/24",
+        "ln(3 - 2 sqrt(2))/6",
+    )]);
+}
+
+#[test]
+fn logarithms_merge_only_into_a_shorter_form() {
+    assert_simplified(&[
+        ("ln(2)/2 + ln(3)/2", "ln(6)/2"),
+        ("ln(2)/20 + ln(3)/21", "ln(2)/20 + ln(3)/21"),
+    ]);
+}
+
+#[test]
+fn a_large_argument_keeps_its_form() {
+    let large = |text: &str| assert_eq!(simplified(text), simplified_with(text, LogMode::Collect));
+    large("ln(10^100)");
+    assert!(simplified("ln(10^100)").starts_with("ln(1"));
+    assert!(simplified("ln(2^2000 + 1)").starts_with("ln("));
+}
+
+#[test]
 fn a_logarithm_with_nothing_to_combine_keeps_its_form() {
     for input in [
         "ln(9)",
@@ -113,6 +142,13 @@ fn expand_splits_into_prime_logarithms() {
 fn simplifying_twice_gives_the_same_text() {
     for input in [
         INTEGRAL,
+        "ln(2 + sqrt(2)) - ln(1 + sqrt(2))",
+        "ln(2)/20 + ln(3)/21",
+        "abs(1 - sqrt(2)) + 1",
+        "2*abs(1 - sqrt(2))",
+        "x*(ln(3 + sqrt(8)) - 2 ln(1 + sqrt(2)))",
+        "cos(ln(3 + sqrt(8)) - 2 ln(1 + sqrt(2)))",
+        "abs(ln(1/2))",
         "ln(2)/2 + ln(3)/3",
         "ln(sqrt(2) + 1) - ln(sqrt(2) - 1) + x",
         "ln(1 + sqrt(2))/7 + ln(5)/20",
