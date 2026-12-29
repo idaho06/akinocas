@@ -124,3 +124,26 @@ fn a_nested_radical_or_a_real_surd_keeps_its_power() {
         );
     }
 }
+
+#[test]
+fn expand_distributes_a_large_power_over_a_product() {
+    for input in ["(x + sqrt(2) y)^12", "(x + sqrt(2) i y)^12", "(x y)^20"] {
+        let result = expanded(input);
+        assert!(
+            !result.any(|node| matches!(node, Expr::Node(Head::Pow, children)
+                if matches!(children.first(), Some(Expr::Node(Head::Mul, _))))),
+            "{input}: {}",
+            print_canonical(&result)
+        );
+    }
+}
+
+#[test]
+fn expand_keeps_its_partial_fractions_with_i() {
+    for (input, expected) in [
+        ("1/(x - i)", "1/(x - i)"),
+        ("i/(x^2 + 1)", "1/(2*(x - i)) - 1/(2*(x + i))"),
+    ] {
+        assert_eq!(print_canonical(&expanded(input)), expected, "{input}");
+    }
+}
