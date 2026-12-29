@@ -186,6 +186,86 @@ fn the_parameter_avoids_the_names_of_the_equation() {
     );
 }
 
+// ---- Complex periods of exponentials and hyperbolics ----
+
+/// The families of `text` in the complex domain: `count` of them, each in the parameter and `i`.
+fn assert_complex_families(settings: EvalSettings, text: &str, count: usize) {
+    let results = families_of(general_in(settings, text, "x"));
+    assert_eq!(results.len(), count, "{text}: {results:?}");
+    for family in &results {
+        assert!(family.contains("@n1"), "{text}: {results:?}");
+        assert!(family.contains('i'), "{text}: {results:?}");
+    }
+}
+
+#[test]
+fn the_complex_domain_gives_the_families_of_exponentials() {
+    for text in ["e^x = 1", "exp(x) = 2", "2^x = 8"] {
+        assert_complex_families(complex(), text, 1);
+    }
+    assert_complex_families(complex(), "exp(2 - x^2) = exp(-x)", 2);
+    assert_complex_families(complex(), "exp(2x) + 2exp(x) + 1 = z", 2);
+}
+
+#[test]
+fn the_complex_domain_gives_the_families_of_hyperbolics() {
+    assert_complex_families(complex(), "cosh(x) = 1", 1);
+    let tanh = families_of(general_in(complex(), "tanh(x) = 2", "x"));
+    assert!(tanh.iter().all(|f| f.contains("@n1")), "{tanh:?}");
+    let sinh = families_of(general_in(complex(), "sinh(x) = 0", "x"));
+    assert!(sinh.iter().all(|f| f.contains("@n1")), "{sinh:?}");
+}
+
+#[test]
+fn an_unknown_declared_complex_gives_the_families_too() {
+    let settings = declared(EvalSettings::default(), &["x complex"]);
+    assert_complex_families(settings, "e^x = 1", 1);
+}
+
+#[test]
+fn an_exponential_that_takes_no_value_is_no_solution() {
+    let out = output(general_in(complex(), "e^x = 0", "x"));
+    assert!(out.results.is_empty(), "{out:?}");
+    assert_eq!(out.note.as_deref(), Some("No solutions found"));
+    assert_eq!(out.warning, None);
+}
+
+#[test]
+fn plain_solve_of_a_complex_exponential_warns() {
+    for text in ["e^x = 1", "cosh(x) = 1", "2^x = 8"] {
+        let out = plain_solve(complex(), text);
+        assert_eq!(
+            out.warning.as_deref(),
+            Some("periodic equation: only its principal solutions are listed; try General solve"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn plain_solve_of_a_real_exponential_does_not_warn() {
+    for text in ["e^x = 2", "cosh(x) = 2", "2^x = 8"] {
+        let out = plain_solve(EvalSettings::default(), text);
+        assert_eq!(out.warning, None, "{text}: {out:?}");
+    }
+}
+
+#[test]
+fn a_power_with_the_unknown_in_its_base_is_not_periodic() {
+    assert_eq!(plain_solve(complex(), "x^2 = e").warning, None);
+}
+
+#[test]
+fn an_exponential_without_a_family_does_not_ask_for_an_interval() {
+    let out = output(general_in(complex(), "x*e^x = 1", "x"));
+    assert!(!out.results.is_empty(), "{out:?}");
+    // An interval lists real solutions only, so it does not list the other complex ones.
+    assert_eq!(
+        out.warning.as_deref(),
+        Some("only the principal solutions are listed")
+    );
+}
+
 // ---- Answers that are Solve's own ----
 
 #[test]
