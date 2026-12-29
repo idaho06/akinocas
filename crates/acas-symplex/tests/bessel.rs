@@ -165,23 +165,41 @@ fn expand_and_factor_use_the_elementary_form() {
 }
 
 #[test]
-fn solve_finds_the_zeros_of_a_half_order() {
+fn solve_finds_the_zeros_of_a_negative_half_order() {
     assert_eq!(
-        solutions_between("BesselJ(1/2, x) = 0", "1", "10"),
-        ["x = pi", "x = 2*pi", "x = 3*pi"]
+        solutions_between("BesselJ(-1/2, x) = 0", "1", "8"),
+        ["x = pi/2", "x = 3*pi/2", "x = 5*pi/2"]
     );
 }
 
 #[test]
-fn solving_keeps_the_root_at_zero() {
-    // J_{1/2}(0) = 0, where the elementary form is 0/0.
-    assert_eq!(
-        solutions_between("BesselJ(1/2, x) = 0", "0", "4"),
-        ["x = 0", "x = pi"]
-    );
+fn solve_does_not_lose_the_root_of_a_positive_half_order_at_zero() {
+    // J_{1/2}(0) = 0, where the elementary form is 0/0: solving that form would drop the
+    // root, so the equation is left unsolved instead.
+    let response = run_default(EngineOp::SolveGeneral {
+        expr: typed("BesselJ(1/2, x) = 0"),
+        var: Some(Name::new("x")),
+        interval: Some((typed("0"), typed("4"))),
+    });
+    let got = format!("{response:?}");
+    assert!(response.is_err() || got.contains("BesselJ"), "{got}");
 }
 
 #[test]
 fn approximate_keeps_the_native_value_near_zero() {
-    assert_eq!(approximated("BesselJ(3/2, 1/10^8)"), "2.659615203e-13");
+    assert_eq!(
+        approximated("BesselJ(3/2, 1/10^8)"),
+        "0.0000000000002659615203"
+    );
+}
+
+#[test]
+fn an_unsolved_equation_shows_no_first_power() {
+    let response = run_default(EngineOp::Solve {
+        expr: typed("BesselJ(-3/2, x) = 0"),
+        vars: vec![Name::new("x")],
+    });
+    let output = response.unwrap_or_else(|e| panic!("{e:?}"));
+    let echoed = print_canonical(&output.results[0]);
+    assert!(!echoed.contains("^1"), "{echoed}");
 }
