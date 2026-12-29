@@ -1,12 +1,13 @@
 //! Logarithms of constants: Simplify writes the logarithms of positive constants of a sum as one
 //! logarithm per cofactor, so equal values cancel whatever powers, quotients or `abs` they are
 //! typed with. Logarithms with nothing to combine, and logarithms of variables, keep their form.
+//! The values Solve answers are written the same way.
 
 mod common;
 use common::*;
 
 use acas_engine::{EngineOp, LogMode, SimplifyOptions};
-use acas_expr::print_canonical;
+use acas_expr::{Name, print_canonical};
 
 /// The integral of a student session, whose value is `ln(3)/20`.
 const INTEGRAL: &str = "int((sin(x) + cos(x))/(9 + 16*sin(2x)), x, 0, pi/4)";
@@ -157,4 +158,32 @@ fn simplifying_twice_gives_the_same_text() {
         let once = simplified(input);
         assert_eq!(simplified(&once), once, "{input}");
     }
+}
+
+fn solved(text: &str, vars: &[&str]) -> Vec<String> {
+    let op = EngineOp::Solve {
+        expr: typed(text),
+        vars: vars.iter().map(|var| Name::new(*var)).collect(),
+    };
+    let (results, _, _) = answer(op, Default::default());
+    results
+}
+
+#[test]
+fn a_solution_is_written_with_reduced_logarithms() {
+    assert_eq!(solved("e^(2x) = 9", &["x"]), [canonical("x = ln(3)")]);
+    assert_eq!(solved("e^(20x) = 3", &["x"]), [canonical("x = ln(3)/20")]);
+}
+
+#[test]
+fn a_solution_of_a_system_is_written_with_reduced_logarithms() {
+    assert_eq!(
+        solved("[20x = ln(9), y = 2x - ln(3)]", &["x", "y"]),
+        [canonical("[x = ln(3)/10, y = -ln(81)/5]")]
+    );
+}
+
+#[test]
+fn an_inequality_bound_is_written_with_reduced_logarithms() {
+    assert_eq!(solved("e^(2x) > 9", &["x"]), [canonical("x > ln(3)")]);
 }
