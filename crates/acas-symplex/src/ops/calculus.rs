@@ -131,10 +131,11 @@ fn element_error(name: &str, index: usize, error: EngineError) -> EngineError {
 
 /// `Diff [f, x, n]`: the `n`th derivative of `f` with respect to `x` (`n = 0` is `f` itself). A
 /// variable that is not a symbol, or a negative order, stays unchanged; an order above
-/// [`MAX_DIFF_ORDER`], however large, is refused. A body holding a `piecewise` whose condition
-/// mentions the variable is differentiated one order at a time, each order's branchwise answer
-/// patched at the breakpoints (see [`super::diff_piecewise`]); any other body goes to symplex
-/// whole, its answer patched as well (a no-op without a `piecewise`).
+/// [`MAX_DIFF_ORDER`], however large, is refused. Above order one, a body whose `piecewise`
+/// conditions mention the variable is differentiated one order at a time, each order's
+/// branchwise answer patched at the breakpoints against the previous order's patched answer
+/// (see [`super::diff_piecewise`]); otherwise the whole order goes to symplex at once, and the
+/// answer is patched at order one.
 fn eval_diff(
     node: &Expr,
     children: &[Expr],
@@ -163,6 +164,11 @@ fn eval_diff(
         let (ctx, parts) = setup(node, &[body], settings)?;
         let result = parts[0].diff_n(&ctx.symbol(name_str), n);
         let derivative = finish(node, &result)?;
+        // Above order one this path is reached only without a `piecewise` condition mentioning
+        // the variable, so there is no breakpoint to check and patching is the identity.
+        if n > 1 {
+            return Ok(derivative);
+        }
         return super::diff_piecewise::patch_derivative(
             body,
             name_str,

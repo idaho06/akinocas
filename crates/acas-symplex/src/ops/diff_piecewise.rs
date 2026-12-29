@@ -1,13 +1,12 @@
 //! The differentiability check of a derivative at the points where a `piecewise` in the
-//! differentiated body changes cases. The branchwise derivative symplex gives ignores what
-//! happens at a breakpoint; this module decides the derivative there by the one-sided limits
-//! of the difference quotient of the whole body and patches the answer with a case list in
-//! front, superseding any point case of the branchwise answer a patch case replaces.
+//! differentiated body changes cases: the branchwise derivative symplex gives ignores a
+//! breakpoint, so this module decides the derivative there by the one-sided limits of the
+//! difference quotient of the whole body and patches the answer with a case list in front.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use acas_engine::{EngineError, EvalSettings};
-use acas_expr::build::{func, sym};
+use acas_expr::build::{eq, func, sym};
 use acas_expr::names::PIECEWISE_FUNCTION;
 use acas_expr::{Expr, Head, has_free_variable, print_canonical, substitute};
 use symplex::assumptions::Assumption;
@@ -20,22 +19,12 @@ use crate::context::{all_names, declared_context, from_ex, math, to_ex};
 use crate::present::{contains_sym, is_special_constant};
 
 /// The warning for a condition mentioning the variable whose breakpoints cannot be found.
-pub(crate) const BREAKPOINTS_UNCHECKED: &str =
-    "differentiability at the breakpoints is not checked";
-
-/// The warning for a breakpoint whose differentiability cannot be decided: the variable name
-/// and the point in canonical text.
-fn undecided_warning(var: &str, point: &Expr) -> String {
-    format!(
-        "differentiability at {var} = {} is not checked",
-        print_canonical(point)
-    )
-}
+const BREAKPOINTS_UNCHECKED: &str = "differentiability at the breakpoints is not checked";
 
 /// Whether `expr` holds a `piecewise` call with a condition mentioning `name`.
 pub(crate) fn holds_piecewise_mentioning(expr: &Expr, name: &str) -> bool {
     expr.any(|node| match node {
-        Expr::Node(Head::Fn(func), args) if func.as_str() == PIECEWISE_FUNCTION => args
+        Expr::Node(head, args) if super::piecewise::is_piecewise_head(head) => args
             .iter()
             .skip(1)
             .step_by(2)
@@ -47,35 +36,31 @@ pub(crate) fn holds_piecewise_mentioning(expr: &Expr, name: &str) -> bool {
 /// The breakpoints of the `piecewise` calls in `body` whose conditions mention `var`: the
 /// points where the two sides of such a condition are equal. `Ok(None)` when a condition
 /// mentioning `var` has breakpoints that cannot be found.
-pub(crate) fn collect_breakpoints(
+fn collect_breakpoints(
     body: &Expr,
     var: &str,
     settings: &EvalSettings,
 ) -> Result<Option<Vec<Expr>>, EngineError> {
     let mut points = Vec::new();
-    let mut undecided = false;
-    collect_into(body, var, settings, &mut points, &mut undecided)?;
-    if undecided {
+    if collect_into(body, var, settings, &mut points)? {
         return Ok(None);
     }
-    let mut unique: Vec<Expr> = Vec::with_capacity(points.len());
-    for point in points {
-        if !unique.contains(&point) {
-            unique.push(point);
-        }
-    }
-    Ok(Some(unique))
+    let mut seen = HashSet::new();
+    points.retain(|point| seen.insert(point.clone()));
+    Ok(Some(points))
 }
 
 /// The walk of [`collect_breakpoints`]: every `piecewise` call contributes the breakpoints of
-/// its conditions mentioning `var`, and its values are walked for nested calls.
+/// its conditions mentioning `var`, and its values are walked for nested calls. Returns whether
+/// a condition mentioning `var` met breakpoints that cannot be found; the walk continues
+/// regardless, so a failure anywhere still propagates.
 fn collect_into(
     expr: &Expr,
     var: &str,
     settings: &EvalSettings,
     points: &mut Vec<Expr>,
-    undecided: &mut bool,
-) -> Result<(), EngineError> {
+) -> Result<bool, EngineError> {
+    let mut undecided = false;
     match expr {
         Expr::Node(head, args) if super::piecewise::is_piecewise_head(head) => {
             for condition in args.iter().skip(1).step_by(2) {
@@ -83,22 +68,22 @@ fn collect_into(
                     continue;
                 }
                 match condition_breakpoints(condition, var, settings)? {
-                    Some(mut found) => points.append(&mut found),
-                    None => *undecided = true,
+                    Some(found) => points.extend(found),
+                    None => undecided = true,
                 }
             }
             for value in args.iter().step_by(2) {
-                collect_into(value, var, settings, points, undecided)?;
+                undecided |= collect_into(value, var, settings, points)?;
             }
         }
         Expr::Node(_, children) => {
             for child in children {
-                collect_into(child, var, settings, points, undecided)?;
+                undecided |= collect_into(child, var, settings, points)?;
             }
         }
         _ => {}
     }
-    Ok(())
+    Ok(undecided)
 }
 
 /// The points where the two sides of `condition` are equal, solved for `var`; `None` when
@@ -167,7 +152,7 @@ enum Verdict {
 /// limit holding a `piecewise` or the shift symbol itself is never a value.
 fn check_at(body_ex: &Ex, var_ex: &Ex, point_ex: &Ex, shift: Option<(&Ex, &str)>) -> Verdict {
     let at_point = body_ex.subs(var_ex, point_ex).simplify();
-    if is_special_value(&at_point) {
+    if from_ex(&at_point).is_ok_and(|expr| expr.any(is_special_constant)) {
         return Verdict::Nan;
     }
     let (quotient, limit_var, limit_point) = match shift {
@@ -208,12 +193,12 @@ fn check_at(body_ex: &Ex, var_ex: &Ex, point_ex: &Ex, shift: Option<(&Ex, &str)>
     if has_free_variable(&left_expr) || has_free_variable(&right_expr) {
         // A parameter in a limit makes its finiteness and the equality of the two sides
         // depend on the parameter's value; only identical limits are equal for all values.
-        if left_expr == right_expr && is_finite_value(&left) {
+        if left_expr == right_expr && !left_expr.any(is_special_constant) {
             return Verdict::Value(left);
         }
         return Verdict::Undecided;
     }
-    if !is_finite_value(&left) || !is_finite_value(&right) {
+    if left_expr.any(is_special_constant) || right_expr.any(is_special_constant) {
         return Verdict::Nan;
     }
     let difference = (&left - &right).simplify();
@@ -224,22 +209,11 @@ fn check_at(body_ex: &Ex, var_ex: &Ex, point_ex: &Ex, shift: Option<(&Ex, &str)>
     }
 }
 
-/// Whether `ex` converts to an expression holding an infinite or undefined constant — `inf`,
-/// `zoo` or `nan` — so the body has no finite value at the point.
-fn is_special_value(ex: &Ex) -> bool {
-    from_ex(ex).is_ok_and(|expr| expr.any(is_special_constant))
-}
-
 /// Whether `expr` holds a `piecewise` call anywhere.
 fn holds_piecewise(expr: &Expr) -> bool {
     expr.any(
         |node| matches!(node, Expr::Node(head, _) if super::piecewise::is_piecewise_head(head)),
     )
-}
-
-/// Whether `ex` is a finite value: `inf`, `zoo` and `nan` are not.
-fn is_finite_value(ex: &Ex) -> bool {
-    from_ex(ex).is_ok_and(|expr| !expr.any(is_special_constant))
 }
 
 /// Whether `condition` is the point case `var = point` (in either side order).
@@ -289,7 +263,7 @@ pub(crate) fn patch_derivative(
     // The shift symbol for the symbolic points: x = point + t puts the point at 0, where the
     // one-sided limits decide a piecewise condition between numbers.
     let shift = if points.iter().any(has_free_variable) {
-        Some(fresh_shift(&ctx, body, branchwise, &points, var)?)
+        Some(fresh_shift(&ctx, body, branchwise, &points)?)
     } else {
         None
     };
@@ -318,7 +292,10 @@ pub(crate) fn patch_derivative(
                     patch_cases.push((sym("nan"), point.clone()));
                 }
             }
-            Verdict::Undecided => warnings.push(undecided_warning(var, point)),
+            Verdict::Undecided => warnings.push(format!(
+                "differentiability at {var} = {} is not checked",
+                print_canonical(point)
+            )),
         }
     }
 
@@ -335,14 +312,12 @@ fn fresh_shift(
     body: &Expr,
     branchwise: &Expr,
     points: &[Expr],
-    var: &str,
 ) -> Result<(Ex, String), EngineError> {
     let mut used: BTreeSet<&str> = all_names(body);
     used.extend(all_names(branchwise));
     for point in points {
         used.extend(all_names(point));
     }
-    used.insert(var);
     let mut index = 0;
     loop {
         let name = if index == 0 {
@@ -430,7 +405,7 @@ fn prepend_cases(patch_cases: &[(Expr, Expr)], var: &str, remaining: Expr) -> Ex
     let mut args = Vec::with_capacity(patch_cases.len() * 2 + 1);
     for (value, point) in patch_cases {
         args.push(value.clone());
-        args.push(Expr::Node(Head::Eq, vec![sym(var), point.clone()]));
+        args.push(eq(sym(var), point.clone()));
     }
     args.push(remaining);
     func(PIECEWISE_FUNCTION, args)
