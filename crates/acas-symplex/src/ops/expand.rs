@@ -39,10 +39,11 @@ pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 }
 
 /// Expands one non-relation expression in a fresh symplex context with its free variables
-/// declared (see [`declared_context`]): the rectangular form of complex quotients and of `abs`
-/// (see [`super::complex::rectangular`]), then the expression converted (see [`to_ex`]), then
+/// declared (see [`declared_context`]): the rectangular form of complex powers, quotients
+/// and `abs` (see [`super::complex::rectangular`]), then the expression converted (see [`to_ex`]), then
 /// expanded (or decomposed into partial fractions),
-/// converted back, presented.
+/// converted back, put in rectangular form again (and expanded again when that rewrote
+/// anything), presented.
 fn expand_one(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Result<Expr, EngineError> {
     let expr = super::complex::rectangular(expr, settings)?;
     let ctx = declared_context(&expr, settings)?;
@@ -58,8 +59,15 @@ fn expand_one(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Result<Exp
         }
         None => ex.expand().to_tree(),
     };
-    let result = present(from_tree(&out)?);
-    Ok(result)
+    let expanded = from_tree(&out)?;
+    // The expansion can leave a power of a complex number standing in a term; its value can
+    // then combine with other terms.
+    let evaluated = super::complex::rectangular(&expanded, settings)?;
+    if evaluated == expanded {
+        return Ok(present(expanded));
+    }
+    let ex = to_ex(&ctx, &evaluated)?.expand();
+    Ok(present(from_tree(&ex.to_tree())?))
 }
 
 /// The variable of the partial-fraction decomposition: the one name of `vars` when it has
