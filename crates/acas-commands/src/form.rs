@@ -1,7 +1,7 @@
 //! A command's argument form: every math command opens one instead of running at once — the first
 //! field is the expression (`#n`, another `#k`, or a typed expression), then one field per
 //! argument with its default. `Tab`/`Shift+Tab` move the focus (wrapping around), a choice
-//! field's option letter picks it and moves on — on the last field the letter submits the form at
+//! field's shown option letter ([`shown_option`]) picks it and moves on — on the last field the letter submits the form at
 //! once, `Esc` closes the form back to the mode it was
 //! opened from, and `Enter` submits it (see [`submit`](fn@crate::update)). A `Bindings` argument
 //! (Substitute) is expanded when the form opens into one field per free variable of the target,
@@ -15,12 +15,13 @@ use std::path::PathBuf;
 use acas_expr::build::sym;
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Path, free_variables, print_canonical};
+use acas_i18n::Lang;
 use acas_session::{ArgValue, EntryId};
 
 use crate::args::default_args;
 use crate::effect::Effect;
 use crate::select;
-use crate::spec::{ArgKind, CommandId, CommandSpec, Mode};
+use crate::spec::{ArgKind, ChoiceOption, CommandId, CommandSpec, Mode};
 use crate::state::AppState;
 use crate::update::{enter_mode, highlighted_expr_ref, leave_mode};
 
@@ -58,7 +59,7 @@ pub struct FormState {
 pub struct FormField {
     /// The field's name: `expression`, or the argument's name (`var`, `digits`, …).
     pub name: String,
-    /// The label shown next to the field.
+    /// The label in English; what is shown next to the field is [`shown_label`] of it.
     pub label: String,
     /// The kind of field.
     pub kind: FieldKind,
@@ -462,15 +463,65 @@ pub(crate) fn yes_no_field(name: &str, label: &str, on: bool) -> FormField {
     choice_field(name, label, options, if on { "Yes" } else { "No" })
 }
 
+/// The message-id slug of an English label: lowercase, every run of non-alphanumeric characters
+/// written as one `-`, none at the ends — `Time limit (s)` is `time-limit-s`. The `label-` and
+/// `choice-` catalog messages are named by it.
+fn slug(label: &str) -> String {
+    label
+        .to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// Whether a field's label is a user's own name rather than a text to translate: the Substitute
+/// form's `sub:` fields and a components form's `e:` cells are labelled with the names the user
+/// typed, which no catalog message can know.
+fn user_named(field: &FormField) -> bool {
+    field.name.starts_with("sub:") || field.name.starts_with("e:")
+}
+
+/// The label `field` shows in `lang`: the catalog's `label-<slug>` message for its English
+/// label, else the label itself — English has no `label-` messages, so it shows unchanged. A
+/// field whose name starts with `sub:` or `e:` carries a user's own name as its label and is
+/// never translated. The field's own label stays English; only what is shown changes.
+pub fn shown_label(lang: Lang, field: &FormField) -> String {
+    if user_named(field) {
+        return field.label.clone();
+    }
+    acas_i18n::text_or(lang, &format!("label-{}", slug(&field.label)), &field.label)
+}
+
+/// The label and letter `option` shows in `lang` on `field`: the catalog's `choice-<slug>`
+/// message for its English label and that message's `.key` attribute, else the option's own
+/// label and letter. A message and its key translate together or not at all, so a shown letter
+/// always belongs to its shown label. The option's own label and letter stay English; only what
+/// is shown and typed changes.
+pub fn shown_option(lang: Lang, field: &FormField, option: &ChoiceOption) -> (String, char) {
+    if user_named(field) {
+        return (option.label.clone(), option.letter);
+    }
+    let id = format!("choice-{}", slug(&option.label));
+    let key = acas_i18n::attribute(lang, &id, "key").and_then(|key| single_char(&key));
+    match (acas_i18n::text(lang, &id), key) {
+        (Some(label), Some(letter)) => (label, letter),
+        _ => (option.label.clone(), option.letter),
+    }
+}
+
 /// `Action::FormEdit(index, text)`: sets the text of the field `index` of the open form and
 /// clears its error — a no-op without a form or when `index` is out of range. A choice field
 /// is special: when `text` is exactly one character equal (case-insensitively) to an option's
-/// letter, the field takes that option's label and, when `index` is the focused field and not
-/// the last, the focus moves to the next field; any other text changes nothing (the arrows step
-/// through the options with [`step_choice`]). Returns `true` when the letter picked an option
-/// on the **last** field: the pick then submits the form at once, which the caller
-/// does.
+/// shown letter ([`shown_option`]) in the state's language, the field takes that option's
+/// English label and, when `index` is the focused field and not the last, the focus moves to
+/// the next field; any other text changes nothing (the arrows step through the options with
+/// [`step_choice`]). Returns `true` when the letter picked an option on the **last** field: the
+/// pick then submits the form at once, which the caller does.
 pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) -> bool {
+    // The language the form shows in: a typed letter picks by the shown letters, so the
+    // canonical English letter does not pick in another language.
+    let lang = state.lang();
     let Some(form) = state.form.as_mut() else {
         return false;
     };
@@ -490,7 +541,7 @@ pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) -> bo
             match single_char(&text).and_then(|letter| {
                 options
                     .iter()
-                    .find(|o| o.letter.eq_ignore_ascii_case(&letter))
+                    .find(|o| shown_option(lang, field, o).1.eq_ignore_ascii_case(&letter))
             }) {
                 Some(option) => {
                     field.text = option.label.clone();
