@@ -3,7 +3,7 @@
 use std::sync::{Arc, mpsc::channel};
 
 use acas_commands::{
-    Action, AppState, Lang, McpReply, McpRequest, McpRequestKind, Registry, ReplyTx, update,
+    Action, AppState, Lang, McpRequest, McpRequestKind, Registry, ReplyTx, update,
 };
 use acas_expr::build::sym;
 use acas_session::Provenance;
@@ -35,10 +35,6 @@ fn replies_from_a_spanish_window_match_the_english_ones() {
             update(&mut state, &registry, Action::Mcp(request));
             rx.recv().unwrap_or_else(|e| panic!("no reply: {e}"))
         };
-        let text = |reply: McpReply| match reply {
-            McpReply::Text(result) => result,
-            other => panic!("expected a text reply, got {other:?}"),
-        };
         [
             McpRequestKind::Define {
                 lhs: "a".to_owned(),
@@ -50,8 +46,16 @@ fn replies_from_a_spanish_window_match_the_english_ones() {
             McpRequestKind::Entry { n: 9 },
             McpRequestKind::Settings,
             McpRequestKind::Undo,
+            McpRequestKind::Parse {
+                expr: "x +".to_owned(),
+            },
+            // The loaded comments are inserted as the MCP's language writes them.
+            McpRequestKind::Library {
+                topic: Some("triangles".to_owned()),
+            },
+            McpRequestKind::Entries,
         ]
-        .map(|kind| text(ask(kind)))
+        .map(|kind| format!("{:?}", ask(kind)))
     };
     assert_eq!(replies(Lang::Es), replies(Lang::En));
 }

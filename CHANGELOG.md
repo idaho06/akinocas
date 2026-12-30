@@ -4,10 +4,11 @@
 
 ### Added
 
-- A Spanish interface: menus, commands, the palette, forms, the key help pages, the status line's
-  mode and settings and the welcome screen. File ▸ Preferences has a Language setting: Auto (the
-  default, which follows the system), English US or Spanish ES. Messages, errors and the other
-  help pages are in English.
+- A Spanish interface: menus, commands, the palette, forms, messages, errors, the engine's notes
+  and warnings, every help page, the demos and the library's descriptions and comments. File ▸
+  Preferences has a Language setting: Auto (the default, which follows the system), English US or
+  Spanish ES. Input syntax, function and constant names, library names, the MCP server and errors
+  from the underlying maths library are in English.
 
 ## 1.3.2 — 2026-12-30
 

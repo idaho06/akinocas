@@ -8,6 +8,9 @@
   definition with its meaning and an example, and the MCP tool `library` loads a topic too.
 - The entries are ordinary authored entries, with no input text. A saved session does not depend
   on the library, and the user deletes the entries they do not want.
+- A window in another language translates the titles, descriptions, comments and `doc` sentences
+  (`locales/<lang>/library.ftl` in `acas-i18n`, keyed by the English); names, expressions and
+  examples stay. The MCP tool loads the English.
 - One load is one undo step. A definition the session already holds is skipped. A name that the
   session defines or declares differently adds nothing, and the message names the entry.
 - The entries are canonical text, so the input mode, the input base and the names already defined

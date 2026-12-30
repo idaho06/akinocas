@@ -109,8 +109,7 @@ frozen. Anything that would break either of them waits for 2.0.
 
 - **macOS**.
 - **Signed Windows installers** and Linux packages beyond the AppImage (Flatpak, `.deb`).
-- **More translations:** further languages, and the messages, errors and help pages that are in
-  English only. A review of the keyboard shortcuts for non-US layouts.
+- **More translations:** further languages. A review of the keyboard shortcuts for non-US layouts.
 
 ## Teaching
 
