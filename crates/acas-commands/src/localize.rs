@@ -6,7 +6,7 @@ use crate::HelpPage;
 use acas_expr::error::{Hint, ParseError, ParseErrorKind};
 use acas_expr::lexer::LexErrorKind;
 use acas_expr::{DiagnosticKind, ProductCall};
-use acas_i18n::{Lang, format_or, prose_id, text_or};
+use acas_i18n::{Lang, format_or, prose, text_or};
 use acas_plot::PlotError;
 use acas_session::{EditError, FileError};
 
@@ -121,7 +121,7 @@ pub fn hint(lang: Lang, hint: &Hint) -> String {
         }
         Hint::NoEntries => text_or(lang, "msg-hint-no-entries", &english),
         Hint::ReservedConstant { name, meaning } => {
-            let meaning = text_or(lang, &prose_id("constant", meaning), meaning);
+            let meaning = prose(lang, "constant", meaning);
             format_or(
                 lang,
                 "msg-hint-reserved-constant",
@@ -194,7 +194,7 @@ pub fn plot_error(lang: Lang, error: &PlotError) -> String {
         // What cannot be plotted is a phrase or a function's name, which has no message and
         // stays as it is.
         PlotError::Unsupported(what) => {
-            let what = text_or(lang, &prose_id("plot", what), what);
+            let what = prose(lang, "plot", what);
             format_or(lang, "msg-plot-unsupported", &[("what", &what)], &english)
         }
         PlotError::FreeVariable(name) => {
@@ -270,7 +270,7 @@ pub fn page(mut page: HelpPage, lang: Lang) -> HelpPage {
     }
     let translate = |english: &mut String| {
         if !english.is_empty() {
-            *english = text_or(lang, &prose_id("help", english), english);
+            *english = prose(lang, "help", english);
         }
     };
     translate(&mut page.title);

@@ -87,7 +87,7 @@ impl Demo {
             return demo;
         }
         let translate = |english: &mut String| {
-            *english = acas_i18n::text_or(lang, &acas_i18n::prose_id("demo", english), english);
+            *english = acas_i18n::prose(lang, "demo", english);
         };
         demo.title = acas_i18n::text_or(lang, &format!("menu-demo-{}", demo.id), &demo.title);
         translate(&mut demo.description);

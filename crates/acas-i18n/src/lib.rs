@@ -8,8 +8,8 @@
 //! catalog.
 //!
 //! Text built in code is served by [`format_or()`] and [`format_count_or()`], which keep the
-//! English their caller gave rather than falling back, and by [`prose_id()`], which derives a
-//! message id from a sentence of prose.
+//! English their caller gave rather than falling back, and by [`prose()`], which looks a
+//! sentence up by the id [`prose_id()`] derives from it.
 
 mod text;
 
@@ -116,6 +116,16 @@ pub fn format_count_or(
 /// Every message id of the catalog of `lang`. Terms and comments are not messages.
 pub fn ids(lang: Lang) -> Vec<String> {
     lang.catalog().ids.clone()
+}
+
+/// The sentence `english` of prose in `lang`: the message [`prose_id()`] names, else
+/// `english`.
+pub fn prose(lang: Lang, prefix: &str, english: &str) -> String {
+    // No sentence has an English message, so none is looked up.
+    if lang == Lang::En {
+        return english.to_owned();
+    }
+    text_or(lang, &prose_id(prefix, english), english)
 }
 
 /// The message id of a sentence of prose: `{prefix}-{slug}-{hash}`, or `{prefix}-{hash}` when

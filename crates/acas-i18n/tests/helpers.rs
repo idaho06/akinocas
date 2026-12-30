@@ -1,7 +1,7 @@
 //! The helpers that translate text built in code: a message with an English stand-in, a
-//! message chosen by a number, and the id of a sentence of prose.
+//! message chosen by a number, and a sentence of prose with its id.
 
-use acas_i18n::{Lang, format_count_or, format_or, prose_id};
+use acas_i18n::{Lang, format_count_or, format_or, prose, prose_id};
 
 #[test]
 fn a_message_with_arguments_replaces_the_english_given() {
@@ -85,4 +85,18 @@ fn a_prose_id_of_any_sentence_is_a_short_fluent_id() {
         );
         assert!(!id.contains("--"), "{id}");
     }
+}
+
+#[test]
+fn a_sentence_of_prose_is_found_by_its_english() {
+    let english = "no such sentence";
+    assert_eq!(prose(Lang::Es, "help", english), english);
+    assert_eq!(
+        prose(Lang::En, "constant", "the imaginary unit"),
+        "the imaginary unit"
+    );
+    assert_ne!(
+        prose(Lang::Es, "constant", "the imaginary unit"),
+        "the imaginary unit"
+    );
 }

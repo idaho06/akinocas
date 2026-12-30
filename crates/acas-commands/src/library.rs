@@ -187,7 +187,7 @@ impl Topic {
             return topic;
         }
         let translate = |english: &mut String| {
-            *english = acas_i18n::text_or(lang, &acas_i18n::prose_id("library", english), english);
+            *english = acas_i18n::prose(lang, "library", english);
         };
         topic.title = title_in(lang, self);
         translate(&mut topic.description);
