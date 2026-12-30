@@ -5,8 +5,8 @@
 //! the page [`acas_keys::help::page`] builds from the registry and the effective key map —
 //! cached by the page's kind and the registry's language. The page is the title, then per
 //! section a heading, its description if it has one, and one row per binding —
-//! the keys in monospace in a fixed-width column (wider on the functions and library pages,
-//! whose keys are signatures), then the command's name with its description under it in the
+//! the keys in monospace in a fixed-width column (wider on the syntax, functions and library
+//! pages, whose keys are typed examples and signatures), then the command's name with its description under it in the
 //! weak text colour, wrapping at words. The scroll area fills the panel, so the panel keeps
 //! the width its edge is dragged to. The arrows and PgUp/PgDn scroll it: the
 //! `Effect::ScrollHelp` steps are collected in [`HelpPane::pending`] and applied to the scroll
@@ -178,7 +178,7 @@ fn draw(
         area = area.vertical_scroll_offset(offset);
     }
     let keys_width = match kind {
-        HelpKind::Functions | HelpKind::Library => SIGNATURE_WIDTH,
+        HelpKind::Syntax | HelpKind::Functions | HelpKind::Library => SIGNATURE_WIDTH,
         _ => KEYS_WIDTH,
     };
     let output = area.show(ui, |ui| {
@@ -210,8 +210,9 @@ fn draw(
 /// monospace font; a longer key sequence wraps inside it.
 const KEYS_WIDTH: f32 = 110.0;
 
-/// The width of the keys column on the functions and library pages, in points: room for a
-/// signature such as `distance_line(p, a, b, c)` in the monospace font; a longer one wraps inside it.
+/// The width of the keys column on the syntax, functions and library pages, in points: room for
+/// a signature such as `distance_line(p, a, b, c)` in the monospace font; a longer one, or a
+/// longer typed example, wraps inside it.
 const SIGNATURE_WIDTH: f32 = 210.0;
 
 /// One row of a help page: the keys in monospace in a fixed-width column, then the command's

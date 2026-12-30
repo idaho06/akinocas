@@ -345,3 +345,12 @@ fn the_syntax_page_shows_no_rule_ids() {
         assert_eq!(h.query_all_by_label(id).count(), 0, "{id}");
     }
 }
+
+#[test]
+fn a_typed_example_of_the_syntax_page_stays_on_one_line() {
+    let mut h = app();
+    alt_letter(&mut h, 'h');
+    letter(&mut h, 'i');
+    h.run_steps(3);
+    assert_same_height(&h, "123", "vector(k^2, k, 1, 5)");
+}
