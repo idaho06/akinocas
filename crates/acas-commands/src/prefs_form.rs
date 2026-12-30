@@ -68,7 +68,13 @@ pub(crate) fn open(state: &mut AppState) {
         ),
         font_field(&prefs.math_font),
         table_field("theme", "Theme", THEMES, ['s', 'l', 'd'], prefs.theme),
-        language_field(prefs.language),
+        table_field(
+            "language",
+            "Language",
+            LANGUAGE_LABELS,
+            ['a', 'e', 's'],
+            prefs.language,
+        ),
         form::yes_no_field(
             "simplify_first",
             "Simplify before plotting",
@@ -128,7 +134,7 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
     prefs.approximate_digits = digits;
     prefs.math_font = form::field_text(&form, "math_font");
     apply_choice(&mut prefs.theme, &THEMES, &form, "theme");
-    apply_language(&mut prefs.language, &form);
+    apply_choice(&mut prefs.language, &LANGUAGE_LABELS, &form, "language");
     prefs.math_size = math_size;
     prefs.time_limit_seconds = time_limit;
     apply_choice(
@@ -177,29 +183,14 @@ fn font_field(current: &str) -> FormField {
 }
 
 /// The `language` options as (label, value) pairs, in the form's order. The labels are
-/// explicit — the preferences file's spellings (`en-US`) do not capitalize to them, so
-/// `table_field` and `apply_choice` do not apply.
+/// explicit — the preferences file's spellings (`en-US`) do not capitalize to them — and
+/// already capitalized, without `_`, so the capitalization `table_field` and `apply_choice`
+/// apply leaves them unchanged: both helpers serve this table as it is.
 const LANGUAGE_LABELS: [(&str, LanguagePref); 3] = [
     ("Auto", LanguagePref::Auto),
     ("English US", LanguagePref::EnUs),
     ("Spanish ES", LanguagePref::EsEs),
 ];
-
-/// The `language` choice field: one option per [`LANGUAGE_LABELS`] entry, lettered `a`, `e`,
-/// `s`, showing `current`'s label.
-fn language_field(current: LanguagePref) -> FormField {
-    let options = LANGUAGE_LABELS
-        .iter()
-        .zip(['a', 'e', 's'])
-        .map(|((label, _), letter)| opt(label, letter, None))
-        .collect();
-    form::choice_field(
-        "language",
-        "Language",
-        options,
-        name_of(&LANGUAGE_LABELS, current),
-    )
-}
 
 /// One integer field of the form: `name`/`label`, the kind an [`ArgKind::Int`] in `range` with
 /// `value` as its default, showing `value` as decimal text.
@@ -258,15 +249,6 @@ fn apply_choice<T: Copy + PartialEq>(
 ) {
     if let Some(value) = table_value(table, &form::field_text(form, name)) {
         *dest = value;
-    }
-}
-
-/// Sets `dest` to the language preference the form field `language` holds, when its text is
-/// one of [`LANGUAGE_LABELS`]' labels.
-fn apply_language(dest: &mut LanguagePref, form: &FormState) {
-    let text = form::field_text(form, "language");
-    if let Some((_, value)) = LANGUAGE_LABELS.iter().find(|(label, _)| text == *label) {
-        *dest = *value;
     }
 }
 
