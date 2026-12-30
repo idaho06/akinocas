@@ -28,6 +28,12 @@ impl std::fmt::Display for CommandId {
     }
 }
 
+/// The catalog message id of `key` under `prefix`: `prefix` followed by `key` with `.`
+/// written `-` — `message_id("cmd-", "calculus.diff")` is `cmd-calculus-diff`.
+pub(crate) fn message_id(prefix: &str, key: &str) -> String {
+    format!("{prefix}{}", key.replace('.', "-"))
+}
+
 /// What a command makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CommandKind {

@@ -300,18 +300,16 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self
     }
 
-    /// Rebuilds the registry and the cached menus in the state's language when it changed —
-    /// a loaded or saved preference and the system locale can each change it — and forgets
-    /// the help pane's cached page, which the registry's commands feed. The key map reads only
-    /// ids, modes and keys, so it stays.
+    /// Sets the registry's language and rebuilds the cached menus when the state's language
+    /// changed — a loaded or saved preference and the system locale can each change it. The
+    /// key map reads only ids, modes and keys, so it stays.
     fn apply_language(&mut self) {
         let lang = self.state.lang();
         if self.registry.lang() == lang {
             return;
         }
-        self.registry = self.registry.clone().localized(lang);
+        self.registry.set_lang(lang);
         self.menus = self.registry.menus().into();
-        self.help.invalidate_page();
     }
 
     /// Applies the preferences' math font: the

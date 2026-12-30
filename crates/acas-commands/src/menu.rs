@@ -8,20 +8,16 @@
 //! was opened from.
 //!
 //! The table's labels are English; [`Registry::menus`] returns them in the registry's
-//! language, looked up in the catalog as `menu-title-<slug>` for a title, `menu-<command
-//! id>` (`.` written `-`) for an item with a command, `menu-area-<slug>` for a submenu parent
-//! without one, and `menu-library-<topic>`, `menu-demo-<demo>` or `menu-value-<slug>` for a
-//! value — the English label when the catalog has no message. `menu_path` keeps the English
-//! path.
+//! language, the English label when the catalog has no message. `menu_path` keeps the
+//! English path.
 
 use acas_expr::parser::{ImplicitMul, InputMode};
-use acas_i18n::Lang;
 use acas_session::{AngleUnit, Domain, SessionSettings};
 
 use crate::action::Action;
 use crate::form;
 use crate::registry::Registry;
-use crate::spec::CommandId;
+use crate::spec::{CommandId, message_id};
 
 /// One value a Session submenu offers: its label and the setting picking it sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -360,27 +356,26 @@ impl Registry {
     /// message. The caller greys the items whose command is not available yet
     /// ([`Registry::is_available`]).
     pub fn menus(&self) -> Vec<Menu> {
-        let lang = self.lang();
         // The mnemonic letters the menu titles processed took, in bar order.
         let mut taken = Vec::new();
         MENUS
             .iter()
             .map(|(title, items)| {
-                let title = acas_i18n::text_or(lang, &format!("menu-title-{}", slug(title)), title);
+                let title = self.catalog_text(&format!("menu-title-{}", slug(title)), title);
                 let mnemonic = title_mnemonic(&title, &mut taken);
                 // The mnemonic letters the items processed took in this menu.
                 let mut used = Vec::new();
                 let items = items
                     .iter()
                     .map(|(label, command, values)| {
-                        let label = item_text(lang, label, command);
+                        let label = self.item_text(label, command);
                         MenuItem {
                             mnemonic: self.item_mnemonic(&label, command, &mut used),
                             label,
                             command: CommandId::new(*command),
                             values: values
                                 .iter()
-                                .map(|(label, value)| (value_text(lang, label, value), *value))
+                                .map(|(label, value)| (self.value_text(label, value), *value))
                                 .collect(),
                         }
                     })
@@ -418,36 +413,42 @@ impl Registry {
         used.push(mnemonic);
         mnemonic
     }
+
+    /// The catalog's text for the message `id` in the registry's language, else the English
+    /// `english`.
+    fn catalog_text(&self, id: &str, english: &str) -> String {
+        acas_i18n::text_or(self.lang(), id, english)
+    }
+
+    /// The label of the menu item `(label, command)`: the message `menu-<command id>` with `.`
+    /// written `-`, or `menu-area-<slug>` for a submenu parent without a command; the English
+    /// `label` when the catalog has no message.
+    fn item_text(&self, label: &str, command: &str) -> String {
+        let id = if command.is_empty() {
+            format!("menu-area-{}", slug(label))
+        } else {
+            message_id("menu-", command)
+        };
+        self.catalog_text(&id, label)
+    }
+
+    /// The label of a submenu value: `menu-library-<topic>` for a library topic,
+    /// `menu-demo-<demo>` for a demo, `menu-value-<slug>` for a setting; the English `label`
+    /// when the catalog has no message.
+    fn value_text(&self, label: &str, value: &MenuValue) -> String {
+        let id = match value {
+            MenuValue::Library(topic) => format!("menu-library-{topic}"),
+            MenuValue::Demo(demo) => format!("menu-demo-{demo}"),
+            MenuValue::Setting(_) => format!("menu-value-{}", slug(label)),
+        };
+        self.catalog_text(&id, label)
+    }
 }
 
 /// The slug of an English label for a message id: lowercased, with spaces written `-`
 /// (`Numbers and finance` → `numbers-and-finance`).
 fn slug(label: &str) -> String {
     label.to_lowercase().replace(' ', "-")
-}
-
-/// The label of the menu item `(label, command)` in `lang`: the message `menu-<command id>`
-/// with `.` written `-`, or `menu-area-<slug>` for a submenu parent without a command; the
-/// English `label` when the catalog has no message.
-fn item_text(lang: Lang, label: &str, command: &str) -> String {
-    let id = if command.is_empty() {
-        format!("menu-area-{}", slug(label))
-    } else {
-        format!("menu-{}", command.replace('.', "-"))
-    };
-    acas_i18n::text_or(lang, &id, label)
-}
-
-/// The label of a submenu value in `lang`: `menu-library-<topic>` for a library topic,
-/// `menu-demo-<demo>` for a demo, `menu-value-<slug>` for a setting; the English `label`
-/// when the catalog has no message.
-fn value_text(lang: Lang, label: &str, value: &MenuValue) -> String {
-    let id = match value {
-        MenuValue::Library(topic) => format!("menu-library-{topic}"),
-        MenuValue::Demo(demo) => format!("menu-demo-{demo}"),
-        MenuValue::Setting(_) => format!("menu-value-{}", slug(label)),
-    };
-    acas_i18n::text_or(lang, &id, label)
 }
 
 /// The mnemonic of a menu title: the first ASCII letter of its lowercased text that no

@@ -128,20 +128,21 @@ fn is_candidate(spec: &CommandSpec, mode: Mode) -> bool {
                 .any(|prefix| spec.id.as_str().starts_with(prefix)))
 }
 
-/// The match of the folded `query` against `spec`, as `(class, rank)`: class 0 for a match
-/// on the translated title, 1 for a match on the English name alone — a title match of any
-/// rank sorts before an English-only match — and rank 0 for a prefix, 1 for a word start,
-/// 2 for a subsequence.
+/// The match of the folded `query` against `spec` as `(class, rank)`: class 0 for the title
+/// (the English name when untranslated), 1 for the English name alone; rank 0 a prefix, 1 a
+/// word start, 2 a subsequence — see [`Registry::palette_matches`] for the ordering.
 fn match_rank(query: &str, spec: &CommandSpec) -> Option<(usize, usize)> {
-    if let Some(rank) = rank(query, &fold(spec.title())) {
-        return Some((0, rank));
+    match &spec.title {
+        Some(title) => rank(query, &fold(title))
+            .map(|rank| (0, rank))
+            .or_else(|| rank(query, &fold(&spec.name)).map(|rank| (1, rank))),
+        // No translation: the title is the English name, so one pass decides the match.
+        None => rank(query, &fold(&spec.name)).map(|rank| (0, rank)),
     }
-    rank(query, &fold(&spec.name)).map(|rank| (1, rank))
 }
 
-/// `text` lowercased, with the Spanish accented letters folded to plain ones — `á` → `a`,
-/// `é` → `e`, `í` → `i`, `ó` → `o`, `ú` and `ü` → `u`, `ñ` → `n` — so a query matches a
-/// name whatever its case or accents (`LÍMITE` and `limite` both read `limite`).
+/// `text` lowercased, with the Spanish accented letters folded to plain ones, so a query
+/// matches a name whatever its case or accents (`LÍMITE` and `limite` both read `limite`).
 fn fold(text: &str) -> String {
     text.chars()
         .flat_map(char::to_lowercase)

@@ -132,17 +132,17 @@ pub(crate) fn show(
     actions
 }
 
-/// One palette row's button: the
-/// command's title as a selectable label, the chosen row marked. A row whose command is not
-/// available is drawn greyed — its text weak — and a chosen one is outlined in the selection
-/// colour instead of filled with it, so the selection fill does not hide the greyed text.
+/// One palette row's button: the command's title as a selectable label, the chosen row
+/// marked. A row whose command is not available is drawn greyed — its text weak — and a
+/// chosen one is outlined in the selection colour instead of filled with it, so the
+/// selection fill does not hide the greyed text.
 fn row_button<'a>(ui: &egui::Ui, spec: &CommandSpec, selected: bool) -> egui::Button<'a> {
-    let name = if spec.available {
+    let title = if spec.available {
         egui::RichText::new(spec.title())
     } else {
         egui::RichText::new(spec.title()).weak()
     };
-    let button = egui::Button::selectable(selected, name);
+    let button = egui::Button::selectable(selected, title);
     if selected && !spec.available {
         button
             .fill(egui::Color32::TRANSPARENT)

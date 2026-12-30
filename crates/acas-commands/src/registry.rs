@@ -12,6 +12,7 @@ use crate::spec::{
     CommandKind::{self, App, Build, Rewrite},
     CommandSpec,
     Mode::{self, Author, Demo, Form, Help, Home, Menu, Palette, Plot, Select},
+    message_id,
 };
 
 /// Every command the app knows, in a fixed order.
@@ -36,19 +37,23 @@ impl Registry {
         self.lang
     }
 
-    /// This registry with every command's title and summary read from the catalog of `lang`
-    /// — the message `cmd-<id>` with `.` written `-`, its `description` attribute — and the
-    /// language remembered. A message the catalog does not have leaves `None`, so the English
-    /// text shows: English has no such messages, and
-    /// `builtin().localized(Es).localized(En) == builtin()`.
+    /// This registry with its language set to `lang` (see [`Self::set_lang`]).
     pub fn localized(mut self, lang: Lang) -> Self {
+        self.set_lang(lang);
+        self
+    }
+
+    /// Sets the registry's language, reading every command's title and summary from the
+    /// catalog of `lang` — the message `cmd-<id>` with `.` written `-`, its `description`
+    /// attribute. A message the catalog does not have leaves `None`, so the English text
+    /// shows.
+    pub fn set_lang(&mut self, lang: Lang) {
         for spec in &mut self.commands {
-            let id = format!("cmd-{}", spec.id.as_str().replace('.', "-"));
+            let id = message_id("cmd-", spec.id.as_str());
             spec.title = acas_i18n::text(lang, &id);
             spec.summary = acas_i18n::attribute(lang, &id, "description");
         }
         self.lang = lang;
-        self
     }
 
     /// The command with this id.
@@ -64,13 +69,19 @@ impl Registry {
     /// The display name of `id` in the registry's language (the command's
     /// [`CommandSpec::title`]), or `id` itself when the registry does not know it.
     pub fn display_name<'a>(&'a self, id: &'a str) -> &'a str {
-        self.get(id).map_or(id, |c| c.title())
+        self.pick(id, |c| c.title())
     }
 
     /// The English name of `id`, or `id` itself when the registry does not know it — the
     /// name [`update()`](crate::update())'s messages use, in every language.
     pub fn name<'a>(&'a self, id: &'a str) -> &'a str {
-        self.get(id).map_or(id, |c| c.name.as_str())
+        self.pick(id, |c| c.name.as_str())
+    }
+
+    /// The text `f` picks from the command `id`, or `id` itself when the registry does not
+    /// know it.
+    fn pick<'a>(&'a self, id: &'a str, f: impl FnOnce(&'a CommandSpec) -> &'a str) -> &'a str {
+        self.get(id).map_or(id, f)
     }
 
     /// Whether the command `id` can run now: `false`
@@ -87,23 +98,14 @@ impl Registry {
     }
 
     /// This registry with the commands `ids` not available (`UNAVAILABLE_COMMANDS`): greyed in the
-    /// menus and the palette, and refused with `<Name>: not available yet`. The language is
-    /// kept.
-    pub fn with_unavailable(self, ids: &[&str]) -> Self {
-        let lang = self.lang;
-        Self {
-            commands: self
-                .commands
-                .into_iter()
-                .map(|mut spec| {
-                    if ids.contains(&spec.id.as_str()) {
-                        spec.available = false;
-                    }
-                    spec
-                })
-                .collect(),
-            lang,
+    /// menus and the palette, and refused with `<Name>: not available yet`.
+    pub fn with_unavailable(mut self, ids: &[&str]) -> Self {
+        for spec in &mut self.commands {
+            if ids.contains(&spec.id.as_str()) {
+                spec.available = false;
+            }
         }
+        self
     }
 
     /// The registry with every choice option the engine does not support left out.
