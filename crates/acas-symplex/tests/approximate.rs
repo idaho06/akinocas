@@ -222,3 +222,15 @@ fn a_numeric_integral_counts_every_narrow_part_of_its_integrand() {
     let text = "int(e^(-(x - 64)^2/2)/sqrt(2*pi) + e^(-x^2/2)/sqrt(2*pi), x, -inf, inf)";
     assert_eq!(print_canonical(&approximate_expr(text, 10)), "2");
 }
+
+#[test]
+fn an_integral_with_no_certain_numeric_value_says_so() {
+    let result = run("int(atanh(x)/x, x, 0, 1)", 10);
+    let Err(EngineError::Math(message)) = result else {
+        panic!("{result:?}");
+    };
+    assert_eq!(
+        message,
+        "no reliable numeric value for this integral; try rewriting the integrand"
+    );
+}
