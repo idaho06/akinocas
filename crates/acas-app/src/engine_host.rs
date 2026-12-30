@@ -14,6 +14,7 @@ use std::thread;
 
 use acas_commands::JobId;
 use acas_engine::{CancelToken, Engine, EngineError, EngineRequest, EngineResponse, run_ordered};
+use acas_i18n::Lang;
 use eframe::egui;
 
 use crate::status::JobClock;
@@ -123,9 +124,9 @@ impl EngineHost {
         &self.requests
     }
 
-    /// The status line's time part's text, if there is one (see [`JobClock::text`]).
-    pub(crate) fn time_text(&self) -> Option<String> {
-        self.clock.text()
+    /// The status line's time part's text in `lang`, if there is one (see [`JobClock::text`]).
+    pub(crate) fn time_text(&self, lang: Lang) -> Option<String> {
+        self.clock.text(lang)
     }
 
     /// Sets the cancel token of a job sent earlier; a no-op for a job that is not pending.

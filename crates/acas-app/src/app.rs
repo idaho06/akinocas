@@ -511,8 +511,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // The menu bar:
         // declared first, as the window's top panel.
         let menu_panel = egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &menus));
+        // The interface language of the frame's fixed texts, read once so every panel drawn
+        // below agrees with the menu bar's data, cloned above.
+        let lang = self.state.lang();
         let status = self.state.status_line(&self.registry);
-        let time = self.host.time_text();
+        let time = self.host.time_text(lang);
         let math_size = self.math_size();
         let style = acas_commands::display_style(
             self.state.session.settings(),
@@ -537,8 +540,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 crate::author::show(
                     &self.state.author,
                     &self.state.session,
-                    (self.state.mode == Mode::Author)
-                        .then(|| crate::author::hint(self.state.editing.is_some())),
+                    crate::author::Texts::new(
+                        lang,
+                        self.state.mode == Mode::Author,
+                        self.state.editing.is_some(),
+                    ),
                     &mut self.preview,
                     &mut self.error_mark,
                     &mut painter,
@@ -562,7 +568,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // drawing and dispatched after the panels, as the form panel's are.
         let demo_actions = if let DemoStatus::Playing(playback) = &self.state.demo {
             egui::Panel::bottom("demo")
-                .show(ui, |ui| crate::demo::show(playback, ui))
+                .show(ui, |ui| crate::demo::show(playback, lang, ui))
                 .inner
         } else {
             Vec::new()
@@ -600,7 +606,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let welcome_size = self.state.prefs.math_size as f32;
         let central = egui::CentralPanel::default().show(ui, |ui| {
             if welcome {
-                crate::welcome::show(ui, welcome_font, welcome_size);
+                crate::welcome::show(ui, welcome_font, welcome_size, lang);
                 Vec::new()
             } else {
                 crate::entries::show(
@@ -812,7 +818,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 Effect::ChooseFile(request) => {
                     if self.dialog.is_none() {
                         if let Some(chooser) = self.chooser.as_mut() {
-                            chooser.start(&request, ctx);
+                            chooser.start(&request, self.state.lang(), ctx);
                             self.dialog = Some(request.purpose);
                         } else {
                             follow_ups.push(Action::FileChosen(request.purpose, None));

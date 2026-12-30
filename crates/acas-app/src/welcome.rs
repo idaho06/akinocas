@@ -1,10 +1,11 @@
 //! The welcome screen: when the app starts without a session
-//! file, the entry list's space shows a welcome text — the app name and version big and
-//! centered, the copyright, the license, the main libraries with their licenses (symplex, the
-//! CAS engine, first) and a dedication — set in the configured math font. Any first user
-//! action (a key, a click, a wheel step) dismisses it; [`crate::app::AkinoApp`] clears the flag
-//! when it sees such an event.
+//! file, the entry list's space shows a welcome text in the interface language — the app name
+//! and version big and centered, the copyright, the license, the main libraries with their
+//! licenses (symplex, the CAS engine, first) and a dedication — set in the configured math
+//! font. Any first user action (a key, a click, a wheel step) dismisses it; [`crate::app::AkinoApp`]
+//! clears the flag when it sees such an event.
 
+use acas_i18n::Lang;
 use eframe::egui;
 
 /// One line of the welcome screen: its text and its size as a multiple of the math size (the
@@ -77,25 +78,40 @@ fn link(text: impl Into<String>, url: &str, scale: f32) -> WelcomeLine {
     }
 }
 
-/// The welcome screen's lines, in order: the name (biggest) and the version, the copyright,
-/// the repository link and the license, the libraries, the bundled fonts a bit separated, and
-/// the dedication.
-pub fn lines() -> Vec<WelcomeLine> {
+/// The welcome screen's lines in `lang`, in order: the name (biggest) and the version, the
+/// copyright, the repository link and the license, the libraries, the bundled fonts a bit
+/// separated, and the dedication. The version line and the two headings are the
+/// `app-version`, `app-built-with` and `app-bundled-fonts` messages; product names, licences,
+/// the copyright, the link and the dedication do not follow the language.
+pub fn lines(lang: Lang) -> Vec<WelcomeLine> {
     let mut lines = vec![
         line("AkinoCAS", 2.5),
-        line(format!("Version {}", env!("CARGO_PKG_VERSION")), 1.6),
+        line(
+            acas_i18n::format(
+                lang,
+                "app-version",
+                &[("version", env!("CARGO_PKG_VERSION"))],
+            ),
+            1.6,
+        ),
         line("", 1.0),
         line(COPYRIGHT, 1.0),
         link(REPO, REPO, 1.0),
         line(LICENSE, 1.0),
         line("", 1.0),
-        line("Built with:", 1.0),
+        line(
+            acas_i18n::text_or(lang, "app-built-with", "Built with:"),
+            1.0,
+        ),
     ];
     for (name, license) in libraries() {
         lines.push(line(format!("{name} — {license}"), LIST_SCALE));
     }
     lines.push(line("", 1.5));
-    lines.push(line("Bundled fonts:", 1.0));
+    lines.push(line(
+        acas_i18n::text_or(lang, "app-bundled-fonts", "Bundled fonts:"),
+        1.0,
+    ));
     for (name, license) in bundled_fonts() {
         lines.push(line(format!("{name} — {license}"), LIST_SCALE));
     }
@@ -104,10 +120,10 @@ pub fn lines() -> Vec<WelcomeLine> {
     lines
 }
 
-/// Draws the welcome screen into `ui` (the entry list's central panel): every line centered,
-/// in the math font `font_name` at `math_size * line.scale` points, in a vertical scroll area
-/// for small windows.
-pub(crate) fn show(ui: &mut egui::Ui, font_name: &'static str, math_size: f32) {
+/// Draws the welcome screen into `ui` (the entry list's central panel): every line of
+/// [`lines`] in `lang` centered, in the math font `font_name` at `math_size * line.scale`
+/// points, in a vertical scroll area for small windows.
+pub(crate) fn show(ui: &mut egui::Ui, font_name: &'static str, math_size: f32, lang: Lang) {
     let family = egui::FontFamily::Name(font_name.into());
     egui::ScrollArea::vertical()
         .id_salt("welcome")
@@ -115,7 +131,7 @@ pub(crate) fn show(ui: &mut egui::Ui, font_name: &'static str, math_size: f32) {
         .show(ui, |ui| {
             ui.add_space(ui.available_height() * 0.08);
             ui.vertical_centered(|ui| {
-                for line in lines() {
+                for line in lines(lang) {
                     if line.text.is_empty() {
                         ui.add_space(math_size * 0.5 * line.scale);
                     } else {
