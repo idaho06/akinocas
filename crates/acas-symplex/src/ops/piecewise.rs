@@ -226,9 +226,8 @@ pub(crate) fn resolve_piecewise(
 /// left. A call with no default value, a default that is no `piecewise` call, and a default
 /// whose cases repeat no condition are returned unchanged.
 pub(crate) fn collapse_repeated_default(node: Expr) -> Expr {
-    let (head, args) = match &node {
-        Expr::Node(head, args) => (head, args),
-        _ => return node,
+    let Expr::Node(head, args) = &node else {
+        return node;
     };
     let (pairs, otherwise) = args.as_chunks::<2>();
     let [default] = otherwise else {
@@ -263,11 +262,8 @@ pub(crate) fn collapse_repeated_default(node: Expr) -> Expr {
         kept.extend(inner_otherwise.iter().cloned());
         Expr::Node(inner_head.clone(), kept)
     };
-    let mut args = Vec::with_capacity(pairs.len() * 2 + 1);
-    for [value, condition] in pairs {
-        args.push(value.clone());
-        args.push(condition.clone());
-    }
-    args.push(default);
-    Expr::Node(head.clone(), args)
+    // The default is the last argument; the pairs before it stay as they are.
+    let mut rebuilt = args[..args.len() - 1].to_vec();
+    rebuilt.push(default);
+    Expr::Node(head.clone(), rebuilt)
 }
