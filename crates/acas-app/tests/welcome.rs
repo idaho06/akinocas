@@ -12,7 +12,7 @@ use std::fs;
 use acas_app::app::AkinoApp;
 use acas_app::config::{ConfigDir, PREFERENCES};
 use acas_app::welcome;
-use acas_commands::Mode;
+use acas_commands::{Lang, Mode};
 use acas_expr::build::*;
 use acas_session::{Provenance, Session};
 use eframe::egui::{
@@ -49,13 +49,24 @@ fn galley_of(h: &App, text: &str) -> Option<std::sync::Arc<eframe::egui::text::G
 
 // ---------------------------------------------------------------- the content
 
+#[test]
+fn the_welcome_screen_follows_the_language() {
+    let lines = welcome::lines(Lang::Es);
+    let has = |text: String| lines.iter().any(|l| l.text == text);
+    assert!(has(format!("Versión {}", env!("CARGO_PKG_VERSION"))));
+    assert!(has("Hecho con:".into()));
+    assert!(has("Fuentes incluidas:".into()));
+    assert!(has("AkinoCAS".into()));
+    assert_eq!(lines.len(), welcome::lines(Lang::En).len());
+}
+
 /// The copyright line as `welcome.rs` spells it: `©` (U+00A9) followed by the variation
 /// selector U+FE0E — written as escapes so the invisible selector is explicit.
 const COPYRIGHT: &str = "Copyright \u{A9}\u{FE0E} 2026 César (Idaho06) Rodríguez Moreno";
 
 #[test]
 fn the_content_names_the_app_its_version_copyright_license_and_dedication() {
-    let lines = welcome::lines();
+    let lines = welcome::lines(Lang::En);
     let has = |text: &str| lines.iter().any(|l| l.text == text);
     assert!(has("AkinoCAS"), "the app name");
     assert!(
@@ -75,7 +86,7 @@ fn the_content_names_the_app_its_version_copyright_license_and_dedication() {
 
 #[test]
 fn the_repository_link_sits_between_the_copyright_and_the_license() {
-    let lines = welcome::lines();
+    let lines = welcome::lines(Lang::En);
     let position = |text: &str| lines.iter().position(|l| l.text == text);
     let copyright = position(COPYRIGHT).expect("copyright");
     let license = lines
@@ -117,7 +128,7 @@ fn symplex_is_the_first_library_and_every_library_names_its_license() {
         }
     }
     // The welcome lists every library it names.
-    let lines = welcome::lines();
+    let lines = welcome::lines(Lang::En);
     for (name, license) in libraries {
         assert!(
             lines
@@ -130,7 +141,7 @@ fn symplex_is_the_first_library_and_every_library_names_its_license() {
 
 #[test]
 fn the_bundled_fonts_are_a_separate_smaller_list_after_the_libraries() {
-    let lines = welcome::lines();
+    let lines = welcome::lines(Lang::En);
     let fonts = welcome::bundled_fonts();
     for (name, license) in fonts {
         assert!(!license.is_empty(), "{name} has no license");
@@ -166,7 +177,7 @@ fn the_bundled_fonts_are_a_separate_smaller_list_after_the_libraries() {
 
 #[test]
 fn the_name_is_the_biggest_line_and_the_version_comes_second() {
-    let lines = welcome::lines();
+    let lines = welcome::lines(Lang::En);
     let name = lines
         .iter()
         .find(|l| l.text == "AkinoCAS")
