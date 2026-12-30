@@ -59,7 +59,7 @@ use acas_expr::parse_canonical;
 use acas_i18n::Lang;
 use std::path::{Path, PathBuf};
 
-use acas_session::{FileError, LoadPart, LoadProblem, PlotView, Session, Unreadable};
+use acas_session::{LoadPart, LoadProblem, PlotView, Session, Unreadable};
 
 use crate::demo::DemoStatus;
 use crate::effect::Effect;
@@ -296,7 +296,7 @@ pub(crate) fn read(state: &mut AppState, path: PathBuf, text: &str) -> Vec<Effec
         Err(error) => {
             match Session::from_json_with(text, Unreadable::KeepAsComment) {
                 Ok((_, problems)) => ask(state, path, text, &problems),
-                Err(_) => state.error(open_failed(state, &error)),
+                Err(_) => state.error(localize::open_failed(state.lang(), &error)),
             }
             Vec::new()
         }
@@ -698,7 +698,7 @@ fn submit_question(state: &mut AppState, form: FormState) -> Vec<Effect> {
             effects
         }
         Err(error) => {
-            state.error(open_failed(state, &error));
+            state.error(localize::open_failed(state.lang(), &error));
             Vec::new()
         }
     }
@@ -813,14 +813,4 @@ fn listed(lang: Lang, problem: &LoadProblem) -> String {
         text.push('…');
     }
     format!("{place}  {text}  {}", reason(lang, problem))
-}
-
-/// `Open: <reason>` in the interface language.
-fn open_failed(state: &AppState, error: &FileError) -> String {
-    let reason = &localize::file_error(state.lang(), error);
-    state.trf(
-        "msg-open-failed",
-        &[("reason", reason)],
-        &format!("Open: {reason}"),
-    )
 }

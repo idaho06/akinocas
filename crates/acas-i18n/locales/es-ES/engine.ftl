@@ -89,7 +89,6 @@ msg-engine-not-occur = { $unknown } no aparece en la ecuación
 msg-engine-number-too-large = número demasiado grande: la potencia de diez está limitada a ±{ $max }
 msg-engine-objective-linear = { $name }: el objetivo debe ser lineal en las incógnitas y con coeficientes racionales
 msg-engine-one-equation = la resolución general admite una sola ecuación; usa Resolver
-msg-engine-or = { $first } o { $second }
 msg-engine-periodic = ecuación periódica: solo se muestran sus soluciones principales; prueba Resolución general
 msg-engine-pole = el integrando no está definido en { $var_name } = { $points }, dentro del intervalo
 msg-engine-power-of-ten = el resultado necesita una potencia de diez mayor que ±{ $max }

@@ -497,6 +497,11 @@ pub fn shown_label(lang: Lang, field: &FormField) -> String {
     acas_i18n::text_or(lang, &format!("label-{}", slug(&field.label)), &field.label)
 }
 
+/// The id of the message that says the choice `label`.
+pub(crate) fn choice_id(label: &str) -> String {
+    format!("choice-{}", slug(label))
+}
+
 /// The label and letter `option` shows in `lang` on `field`: the catalog's `choice-<slug>`
 /// message for its English label and that message's `.key` attribute, else the option's own
 /// label and letter. A message and its key translate together or not at all, so a shown letter
@@ -505,7 +510,7 @@ pub fn shown_option(lang: Lang, field: &FormField, option: &ChoiceOption) -> (St
     if user_named(field) {
         return (option.label.clone(), option.letter);
     }
-    let id = format!("choice-{}", slug(&option.label));
+    let id = choice_id(&option.label);
     let key = acas_i18n::attribute(lang, &id, "key").and_then(|key| single_char(&key));
     match (acas_i18n::text(lang, &id), key) {
         (Some(label), Some(letter)) => (label, letter),

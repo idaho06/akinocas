@@ -1147,7 +1147,7 @@ fn put_back_and_append(
 }
 
 /// An engine text in the window's language.
-fn rendered(state: &AppState, text: Option<Text>) -> Option<String> {
+pub(crate) fn rendered(state: &AppState, text: Option<Text>) -> Option<String> {
     text.map(|text| text.render(state.lang()))
 }
 

@@ -40,7 +40,7 @@ use crate::spec::{ArgKind, CommandId, CommandKind, CommandSpec, Mode};
 use crate::state::AppState;
 use crate::update::{
     append_authored, apply_command, enter_mode, leave_mode, not_available, refusal_message,
-    refuse_if_busy,
+    refuse_if_busy, unknown_command,
 };
 
 /// The embedded demo sources, one per demo, in catalog order; each file is named after its
@@ -773,11 +773,7 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     };
     let Some(spec) = registry.get(id.as_str()) else {
         // The catalog validates the id; the check stays as a defense.
-        state.error(state.trf(
-            "msg-unknown-command",
-            &[("id", id.as_str())],
-            &format!("unknown command {}", id.as_str()),
-        ));
+        state.error(unknown_command(state, id.as_str()));
         step_failed(state);
         return Vec::new();
     };

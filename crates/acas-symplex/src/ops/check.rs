@@ -40,6 +40,11 @@ fn could_not_decide() -> Text {
 /// The note for a relation between infinities that no comparison of values decides.
 const INFINITE: &str = "both sides are infinite";
 
+/// The note that both sides are infinite.
+fn infinite_note() -> Text {
+    Text::new("msg-engine-check-infinite", INFINITE)
+}
+
 /// A relation's solution set in one variable, as a function pointer (see [`by_range`]).
 type SetSolver = fn(&Ex, &Ex) -> SetEx;
 
@@ -172,10 +177,7 @@ fn check_eq(
         return Ok(Verdict::Undecided(undefined_note()));
     };
     if incomparable(&lhs_ex, &rhs_ex) {
-        return Ok(Verdict::Undecided(Text::new(
-            "msg-engine-check-infinite",
-            INFINITE,
-        )));
+        return Ok(Verdict::Undecided(infinite_note()));
     }
     let difference = lhs_ex.clone() - rhs_ex.clone();
     let equal = lhs_ex.equals(&rhs_ex);
@@ -287,10 +289,7 @@ fn check_ne(
         return Ok(Verdict::Undecided(undefined_note()));
     };
     if incomparable(&lhs_ex, &rhs_ex) {
-        return Ok(Verdict::Undecided(Text::new(
-            "msg-engine-check-infinite",
-            INFINITE,
-        )));
+        return Ok(Verdict::Undecided(infinite_note()));
     }
     if has_free_variable(expr) {
         return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, ctx, settings));
@@ -329,10 +328,7 @@ fn check_order(
         return Ok(Verdict::Undecided(undefined_note()));
     };
     if incomparable(&lhs_ex, &rhs_ex) {
-        return Ok(Verdict::Undecided(Text::new(
-            "msg-engine-check-infinite",
-            INFINITE,
-        )));
+        return Ok(Verdict::Undecided(infinite_note()));
     }
     if has_free_variable(expr) {
         return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, ctx, settings));

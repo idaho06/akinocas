@@ -431,16 +431,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 && let Action::FileRead(_, text) = &answer
                 && let Err(error) = Session::from_json(text)
             {
-                let reason = localize::file_error(self.state.lang(), &error);
-                answer = Action::Notice(
-                    MessageKind::Error,
-                    acas_i18n::format_or(
-                        self.state.lang(),
-                        "msg-open-failed",
-                        &[("reason", &reason)],
-                        &format!("Open: {reason}"),
-                    ),
-                );
+                let refusal = localize::open_failed(self.state.lang(), &error);
+                answer = Action::Notice(MessageKind::Error, refusal);
             }
             self.dispatch(ctx, answer);
         }

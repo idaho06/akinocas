@@ -376,7 +376,7 @@ fn format_special_warning(
                 .map(|condition| format!("{} = 0", print_canonical(&present(back(condition)))))
                 .map(Text::plain)
                 .reduce(|first, second| {
-                    Text::new("msg-engine-or", format!("{first} or {second}"))
+                    Text::new("msg-or", format!("{first} or {second}"))
                         .arg("first", first)
                         .arg("second", second)
                 })

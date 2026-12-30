@@ -150,16 +150,19 @@ fn draw(
         .is_none_or(|(cached_kind, cached_lang, _)| *cached_kind != kind || *cached_lang != lang)
     {
         // The library page is built in the language; the others are translated once built.
-        let mut built = match kind {
+        let built = match kind {
             HelpKind::Library => library_page_in(lang),
-            _ => localize::page(acas_keys::help::page(kind, registry, keymap), lang),
-        };
-        // The syntax page's details are rule ids, which mean nothing in the window.
-        if kind == HelpKind::Syntax {
-            for row in built.sections.iter_mut().flat_map(|s| &mut s.rows) {
-                row.detail.clear();
+            _ => {
+                let mut page = acas_keys::help::page(kind, registry, keymap);
+                // The syntax page's details are rule ids, which mean nothing in the window.
+                if kind == HelpKind::Syntax {
+                    for row in page.sections.iter_mut().flat_map(|s| &mut s.rows) {
+                        row.detail.clear();
+                    }
+                }
+                localize::page(page, lang)
             }
-        }
+        };
         pane.page = Some((kind, lang, built));
     }
     let Some((_, _, page)) = pane.page.as_ref() else {

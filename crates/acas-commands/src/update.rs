@@ -743,7 +743,7 @@ pub(crate) fn refusal_message(
 }
 
 /// The message for a command id the registry does not know.
-fn unknown_command(state: &AppState, id: &str) -> String {
+pub(crate) fn unknown_command(state: &AppState, id: &str) -> String {
     state.trf(
         "msg-unknown-command",
         &[("id", id)],
@@ -1353,7 +1353,7 @@ fn zoom(state: &mut AppState, delta: i32) {
 fn cycle_theme(state: &mut AppState) -> Vec<Effect> {
     state.prefs.theme = state.prefs.theme.next();
     let theme = state.prefs.theme.name();
-    let shown = state.tr(&format!("choice-{}", theme.to_lowercase()), theme);
+    let shown = state.tr(&form::choice_id(theme), theme);
     state.info(state.trf(
         "msg-theme",
         &[("theme", &shown)],

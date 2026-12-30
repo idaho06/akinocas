@@ -97,7 +97,7 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
         .iter()
         .find(|(_, value, _)| *value == precision)
         .map_or("Exact", |(label, _, _)| *label);
-    let shown = state.tr(&format!("choice-{}", label.to_lowercase()), label);
+    let shown = state.tr(&form::choice_id(label), label);
     let digits_text = match digits {
         Some(n) => acas_i18n::format_count_or(
             state.lang(),

@@ -166,10 +166,7 @@ pub(crate) fn add_simplified(
     {
         Ok(targets) => {
             let _ = add_targets(state, targets, source, scope);
-            state.show_engine_note(
-                note.map(|note| note.render(state.lang())),
-                warning.map(|warning| warning.render(state.lang())),
-            );
+            state.show_engine_note(run::rendered(state, note), run::rendered(state, warning));
         }
         Err(error) => state.error(run::plot_message(state, &error)),
     }

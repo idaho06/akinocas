@@ -262,6 +262,18 @@ pub fn file_error(lang: Lang, error: &FileError) -> String {
     }
 }
 
+/// `Open: <why>`, the refusal of a session file that cannot be read.
+#[must_use]
+pub fn open_failed(lang: Lang, error: &FileError) -> String {
+    let reason = file_error(lang, error);
+    format_or(
+        lang,
+        "msg-open-failed",
+        &[("reason", &reason)],
+        &format!("Open: {reason}"),
+    )
+}
+
 /// A help page in `lang`: its title, headings, descriptions and each row's label and detail,
 /// found by their English. The typed text of a row, and whatever has no translation, stay.
 pub fn page(mut page: HelpPage, lang: Lang) -> HelpPage {

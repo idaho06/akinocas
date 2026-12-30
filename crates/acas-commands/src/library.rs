@@ -252,9 +252,7 @@ fn load_in<'t>(state: &mut AppState, topic: &'t Topic, lang: Lang) -> Result<Loa
         match item {
             Item::Comment(text) => bodies.push(Body::Comment(text.clone())),
             Item::Entry { expr, .. } => {
-                if holds(&state.session, expr)
-                    .map_err(|clash| clash.message(lang, &title_in(lang, topic)))?
-                {
+                if holds(&state.session, expr).map_err(|clash| clash.message(lang, &topic.title))? {
                     present.push(item);
                 } else {
                     fresh.push((bodies.len(), item));
