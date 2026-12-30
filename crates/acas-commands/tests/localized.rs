@@ -111,8 +111,33 @@ fn messages_from_update_stay_english() {
         &spanish(),
         Action::Run(CommandId::new("algebra.simplify")),
     );
+    update(
+        &mut state,
+        &spanish(),
+        Action::Run(CommandId::new("form.submit")),
+    );
     let text = state.status_text(&spanish());
     assert!(text.starts_with("Simplify:"), "{text}");
+}
+
+#[test]
+fn the_status_line_names_an_entrys_command_in_spanish() {
+    let mut state = AppState::new();
+    let expr = acas_expr::parser::parse("x", &state.session.parse_context()).expect("parses");
+    let id = state.session.append(
+        expr,
+        None,
+        acas_session::Provenance::Command {
+            command: "calculus.diff".to_owned(),
+            inputs: Vec::new(),
+            selection: None,
+            args: Default::default(),
+            settings: state.session.settings().clone(),
+        },
+    );
+    state.highlight = Some(id);
+    let text = state.status_text(&spanish());
+    assert!(text.starts_with("Derivar("), "{text}");
 }
 
 // ---------------------------------------------------------------- the menus
