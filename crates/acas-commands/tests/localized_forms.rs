@@ -75,6 +75,10 @@ fn every_form() -> Vec<Vec<FormField>> {
         for id in &ids {
             let mut state = with_entry(Lang::En, text);
             state.recent = vec![PathBuf::from("/w/a.acas")];
+            // The recent-files form opens over a saved session only.
+            if id == "session.open_recent" {
+                state.saved_revision = state.session.revision();
+            }
             run(&mut state, id);
             let Some(form) = state.form.as_ref() else {
                 continue;
@@ -217,16 +221,15 @@ fn an_english_letter_the_spanish_form_does_not_show_picks_nothing() {
 }
 
 #[test]
-fn a_spanish_form_runs_the_same_job_as_an_english_one() {
-    let job = |lang: Lang, letter: &str| {
+fn a_spanish_form_appends_the_same_entry_as_an_english_one() {
+    let entry = |lang: Lang, letter: &str| {
         let mut state = with_entry(lang, "1/x");
         run(&mut state, "calculus.limit");
+        // The direction is the last field, so its letter submits the form.
         edit(&mut state, "direction", letter);
-        let effects = run(&mut state, "form.submit");
-        match <[Effect; 1]>::try_from(effects) {
-            Ok([Effect::RunEngine(_, request)]) => request,
-            other => panic!("expected one engine job: {other:?}"),
-        }
+        assert!(state.form.is_none(), "{letter}");
+        let last = state.session.entries().last().expect("an entry");
+        (last.body.clone(), last.provenance.clone())
     };
-    assert_eq!(job(Lang::Es, "i"), job(Lang::En, "l"));
+    assert_eq!(entry(Lang::Es, "i"), entry(Lang::En, "l"));
 }
