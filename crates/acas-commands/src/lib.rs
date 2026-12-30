@@ -46,7 +46,7 @@ pub use files::{FilePurpose, FileRequest, RECENT_LIMIT, remember};
 pub use form::{FieldKind, FormField, FormState};
 pub use help::{
     HelpKind, HelpPage, HelpRow, HelpScroll, HelpSection, author_sections, functions_page,
-    library_page, syntax_page,
+    library_page, library_page_in, syntax_page,
 };
 pub use library::{Item, Library, Topic};
 pub use mcp::{McpOp, McpReply, McpRequest, McpRequestKind, ParsedForms, ReplyTx};

@@ -12,8 +12,8 @@
 //! `Effect::ScrollHelp` steps are collected in [`HelpPane::pending`] and applied to the scroll
 //! offset on the next draw.
 
-use acas_commands::localize;
 use acas_commands::{AppState, HelpKind, HelpPage, HelpScroll, Lang, Registry};
+use acas_commands::{library_page_in, localize};
 use acas_keys::KeyMap;
 use acas_session::PanePlace;
 use eframe::egui;
@@ -149,8 +149,12 @@ fn draw(
         .as_ref()
         .is_none_or(|(cached_kind, cached_lang, _)| *cached_kind != kind || *cached_lang != lang)
     {
-        let built = acas_keys::help::page(kind, registry, keymap);
-        pane.page = Some((kind, lang, localize::page(built, lang)));
+        // The library page is built in the language; the others are translated once built.
+        let built = match kind {
+            HelpKind::Library => library_page_in(lang),
+            _ => localize::page(acas_keys::help::page(kind, registry, keymap), lang),
+        };
+        pane.page = Some((kind, lang, built));
     }
     let Some((_, _, page)) = pane.page.as_ref() else {
         return;

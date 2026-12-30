@@ -22,10 +22,7 @@ fn every_topic_reads_in_spanish() {
                         left.push(en.clone());
                     }
                 }
-                (
-                    Item::Entry { doc: en_doc, .. },
-                    Item::Entry { doc: es_doc, .. },
-                ) => {
+                (Item::Entry { doc: en_doc, .. }, Item::Entry { doc: es_doc, .. }) => {
                     if en_doc == es_doc {
                         left.push(en_doc.clone());
                     }
@@ -57,7 +54,10 @@ fn the_library_page_reads_in_spanish() {
     assert_eq!(spanish.title, "Biblioteca");
     assert_eq!(spanish.sections.len(), english.sections.len());
     assert!(
-        spanish.sections.iter().any(|section| section.heading == "Geometría ▸ Triángulos"),
+        spanish
+            .sections
+            .iter()
+            .any(|section| section.heading == "Geometría ▸ Triángulos"),
         "{:?}",
         spanish.sections.first().map(|section| &section.heading)
     );

@@ -177,6 +177,30 @@ impl Library {
     }
 }
 
+impl Topic {
+    /// The topic in `lang`: its title, description, comments and each definition's sentence.
+    /// The area, which names the topic's menu, and what runs stay.
+    #[must_use]
+    pub fn localized(&self, lang: Lang) -> Topic {
+        let mut topic = self.clone();
+        if lang == Lang::En {
+            return topic;
+        }
+        let translate = |english: &mut String| {
+            *english = acas_i18n::text_or(lang, &acas_i18n::prose_id("library", english), english);
+        };
+        topic.title = title_in(lang, self);
+        translate(&mut topic.description);
+        for item in &mut topic.items {
+            match item {
+                Item::Comment(text) => translate(text),
+                Item::Entry { doc, .. } => translate(doc),
+            }
+        }
+        topic
+    }
+}
+
 impl Item {
     /// The name a definition or declaration introduces; `None` for a comment.
     pub(crate) fn name(&self) -> Option<&str> {
@@ -328,6 +352,12 @@ impl Clash {
     }
 }
 
+/// The area's name in `lang`: the one its menu shows.
+pub(crate) fn area_in(lang: Lang, area: &str) -> String {
+    let id = format!("menu-area-{}", area.to_lowercase().replace(' ', "-"));
+    acas_i18n::text_or(lang, &id, area)
+}
+
 /// The topic's title in `lang`: the one its menu row shows.
 fn title_in(lang: Lang, topic: &Topic) -> String {
     acas_i18n::text_or(lang, &format!("menu-library-{}", topic.id), &topic.title)
@@ -347,8 +377,9 @@ pub(crate) fn pick(state: &mut AppState, id: &str) {
         ));
     };
     let lang = state.lang();
-    match load_in(state, topic, lang) {
-        Ok(loaded) => state.info(summary(lang, &title_in(lang, topic), &loaded)),
+    let topic = topic.localized(lang);
+    match load_in(state, &topic, lang) {
+        Ok(loaded) => state.info(summary(lang, &topic.title, &loaded)),
         Err(error) => state.error(error),
     }
 }
@@ -819,11 +850,7 @@ fn alias(name: &str) -> Option<&'static [&'static str]> {
 fn topic_paths(lang: Lang, topics: &[&Topic]) -> String {
     let library = acas_i18n::text_or(lang, "menu-title-library", "Library");
     let paths = topics.iter().map(|topic| {
-        let area = acas_i18n::text_or(
-            lang,
-            &format!("menu-area-{}", topic.area.to_lowercase().replace(' ', "-")),
-            &topic.area,
-        );
+        let area = area_in(lang, &topic.area);
         format!("{library} ▸ {area} ▸ {}", title_in(lang, topic))
     });
     or_list(lang, paths)
