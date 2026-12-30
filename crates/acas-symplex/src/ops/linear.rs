@@ -18,7 +18,7 @@ use symplex::polytope::{HalfSpace, Polytope};
 use crate::context::{declare, math, new_context, to_ex};
 
 use super::declared::Declared;
-use super::solve::{ne_refusal, vector_pairs};
+use super::solve::{Shape, ne_refusal, vector_pairs};
 
 /// The refusal of a system that is not linear with rational coefficients in the unknowns.
 pub(crate) const LINEAR_REFUSAL: &str = "only linear inequalities with rational coefficients \
@@ -194,7 +194,7 @@ fn relation_constraints(
     pending: &mut Vec<Pending>,
 ) -> Result<(), EngineError> {
     if matches!(l, Expr::Node(Head::Vector, _)) || matches!(r, Expr::Node(Head::Vector, _)) {
-        for (l, r) in vector_pairs(l, r, "relation")? {
+        for (l, r) in vector_pairs(l, r, Shape::Relation)? {
             relation_constraints(ctx, l, r, head, source, pending)?;
         }
         return Ok(());

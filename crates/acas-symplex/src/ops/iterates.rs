@@ -21,7 +21,7 @@ use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
 use super::lists::{
-    EvalMode, MAX_ELEMENTS, capped_count, evaluate_inner_binders, list_node, reduce_number,
+    EvalMode, MAX_ELEMENTS, Unit, capped_count, evaluate_inner_binders, list_node, reduce_number,
     simplify_one,
 };
 use super::simplify::numeric_value;
@@ -151,7 +151,7 @@ fn step_count(
     if !n.is_integer() || n.numer().sign() == Sign::Minus {
         return Ok(None);
     }
-    Ok(Some(capped_count(n.numer(), name, "step")?))
+    Ok(Some(capped_count(n.numer(), name, Unit::Step)?))
 }
 
 /// The `steps + 1` terms of the iteration that starts at `start`: the simplified `start`, then

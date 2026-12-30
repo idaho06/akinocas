@@ -306,7 +306,7 @@ fn eval_vector(
         // A range that never reaches its bound has no elements.
         return Ok(Some(list_node(Vec::new())));
     }
-    let count = capped_count(&count, "vector", "element")?;
+    let count = capped_count(&count, "vector", Unit::Element)?;
     let Some(body) = evaluate_inner_binders(body, var, settings, warnings) else {
         return Ok(None);
     };
@@ -351,17 +351,23 @@ fn range_len(a: &BigRational, b: &BigRational, step: &BigRational) -> BigInt {
 
 // ---------------------------------------------------------------- helpers
 
-/// A generator's `count` of `unit`s (elements or steps) as a `usize`: an error naming `what`
-/// when it is past [`MAX_ELEMENTS`]. The `Internal` branch cannot happen for a count of at
-/// most the cap.
-pub(crate) fn capped_count(count: &BigInt, what: &str, unit: &str) -> Result<usize, EngineError> {
+/// What a generator counts.
+#[derive(Clone, Copy)]
+pub(crate) enum Unit {
+    Element,
+    Step,
+}
+
+/// A generator's `count` of `unit`s as a `usize`: an error naming `what` when it is past
+/// [`MAX_ELEMENTS`]. The `Internal` branch cannot happen for a count of at most the cap.
+pub(crate) fn capped_count(count: &BigInt, what: &str, unit: Unit) -> Result<usize, EngineError> {
+    let (unit, id) = match unit {
+        Unit::Element => ("element", "msg-engine-too-many-elements"),
+        Unit::Step => ("step", "msg-engine-too-many-steps"),
+    };
     if count > &BigInt::from(MAX_ELEMENTS) {
         let max = MAX_ELEMENTS;
         let english = format!("{what}: more than {max} {unit}s");
-        let id = match unit {
-            "step" => "msg-engine-too-many-steps",
-            _ => "msg-engine-too-many-elements",
-        };
         return Err(EngineError::Unsupported(
             Text::new(id, english)
                 .arg("name", what)

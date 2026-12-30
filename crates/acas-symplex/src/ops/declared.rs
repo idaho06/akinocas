@@ -248,7 +248,7 @@ impl Declared {
     fn words(&self) -> Words {
         match (self.integer, self.range_text()) {
             (true, Some(range)) => Words {
-                preposition: "in",
+                preposition: Preposition::In,
                 outside: text!(
                     "msg-engine-integers-with",
                     "the integers with {range}",
@@ -256,15 +256,15 @@ impl Declared {
                 ),
             },
             (true, None) => Words {
-                preposition: "in",
+                preposition: Preposition::In,
                 outside: text!("msg-engine-integers", "the integers"),
             },
             (false, Some(range)) => Words {
-                preposition: "with",
+                preposition: Preposition::With,
                 outside: Text::plain(range),
             },
             (false, None) => Words {
-                preposition: "in",
+                preposition: Preposition::In,
                 outside: text!("msg-engine-reals", "the real numbers"),
             },
         }
@@ -282,11 +282,37 @@ pub(crate) fn complex_for(settings: &EvalSettings, name: &str) -> bool {
             .any(|a| a.var.as_str() == name && matches!(a.domain, VarDomain::Complex))
 }
 
+/// The preposition of the "No solutions" note.
+#[derive(Clone, Copy)]
+enum Preposition {
+    /// Before a bare range.
+    With,
+    /// Before a named domain.
+    In,
+}
+
+/// Why the equation rules a solution out.
+#[derive(Clone, Copy)]
+enum Reason {
+    Undefined,
+    NotReal,
+}
+
+impl Reason {
+    /// The English words of the reason.
+    fn word(self) -> &'static str {
+        match self {
+            Reason::Undefined => "undefined",
+            Reason::NotReal => "not real",
+        }
+    }
+}
+
 /// The words of the messages: the phrase after "outside" and "against", and the preposition
-/// of the "No solutions" note — "with" for a bare range, "in" for a named domain.
+/// of the "No solutions" note.
 struct Words {
-    /// `with` for a bare range, `in` otherwise.
-    preposition: &'static str,
+    /// [`Preposition::With`] for a bare range.
+    preposition: Preposition,
     /// `x > 0`, `the real numbers`, `the integers with n > 0`, `the declared domains`.
     outside: Text,
 }
@@ -404,8 +430,11 @@ impl LeftOut {
     }
 
     /// The counts of the condition classes with their reasons, in check order.
-    fn by_class(&self) -> [(usize, &'static str); 2] {
-        [(self.undefined, "undefined"), (self.not_real, "not real")]
+    fn by_class(&self) -> [(usize, Reason); 2] {
+        [
+            (self.undefined, Reason::Undefined),
+            (self.not_real, Reason::NotReal),
+        ]
     }
 }
 
@@ -414,15 +443,16 @@ fn plural(count: usize) -> &'static str {
     if count == 1 { "" } else { "s" }
 }
 
-/// `count` solutions left out where the equation is `reason`, `undefined` or `not real`.
-fn left_out_text(count: usize, reason: &str) -> Text {
+/// `count` solutions left out where the equation is `reason`.
+fn left_out_text(count: usize, reason: Reason) -> Text {
     let id = match reason {
-        "undefined" => "msg-engine-left-out-undefined",
-        _ => "msg-engine-left-out-not-real",
+        Reason::Undefined => "msg-engine-left-out-undefined",
+        Reason::NotReal => "msg-engine-left-out-not-real",
     };
     let english = format!(
-        "{count} solution{} left out where the equation is {reason}",
-        plural(count)
+        "{count} solution{} left out where the equation is {}",
+        plural(count),
+        reason.word()
     );
     Text::new(id, english).count(count)
 }
@@ -441,26 +471,36 @@ fn outside_left_out(count: usize, outside: &Text) -> Text {
 /// The note of a declaration that leaves out every solution; `principal` when only the
 /// principal solutions were looked at.
 fn none_declared(words: &Words, principal: bool, count: usize) -> Text {
-    let (head, id) = match (principal, words.preposition) {
-        (false, "with") => ("No solutions", "msg-engine-none-with"),
-        (false, _) => ("No solutions", "msg-engine-none-in"),
-        (true, "with") => ("No principal solutions", "msg-engine-none-principal-with"),
-        (true, _) => ("No principal solutions", "msg-engine-none-principal-in"),
+    let (preposition, plain_id, principal_id) = match words.preposition {
+        Preposition::With => (
+            "with",
+            "msg-engine-none-with",
+            "msg-engine-none-principal-with",
+        ),
+        Preposition::In => ("in", "msg-engine-none-in", "msg-engine-none-principal-in"),
+    };
+    let (head, id) = if principal {
+        ("No principal solutions", principal_id)
+    } else {
+        ("No solutions", plain_id)
     };
     let outside = &words.outside;
-    let english = format!("{head} {} {outside} ({count} left out)", words.preposition);
+    let english = format!("{head} {preposition} {outside} ({count} left out)");
     Text::new(id, english)
         .arg("outside", outside.clone())
         .count(count)
 }
 
 /// The note that every solution was left out where the equation is `reason`.
-fn none_found(count: usize, reason: &str) -> Text {
+fn none_found(count: usize, reason: Reason) -> Text {
     let id = match reason {
-        "undefined" => "msg-engine-none-undefined",
-        _ => "msg-engine-none-not-real",
+        Reason::Undefined => "msg-engine-none-undefined",
+        Reason::NotReal => "msg-engine-none-not-real",
     };
-    let english = format!("No solutions found ({count} left out where the equation is {reason})");
+    let english = format!(
+        "No solutions found ({count} left out where the equation is {})",
+        reason.word()
+    );
     Text::new(id, english).count(count)
 }
 
@@ -560,7 +600,7 @@ pub(crate) fn check_solutions(
     // The messages name no single unknown when two or more are declared.
     let words = if declared.len() >= 2 {
         Some(Words {
-            preposition: "in",
+            preposition: Preposition::In,
             outside: text!("msg-engine-declared-domains", "the declared domains"),
         })
     } else {

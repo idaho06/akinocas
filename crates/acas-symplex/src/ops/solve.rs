@@ -278,45 +278,51 @@ pub(crate) fn is_vector(expr: &Expr) -> bool {
 /// The system of a vector equality `lhs = rhs`: the sides zipped element by element into
 /// `[l1 = r1, l2 = r2, …]`, solved as one system (see [`vector_pairs`]).
 fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
-    Ok(system_of(vector_pairs(lhs, rhs, "equation")?))
+    Ok(system_of(vector_pairs(lhs, rhs, Shape::Equation)?))
 }
 
 /// The system of a vector relation `lhs head rhs` (an inequality): the sides zipped element by
 /// element into `[l1 head r1, l2 head r2, …]`, solved as one system (see [`vector_pairs`]).
 fn vector_relation(lhs: &Expr, rhs: &Expr, head: &Head) -> Result<Expr, EngineError> {
     Ok(vector(
-        vector_pairs(lhs, rhs, "relation")?
+        vector_pairs(lhs, rhs, Shape::Relation)?
             .map(|(l, r)| node(head.clone(), vec![l.clone(), r.clone()]))
             .collect(),
     ))
 }
 
-/// The element-wise pairs of a vector `what` — an `equation` or a `relation` — between two
-/// vectors of equal length: `(l1, r1), (l2, r2), …`. Both sides must be vectors of equal
-/// length — a vector against a scalar has no element-wise pairing — and are refused otherwise.
+/// What a vector's two sides make.
+#[derive(Clone, Copy)]
+pub(crate) enum Shape {
+    Equation,
+    Relation,
+}
+
+/// The element-wise pairs of a vector `what` between two vectors of equal length:
+/// `(l1, r1), (l2, r2), …`. Both sides must be vectors of equal length — a vector against a
+/// scalar has no element-wise pairing — and are refused otherwise.
 pub(crate) fn vector_pairs<'a>(
     lhs: &'a Expr,
     rhs: &'a Expr,
-    what: &str,
+    what: Shape,
 ) -> Result<impl Iterator<Item = (&'a Expr, &'a Expr)> + 'a, EngineError> {
     let (Expr::Node(Head::Vector, l), Expr::Node(Head::Vector, r)) = (lhs, rhs) else {
-        return Err(EngineError::Unsupported(if what == "equation" {
-            text!(
+        return Err(EngineError::Unsupported(match what {
+            Shape::Equation => text!(
                 "msg-engine-vector-equation-scalar",
                 "cannot solve a vector equation against a scalar"
-            )
-        } else {
-            text!(
+            ),
+            Shape::Relation => text!(
                 "msg-engine-vector-relation-scalar",
                 "cannot solve a vector relation against a scalar"
-            )
+            ),
         }));
     };
     if l.len() != r.len() {
         let (left, right) = (l.len(), r.len());
-        let id = match what {
-            "equation" => "msg-engine-vector-equation-lengths",
-            _ => "msg-engine-vector-relation-lengths",
+        let (what, id) = match what {
+            Shape::Equation => ("equation", "msg-engine-vector-equation-lengths"),
+            Shape::Relation => ("relation", "msg-engine-vector-relation-lengths"),
         };
         let english = format!("vector {what} sides have different lengths ({left} vs {right})");
         return Err(EngineError::Unsupported(
