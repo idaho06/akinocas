@@ -2,6 +2,7 @@
 //! [`Action::Mcp`](crate::Action::Mcp) each frame and answers on the request's reply channel, so
 //! the whole path lives in egui-free `update()` and is unit-tested.
 
+use acas_i18n::Lang;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -1721,7 +1722,7 @@ fn range_bound(
     ctx: &ParseContext,
     angle: Angle,
 ) -> Result<(Expr, f64), String> {
-    parse_bound(text, ctx, angle).map_err(|message| format!("{name}: {message}"))
+    parse_bound(Lang::En, text, ctx, angle).map_err(|message| format!("{name}: {message}"))
 }
 
 /// One plot target of a typed text: the curve to add, without its source entry, and the same

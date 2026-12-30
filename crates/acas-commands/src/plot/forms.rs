@@ -4,6 +4,7 @@
 
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Name};
+use acas_i18n::Lang;
 use acas_plot::{Angle, CurveKind};
 use acas_session::{MAX_DISCRETE, MIN_DISCRETE, PlotView};
 
@@ -119,7 +120,7 @@ pub(crate) fn submit_range(
     let Some(bounds) = parse_bounds(state, &mut form, 2) else {
         return form::refuse_submit(state, spec, form);
     };
-    let Some(points) = parse_points(&mut form) else {
+    let Some(points) = parse_points(state.lang(), &mut form) else {
         return form::refuse_submit(state, spec, form);
     };
     let range = Some((bounds[0].0.clone(), bounds[1].0.clone()));
@@ -140,13 +141,13 @@ pub(crate) fn submit_range(
 /// The `points` field (the third one) of the range form: empty after trimming for a continuous
 /// curve — `Some(None)` — else a whole number from [`MIN_DISCRETE`] to [`MAX_DISCRETE`] as
 /// `Some(Some(count))`; any other text sets the field's error and gives `None`.
-fn parse_points(form: &mut FormState) -> Option<Option<u32>> {
+fn parse_points(lang: Lang, form: &mut FormState) -> Option<Option<u32>> {
     let field = form.fields.get_mut(2)?;
     let text = field.text.trim();
     if text.is_empty() {
         return Some(None);
     }
-    match form::parse_int(text, i64::from(MIN_DISCRETE), i64::from(MAX_DISCRETE)) {
+    match form::parse_int(lang, text, i64::from(MIN_DISCRETE), i64::from(MAX_DISCRETE)) {
         // The bounds keep the value inside a `u32`.
         Ok(value) => Some(Some(u32::try_from(value).ok()?)),
         Err(message) => {
@@ -168,7 +169,7 @@ fn parse_bounds(state: &AppState, form: &mut FormState, count: usize) -> Option<
     let ctx = state.session.parse_context();
     let mut bounds = Vec::with_capacity(count);
     for field in form.fields.iter_mut().take(count) {
-        match parse_bound(&field.text, &ctx, angle) {
+        match parse_bound(state.lang(), &field.text, &ctx, angle) {
             Ok(bound) => bounds.push(bound),
             Err(message) => field.error = Some(message),
         }
@@ -181,11 +182,16 @@ fn parse_bounds(state: &AppState, form: &mut FormState, count: usize) -> Option<
     for (index, pair) in pairs.iter().enumerate() {
         let max = 2 * index + 1;
         if pair[0].1 >= pair[1].1 {
-            form.fields[max].error =
-                Some(format!("must be more than {}", form.fields[max - 1].label));
+            let label = form.fields[max - 1].label.clone();
+            let shown = form::shown_label(state.lang(), &form.fields[max - 1]);
+            form.fields[max].error = Some(state.trf(
+                "msg-must-be-more",
+                &[("label", &shown)],
+                &format!("must be more than {label}"),
+            ));
             valid = false;
         } else if !drawable_range((pair[0].1, pair[1].1)) {
-            form.fields[max].error = Some("the range is too narrow".to_string());
+            form.fields[max].error = Some(state.tr("msg-range-narrow", "the range is too narrow"));
             valid = false;
         }
     }
@@ -212,6 +218,7 @@ pub(crate) fn drawable_range(range: (f64, f64)) -> bool {
 /// plot error's text (`cannot plot: a is not a plot variable`, `not a finite constant`, …) — for
 /// the field's error.
 pub(crate) fn parse_bound(
+    _lang: Lang,
     text: &str,
     ctx: &ParseContext,
     angle: Angle,

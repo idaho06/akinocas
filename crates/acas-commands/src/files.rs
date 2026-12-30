@@ -55,6 +55,7 @@
 //!   `A file dialog is already open`; the dialog's answer clears it (`chosen`), whatever the
 //!   answer, so a refused command never leaves a continuation behind.
 
+use acas_i18n::Lang;
 use std::path::{Path, PathBuf};
 
 use acas_session::{LoadPart, LoadProblem, PlotView, Session, Unreadable};
@@ -125,6 +126,18 @@ impl FilePurpose {
         }
     }
 
+    /// [`FilePurpose::label`] in `lang`, the title of the command that asks for the file.
+    pub(crate) fn label_in(self, lang: Lang) -> String {
+        let id = match self {
+            FilePurpose::Save => "msg-purpose-save",
+            FilePurpose::Open => "msg-purpose-open",
+            FilePurpose::ExportLatex => "msg-purpose-export-latex",
+            FilePurpose::ExportPlot => "msg-purpose-export-plot",
+            FilePurpose::ExportView => "msg-purpose-export-view",
+        };
+        acas_i18n::text_or(lang, id, self.label())
+    }
+
     /// The extension a chosen path with none gets, and that a suggestion uses: `acas`, `tex` or
     /// `svg` (a plot export's default).
     pub fn extension(self) -> &'static str {
@@ -152,7 +165,7 @@ pub struct FileRequest {
 /// and no effect — so a refused command leaves nothing waiting for the open dialog's answer.
 pub(crate) fn choose_file(state: &mut AppState, request: FileRequest) -> Vec<Effect> {
     if state.choosing.is_some() {
-        state.error("A file dialog is already open");
+        state.error(state.tr("msg-dialog-open", "A file dialog is already open"));
         return Vec::new();
     }
     state.choosing = Some(request.purpose);
@@ -247,7 +260,12 @@ pub(crate) fn chosen(
 /// `Open`).
 pub(crate) fn written(state: &mut AppState, purpose: FilePurpose, path: PathBuf) -> Vec<Effect> {
     if purpose != FilePurpose::Save {
-        state.info(format!("Exported {}", file_name(&path)));
+        let name = file_name(&path);
+        state.info(state.trf(
+            "msg-exported",
+            &[("name", &name)],
+            &format!("Exported {name}"),
+        ));
         return Vec::new();
     }
     let Some(revision) = state.writing.take() else {
@@ -256,7 +274,8 @@ pub(crate) fn written(state: &mut AppState, purpose: FilePurpose, path: PathBuf)
     state.file = Some(path.clone());
     state.saved_revision = revision;
     remember(&mut state.recent, &path);
-    state.info(format!("Saved {}", file_name(&path)));
+    let name = file_name(&path);
+    state.info(state.trf("msg-saved", &[("name", &name)], &format!("Saved {name}")));
     let mut effects = vec![Effect::SaveRecent(state.recent.clone())];
     if let Some(cont) = state.after_save.take() {
         effects.extend(continue_with(state, cont));
@@ -275,7 +294,7 @@ pub(crate) fn read(state: &mut AppState, path: PathBuf, text: &str) -> Vec<Effec
         Err(error) => {
             match Session::from_json_with(text, Unreadable::KeepAsComment) {
                 Ok((_, problems)) => ask(state, path, text, &problems),
-                Err(_) => state.error(format!("Open: {error}")),
+                Err(_) => state.error(open_failed(state, &error.to_string())),
             }
             Vec::new()
         }
@@ -292,9 +311,10 @@ fn opened(
     mut changes: Vec<String>,
 ) -> Vec<Effect> {
     if install(state, session, path.clone()) {
-        changes.push("plot view reset".to_string());
+        changes.push(state.tr("msg-plot-view-reset", "plot view reset"));
     }
-    let mut message = format!("Opened {}", file_name(&path));
+    let name = file_name(&path);
+    let mut message = state.trf("msg-opened", &[("name", &name)], &format!("Opened {name}"));
     if !changes.is_empty() {
         message.push_str(&format!(" ({})", changes.join(", ")));
     }
@@ -330,7 +350,8 @@ pub(crate) fn failed(
     path: PathBuf,
     message: &str,
 ) -> Vec<Effect> {
-    state.error(format!("{}: {message}", purpose.label()));
+    let label = purpose.label_in(state.lang());
+    state.error(format!("{label}: {message}"));
     match purpose {
         FilePurpose::Save => {
             state.after_save = None;
@@ -435,7 +456,7 @@ fn reset_view(state: &mut AppState) {
     state.after_save = None;
     if !matches!(state.demo, DemoStatus::Inactive) {
         state.demo = DemoStatus::Inactive;
-        state.info("Demo stopped");
+        state.info(state.tr("msg-demo-stopped", "Demo stopped"));
     }
     state.highlight = None;
     state.link = None;
@@ -468,7 +489,8 @@ fn write_session(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
         Ok(text) => text,
         Err(error) => {
             state.after_save = None;
-            state.error(format!("{}: {error}", FilePurpose::Save.label()));
+            let label = FilePurpose::Save.label_in(state.lang());
+            state.error(format!("{label}: {error}"));
             return Vec::new();
         }
     };
@@ -513,7 +535,7 @@ fn unsaved_form(state: &mut AppState, command: &str) {
 /// `No recent files` instead.
 fn open_recent(state: &mut AppState) -> Vec<Effect> {
     if state.recent.is_empty() {
-        state.info("No recent files");
+        state.info(state.tr("msg-no-recent", "No recent files"));
         return Vec::new();
     }
     let options: Vec<ChoiceOption> = state
@@ -593,14 +615,26 @@ pub(crate) fn drop_question(state: &mut AppState) {
 /// Opens the question about the file `path`, whose `text` has the unreadable parts `problems`,
 /// and keeps the text for the answer.
 fn ask(state: &mut AppState, path: PathBuf, text: &str, problems: &[LoadProblem]) {
-    let mut notes = vec![format!(
-        "Open {}: {} could not be read",
-        file_name(&path),
-        kinds_of(problems)
+    let lang = state.lang();
+    let (name, parts) = (file_name(&path), kinds_of(lang, problems));
+    let mut notes = vec![state.trf(
+        "msg-could-not-read",
+        &[("name", &name), ("parts", &parts)],
+        &format!("Open {name}: {parts} could not be read"),
     )];
-    notes.extend(problems.iter().take(LISTED_PARTS).map(listed));
+    notes.extend(
+        problems
+            .iter()
+            .take(LISTED_PARTS)
+            .map(|problem| listed(lang, problem)),
+    );
     if problems.len() > LISTED_PARTS {
-        notes.push(format!("and {} more", problems.len() - LISTED_PARTS));
+        let more = (problems.len() - LISTED_PARTS).to_string();
+        notes.push(state.trf(
+            "msg-and-more",
+            &[("count", &more)],
+            &format!("and {more} more"),
+        ));
     }
     let label = if problems.iter().any(|p| p.part == LoadPart::Entry) {
         "Unreadable entries"
@@ -646,75 +680,117 @@ fn submit_question(state: &mut AppState, form: FormState) -> Vec<Effect> {
     };
     // Opening would drop what was added or changed while the question was open.
     if file.revision != state.session.revision() {
-        state.error("Open: the session has changed; open the file again");
+        state.error(state.tr(
+            "msg-open-changed",
+            "Open: the session has changed; open the file again",
+        ));
         return Vec::new();
     }
     match Session::from_json_with(&file.text, policy) {
         Ok((session, problems)) => {
-            let effects = opened(state, session, file.path, changes(&problems, policy));
+            let changes = changes(state.lang(), &problems, policy);
+            let effects = opened(state, session, file.path, changes);
             // The file still holds what was not read, and no revision reaches this one.
             state.saved_revision = u64::MAX;
             effects
         }
         Err(error) => {
-            state.error(format!("Open: {error}"));
+            state.error(open_failed(state, &error.to_string()));
             Vec::new()
         }
     }
 }
 
-/// How many of `problems` are about `part`, with `noun`'s form for that number — `1 entry`,
-/// `2 entries` — or `None` when there are none.
-fn counted(problems: &[LoadProblem], part: LoadPart, noun: (&str, &str)) -> Option<String> {
-    let count = problems.iter().filter(|p| p.part == part).count();
+/// How many of `problems` are about `part`.
+fn count_of(problems: &[LoadProblem], part: LoadPart) -> usize {
+    problems.iter().filter(|p| p.part == part).count()
+}
+
+/// `count` of a thing in `lang`: the plural message `id`, else the English `count` with the
+/// noun's form for that number.
+fn counted(lang: Lang, id: &str, count: usize, noun: (&str, &str)) -> String {
     let noun = if count == 1 { noun.0 } else { noun.1 };
-    (count > 0).then(|| format!("{count} {noun}"))
+    acas_i18n::format_count_or(lang, id, count, &[], &format!("{count} {noun}"))
 }
 
 /// What could not be read, by kind: `2 entries`, `1 entry, 1 curve and 1 command option`.
-fn kinds_of(problems: &[LoadProblem]) -> String {
+fn kinds_of(lang: Lang, problems: &[LoadProblem]) -> String {
     let mut counts: Vec<String> = [
-        (LoadPart::Entry, ENTRY),
-        (LoadPart::Curve, CURVE),
-        (LoadPart::Origin, OPTION),
+        (LoadPart::Entry, "msg-count-entries", ENTRY),
+        (LoadPart::Curve, "msg-count-curves", CURVE),
+        (LoadPart::Origin, "msg-count-options", OPTION),
     ]
     .into_iter()
-    .filter_map(|(part, noun)| counted(problems, part, noun))
+    .filter_map(|(part, id, noun)| {
+        let count = count_of(problems, part);
+        (count > 0).then(|| counted(lang, id, count, noun))
+    })
     .collect();
     let last = counts.pop().unwrap_or_default();
     if counts.is_empty() {
         last
     } else {
-        format!("{} and {last}", counts.join(", "))
+        let first = counts.join(", ");
+        acas_i18n::format_or(
+            lang,
+            "msg-list-and",
+            &[("first", &first), ("last", &last)],
+            &format!("{first} and {last}"),
+        )
     }
 }
 
 /// What opening with `policy` did about `problems`, one phrase for each kind there is.
-fn changes(problems: &[LoadProblem], policy: Unreadable) -> Vec<String> {
+fn changes(lang: Lang, problems: &[LoadProblem], policy: Unreadable) -> Vec<String> {
     let entries_done = if policy == Unreadable::KeepAsComment {
-        "kept as comments"
+        ("msg-entries-kept", "kept as comments")
     } else {
-        "ignored"
+        ("msg-entries-ignored", "ignored")
     };
     // An unreadable origin is counted by the entry that stays.
     [
         (LoadPart::Entry, ENTRY, entries_done),
-        (LoadPart::Curve, CURVE, "left out"),
-        (LoadPart::Origin, ENTRY, "kept as typed"),
+        (LoadPart::Curve, CURVE, ("msg-curves-left-out", "left out")),
+        (
+            LoadPart::Origin,
+            ENTRY,
+            ("msg-entries-as-typed", "kept as typed"),
+        ),
     ]
     .into_iter()
-    .filter_map(|(part, noun, done)| Some(format!("{} {done}", counted(problems, part, noun)?)))
+    .filter_map(|(part, noun, (id, done))| {
+        let count = count_of(problems, part);
+        let noun = if count == 1 { noun.0 } else { noun.1 };
+        let english = format!("{count} {noun} {done}");
+        (count > 0).then(|| acas_i18n::format_count_or(lang, id, count, &[], &english))
+    })
     .collect()
 }
 
 /// The question's line for one part: where it is, its text on one short line, and why it could
 /// not be read.
-fn listed(problem: &LoadProblem) -> String {
+fn listed(lang: Lang, problem: &LoadProblem) -> String {
     let position = problem.position;
     let place = match problem.part {
         LoadPart::Entry => format!("#{position}"),
-        LoadPart::Origin => format!("#{position} (how it was made)"),
-        LoadPart::Curve => format!("curve {position}"),
+        LoadPart::Origin => {
+            let number = position.to_string();
+            acas_i18n::format_or(
+                lang,
+                "msg-part-origin",
+                &[("number", &number)],
+                &format!("#{position} (how it was made)"),
+            )
+        }
+        LoadPart::Curve => {
+            let number = position.to_string();
+            acas_i18n::format_or(
+                lang,
+                "msg-part-curve",
+                &[("number", &number)],
+                &format!("curve {position}"),
+            )
+        }
     };
     let mut chars = problem
         .text
@@ -725,4 +801,13 @@ fn listed(problem: &LoadProblem) -> String {
         text.push('…');
     }
     format!("{place}  {text}  {}", problem.reason)
+}
+
+/// `Open: <reason>` in the interface language.
+fn open_failed(state: &AppState, reason: &str) -> String {
+    state.trf(
+        "msg-open-failed",
+        &[("reason", reason)],
+        &format!("Open: {reason}"),
+    )
 }

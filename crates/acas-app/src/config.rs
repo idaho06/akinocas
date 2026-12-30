@@ -12,6 +12,7 @@
 //!   `acas_session::write_atomic`; an error is returned as its message.
 //! - Tests use [`ConfigDir::at`] with a temporary directory; no test touches the real one.
 
+use acas_i18n::Lang;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -153,4 +154,14 @@ impl ConfigDir {
         let text = toml::to_string(&table).map_err(|error| error.to_string())?;
         self.write(RECENT, &text)
     }
+}
+
+/// `preferences: <reason>` in `lang`, the status line's issue for the preferences file.
+pub(crate) fn preferences_issue(lang: Lang, reason: &str) -> String {
+    acas_i18n::format_or(
+        lang,
+        "msg-preferences-failed",
+        &[("reason", reason)],
+        &format!("preferences: {reason}"),
+    )
 }

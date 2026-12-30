@@ -73,12 +73,8 @@ pub fn latex_document(session: &Session) -> String {
 /// `export.latex`: asks for the file to write (see the module docs).
 pub(crate) fn run(state: &mut AppState) -> Vec<Effect> {
     let empty = state.session.entries().is_empty();
-    choose_export(
-        state,
-        FilePurpose::ExportLatex,
-        empty,
-        "the session is empty",
-    )
+    let refusal = state.tr("msg-session-empty", "the session is empty");
+    choose_export(state, FilePurpose::ExportLatex, empty, &refusal)
 }
 
 /// Asks for the file of the export `purpose`, suggesting the session's file with the purpose's
@@ -91,7 +87,8 @@ fn choose_export(
     refusal: &str,
 ) -> Vec<Effect> {
     if empty {
-        state.error(format!("{}: {refusal}", purpose.label()));
+        let label = purpose.label_in(state.lang());
+        state.error(format!("{label}: {refusal}"));
         return Vec::new();
     }
     files::choose(state, purpose)
@@ -187,7 +184,8 @@ pub enum PlotFormat {
 /// `Exported <name>`, `FileFailed` says `Export plot: <message>`.
 pub(crate) fn run_plot(state: &mut AppState) -> Vec<Effect> {
     let empty = state.session.curves().is_empty();
-    choose_export(state, FilePurpose::ExportPlot, empty, "nothing to export")
+    let refusal = state.tr("msg-nothing-to-export", "nothing to export");
+    choose_export(state, FilePurpose::ExportPlot, empty, &refusal)
 }
 
 /// `FileChosen(ExportPlot, path)` (see [`run_plot`]).
@@ -200,12 +198,15 @@ pub(crate) fn plot_chosen(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
         Some("png") => PlotFormat::Png,
         Some("svg") => PlotFormat::Svg,
         _ => {
-            state.error("Export plot: use .svg or .png");
+            state.error(state.tr("msg-export-plot-format", "Export plot: use .svg or .png"));
             return Vec::new();
         }
     };
     if matches!(format, PlotFormat::Png) && state.session.pane() == PanePlace::Hidden {
-        state.error("Export plot: show the plot pane first");
+        state.error(state.tr(
+            "msg-export-plot-hidden",
+            "Export plot: show the plot pane first",
+        ));
         return Vec::new();
     }
     vec![Effect::ExportPlot { path, format }]
@@ -230,7 +231,7 @@ pub(crate) fn view_chosen(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
         .extension()
         .map(|extension| extension.to_string_lossy().to_lowercase());
     if extension.as_deref() != Some("png") {
-        state.error("Export view: use .png");
+        state.error(state.tr("msg-export-view-format", "Export view: use .png"));
         return Vec::new();
     }
     vec![Effect::ExportView { path }]

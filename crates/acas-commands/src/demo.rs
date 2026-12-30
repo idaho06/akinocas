@@ -490,7 +490,11 @@ pub fn start_by_id(state: &mut AppState, registry: &Registry, id: &str) -> Vec<E
         }
     };
     let Some(demo) = demo else {
-        state.error(format!("unknown demo {id}"));
+        state.error(state.trf(
+            "msg-unknown-demo",
+            &[("id", id)],
+            &format!("unknown demo {id}"),
+        ));
         return Vec::new();
     };
     // A demo builds on the open session, which an answer to the question would replace.
@@ -506,7 +510,7 @@ fn refuse_start(state: &mut AppState) -> bool {
         return true;
     }
     if matches!(state.demo, DemoStatus::Playing(_)) {
-        state.error("a demo is already playing");
+        state.error(state.tr("msg-demo-playing", "a demo is already playing"));
         true
     } else {
         false
@@ -567,7 +571,7 @@ pub fn stop(state: &mut AppState) -> Vec<Effect> {
     };
     let running = playback.phase == DemoPhase::Running;
     state.demo = DemoStatus::Inactive;
-    state.info("Demo stopped");
+    state.info(state.tr("msg-demo-stopped", "Demo stopped"));
     leave_demo_mode(state);
     if running {
         run::cancel(state)
@@ -669,7 +673,7 @@ fn run_comment_step(state: &mut AppState, input: &str) {
             step_failed(state);
         }
         None => {
-            state.error("not a comment");
+            state.error(state.tr("msg-demo-not-comment", "not a comment"));
             step_failed(state);
         }
     }
@@ -682,7 +686,7 @@ fn step_expression(state: &mut AppState, input: &str) -> Option<Expr> {
         Ok(Input::Expr(expr)) => Some(expr),
         Ok(Input::Guess(_)) => {
             // The catalog rejects guesses; the check stays as a defense.
-            state.error("input must be an expression");
+            state.error(state.tr("msg-demo-not-expression", "input must be an expression"));
             step_failed(state);
             None
         }
@@ -742,11 +746,15 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     };
     let Some(spec) = registry.get(id.as_str()) else {
         // The catalog validates the id; the check stays as a defense.
-        state.error(format!("unknown command {id}"));
+        state.error(state.trf(
+            "msg-unknown-command",
+            &[("id", id.as_str())],
+            &format!("unknown command {}", id.as_str()),
+        ));
         step_failed(state);
         return Vec::new();
     };
-    if let Some(refusal) = refusal_message(&spec.name, spec.applies_to, true, Some(&expr)) {
+    if let Some(refusal) = refusal_message(state.lang(), spec, true, Some(&expr)) {
         state.error(refusal);
         step_failed(state);
         return Vec::new();
@@ -762,7 +770,7 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let mut args = default_args(spec, &expr);
     args.extend(explicit);
     let Some(effects) = apply_command(state, spec, expr, Some(entry), None, args, None) else {
-        not_available(state, &spec.name);
+        not_available(state, spec.title());
         step_failed(state);
         return Vec::new();
     };
@@ -814,7 +822,7 @@ fn advance(state: &mut AppState, registry: &Registry, automatic: bool) -> Vec<Ef
 /// (`leave_demo_mode`); the entries remain.
 fn finish(state: &mut AppState) {
     state.demo = DemoStatus::Inactive;
-    state.info("Demo finished");
+    state.info(state.tr("msg-demo-finished", "Demo finished"));
     leave_demo_mode(state);
 }
 

@@ -455,7 +455,7 @@ pub(crate) fn start_plot_simplify(
             None,
         ),
         Err(error) => {
-            state.error(format!("Plot: {error}"));
+            state.error(plot_message(state, &error.to_string()));
             Vec::new()
         }
     }
@@ -576,7 +576,8 @@ pub(crate) fn engine_done(
     let guess = matches!(&pending.kind, PendingKind::Guess { .. });
     match response {
         Ok(output) if !has_answer(&output) => {
-            fail(state, registry, &pending, "the engine gave no result");
+            let reason = state.tr("msg-no-result", "the engine gave no result");
+            fail(state, registry, &pending, reason.as_str());
             send_done_reply(state, &mcp, guess, &Ok(output), None);
             Vec::new()
         }
@@ -600,7 +601,8 @@ pub(crate) fn engine_done(
             effects
         }
         Err(EngineError::Cancelled) => {
-            fail(state, registry, &pending, "aborted");
+            let reason = state.tr("msg-aborted", "aborted");
+            fail(state, registry, &pending, reason.as_str());
             send_done_reply(state, &mcp, guess, &Err(EngineError::Cancelled), None);
             Vec::new()
         }
@@ -682,7 +684,8 @@ pub(crate) fn engine_unavailable(
         if let Some(plan) = &pending.mcp {
             send(&plan.reply, McpReply::Text(Err(error.clone())));
         }
-        fail(state, registry, &pending, &error);
+        let shown = state.trf("msg-engine-unavailable", &[("reason", reason)], &error);
+        fail(state, registry, &pending, shown.as_str());
     }
     Vec::new()
 }
@@ -705,10 +708,10 @@ fn fail(
     error: &(impl Display + ?Sized),
 ) {
     if let PendingKind::Plot = &pending.kind {
-        state.error(format!("Plot: {error}"));
+        state.error(plot_message(state, &error.to_string()));
         return;
     }
-    let name = registry.name(pending.command.as_str());
+    let name = registry.display_name(pending.command.as_str());
     state.error(error_message(
         state,
         name,
@@ -961,7 +964,7 @@ fn finish_ok(
                 .next()
                 .map(|result| append_authored(state, eq(expr, result), Some(input)));
             if let Some(Err(error)) = &first {
-                let name = registry.name(command.as_str());
+                let name = registry.display_name(command.as_str());
                 refused(state, name, &target, error);
             } else if let Some(message) =
                 answer_message(target.parse_warning, output.note, output.warning)
@@ -989,7 +992,10 @@ fn finish_plot(state: &mut AppState, target: &JobTarget, output: EngineOutput) -
             output.note,
             output.warning,
         ),
-        None => state.error("Plot: the engine gave no result"),
+        None => {
+            let reason = state.tr("msg-no-result", "the engine gave no result");
+            state.error(plot_message(state, &reason));
+        }
     }
     Vec::new()
 }
@@ -1018,7 +1024,12 @@ fn finish_command(
                 match put_back_and_append(state, command, &target, rewrite, result) {
                     Ok(id) => first = first.or(Some(id)),
                     Err(error) => {
-                        refused(state, registry.name(command.as_str()), &target, &error);
+                        refused(
+                            state,
+                            registry.display_name(command.as_str()),
+                            &target,
+                            &error,
+                        );
                         return (Vec::new(), first);
                     }
                 }
@@ -1059,7 +1070,12 @@ fn finish_command(
             {
                 Ok(first) => first,
                 Err(error) => {
-                    refused(state, registry.name(command.as_str()), &target, &error);
+                    refused(
+                        state,
+                        registry.display_name(command.as_str()),
+                        &target,
+                        &error,
+                    );
                     return (Vec::new(), None);
                 }
             };
@@ -1067,6 +1083,15 @@ fn finish_command(
             (effects, first)
         }
     }
+}
+
+/// `Plot: <reason>` in the interface language.
+pub(crate) fn plot_message(state: &AppState, reason: &str) -> String {
+    state.trf(
+        "msg-plot-failed",
+        &[("reason", reason)],
+        &format!("Plot: {reason}"),
+    )
 }
 
 /// Shows why the result of the command `name` run on `target` is not appended.

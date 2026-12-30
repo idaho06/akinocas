@@ -274,12 +274,23 @@ pub(crate) fn int_field(name: &str, label: &str, default: i64, min: i64, max: i6
     )
 }
 
+/// The error of a number field whose text is not a whole number in `min..=max`.
+fn out_of_range(lang: Lang, min: i64, max: i64) -> String {
+    let (low, high) = (min.to_string(), max.to_string());
+    acas_i18n::format_or(
+        lang,
+        "msg-whole-number",
+        &[("min", &low), ("max", &high)],
+        &format!("a whole number from {min} to {max}"),
+    )
+}
+
 /// The trimmed `text` parsed as a whole number in `min..=max`: `Ok(value)`, else the error
 /// `a whole number from <min> to <max>`.
-pub(crate) fn parse_int(text: &str, min: i64, max: i64) -> Result<i64, String> {
+pub(crate) fn parse_int(lang: Lang, text: &str, min: i64, max: i64) -> Result<i64, String> {
     match text.trim().parse::<i64>() {
         Ok(value) if (min..=max).contains(&value) => Ok(value),
-        _ => Err(format!("a whole number from {min} to {max}")),
+        _ => Err(out_of_range(lang, min, max)),
     }
 }
 
@@ -287,7 +298,7 @@ pub(crate) fn parse_int(text: &str, min: i64, max: i64) -> Result<i64, String> {
 /// sign, no decimal point: `Ok(value)`, else the error `a whole number from <min> to <max>`.
 /// Stricter than [`parse_int`], which accepts a sign: a count or a base a form asks for is
 /// digits only.
-pub(crate) fn parse_whole(text: &str, min: i64, max: i64) -> Result<i64, String> {
+pub(crate) fn parse_whole(lang: Lang, text: &str, min: i64, max: i64) -> Result<i64, String> {
     let trimmed = text.trim();
     if !trimmed.is_empty()
         && trimmed.bytes().all(|b| b.is_ascii_digit())
@@ -296,7 +307,7 @@ pub(crate) fn parse_whole(text: &str, min: i64, max: i64) -> Result<i64, String>
     {
         Ok(value)
     } else {
-        Err(format!("a whole number from {min} to {max}"))
+        Err(out_of_range(lang, min, max))
     }
 }
 
@@ -429,8 +440,14 @@ pub(crate) fn set_error(form: &mut FormState, name: &str, message: &str) {
 /// The field `name`'s text parsed by [`parse_whole`] in `min..=max`, as a `u32`:
 /// `Some(value)`, or `None` with the field's error set when the text is not a whole number
 /// in the range.
-pub(crate) fn whole_field(form: &mut FormState, name: &str, min: i64, max: i64) -> Option<u32> {
-    match parse_whole(&field_text(form, name), min, max) {
+pub(crate) fn whole_field(
+    lang: Lang,
+    form: &mut FormState,
+    name: &str,
+    min: i64,
+    max: i64,
+) -> Option<u32> {
+    match parse_whole(lang, &field_text(form, name), min, max) {
         Ok(value) => u32::try_from(value).ok(),
         Err(message) => {
             set_error(form, name, &message);
@@ -575,7 +592,11 @@ pub(crate) fn refuse_submit(
     spec: &CommandSpec,
     form: FormState,
 ) -> Vec<Effect> {
-    state.error(format!("{}: check the form", spec.name));
+    state.error(state.trf(
+        "msg-check-form",
+        &[("name", spec.title())],
+        &format!("{}: check the form", spec.name),
+    ));
     state.form = Some(form);
     Vec::new()
 }
@@ -587,13 +608,14 @@ pub(crate) fn refuse_submit(
 /// optional expressions, and exactly one of them is blank, the blank one takes the error
 /// `give both bounds, or neither` and the function returns `false`.
 pub(crate) fn collect_args(
+    lang: Lang,
     form: &mut FormState,
     ctx: &ParseContext,
     args: &mut BTreeMap<String, ArgValue>,
 ) -> bool {
     let mut valid = true;
     for field in form.fields.iter_mut().skip(1) {
-        match convert_field(&field.kind, &field.text, ctx) {
+        match convert_field(lang, &field.kind, &field.text, ctx) {
             Ok(Some(value)) => {
                 args.insert(field.name.clone(), value);
             }
@@ -621,7 +643,11 @@ pub(crate) fn collect_args(
         if lower_blank != upper_blank {
             let blank = if lower_blank { lower } else { upper };
             if form.fields[blank].error.is_none() {
-                form.fields[blank].error = Some("give both bounds, or neither".to_string());
+                form.fields[blank].error = Some(acas_i18n::text_or(
+                    lang,
+                    "msg-both-bounds",
+                    "give both bounds, or neither",
+                ));
                 valid = false;
             }
         }
@@ -670,7 +696,11 @@ pub(crate) fn resolve_target(
                 expr: entry.expr().cloned(),
             }),
             None => {
-                form.fields[0].error = Some(format!("no entry {text}"));
+                form.fields[0].error = Some(state.trf(
+                    "msg-no-entry",
+                    &[("entry", &text)],
+                    &format!("no entry {text}"),
+                ));
                 None
             }
         }
@@ -706,6 +736,7 @@ fn hash_position(text: &str) -> Option<usize> {
 /// text an empty list), an expression parsed with `ctx` (a parse error's text as the error) —
 /// a blank required expression (one with a default) is the error `a value is needed`.
 fn convert_field(
+    lang: Lang,
     kind: &FieldKind,
     text: &str,
     ctx: &ParseContext,
@@ -714,19 +745,29 @@ fn convert_field(
         FieldKind::Target => Ok(None),
         FieldKind::Arg(ArgKind::Choice { .. }) => Ok(Some(ArgValue::Text(text.to_string()))),
         FieldKind::Arg(ArgKind::Int { min, max, .. }) => {
-            parse_int(text, *min, *max).map(|value| Some(ArgValue::Int(value)))
+            parse_int(lang, text, *min, *max).map(|value| Some(ArgValue::Int(value)))
         }
         FieldKind::Arg(ArgKind::Var) => parse_sym(text, ctx)
             .map(|name| Some(ArgValue::Text(name)))
-            .ok_or_else(|| "a variable name".to_string()),
+            .ok_or_else(|| acas_i18n::text_or(lang, "msg-variable-name", "a variable name")),
         FieldKind::Arg(ArgKind::Vars) => parse_syms(text, ctx)
             .map(|names| Some(ArgValue::Text(names.join(","))))
-            .ok_or_else(|| "variable names separated by commas".to_string()),
+            .ok_or_else(|| {
+                acas_i18n::text_or(
+                    lang,
+                    "msg-variable-names",
+                    "variable names separated by commas",
+                )
+            }),
         FieldKind::Arg(ArgKind::Expr { default }) => {
             let text = text.trim();
             if text.is_empty() {
                 if default.is_some() {
-                    Err("a value is needed".to_string())
+                    Err(acas_i18n::text_or(
+                        lang,
+                        "msg-value-needed",
+                        "a value is needed",
+                    ))
                 } else {
                     Ok(None)
                 }

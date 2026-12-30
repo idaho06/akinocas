@@ -158,17 +158,28 @@ pub(crate) fn trace(state: &mut AppState) {
         return;
     }
     if state.session.curves().is_empty() {
-        state.error("Trace: no curves");
+        state.error(state.tr("msg-trace-no-curves", "Trace: no curves"));
         return;
     }
     clamp_current(state);
     match traced(state) {
-        Err(error) => state.error(format!("Trace: {error}")),
-        Ok(CompiledCurve::Implicit(..) | CompiledCurve::Region(..)) => {
-            state.error("Trace: not for implicit curves")
+        Err(error) => {
+            let error = error.to_string();
+            state.error(state.trf(
+                "msg-trace-failed",
+                &[("error", &error)],
+                &format!("Trace: {error}"),
+            ));
         }
-        Ok(CompiledCurve::Points(_)) => state.error("Trace: not for point sets"),
-        Ok(CompiledCurve::ParametricDots(..)) => state.error("Trace: not for discrete curves"),
+        Ok(CompiledCurve::Implicit(..) | CompiledCurve::Region(..)) => {
+            state.error(state.tr("msg-trace-implicit", "Trace: not for implicit curves"))
+        }
+        Ok(CompiledCurve::Points(_)) => {
+            state.error(state.tr("msg-trace-points", "Trace: not for point sets"))
+        }
+        Ok(CompiledCurve::ParametricDots(..)) => {
+            state.error(state.tr("msg-trace-discrete", "Trace: not for discrete curves"))
+        }
         Ok(CompiledCurve::Explicit(f)) => {
             state.plot.trace = true;
             follow_explicit(state, &f);

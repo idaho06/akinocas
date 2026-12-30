@@ -17,7 +17,7 @@ use acas_session::{Curve, EntryId, PanePlace};
 
 use crate::effect::Effect;
 use crate::form;
-use crate::run::Scope;
+use crate::run::{self, Scope};
 use crate::select;
 use crate::spec::Mode;
 use crate::state::AppState;
@@ -125,7 +125,7 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     let expanded = match expand(&scope.env, &target) {
         Ok(expanded) => expanded,
         Err(error) => {
-            state.error(format!("Plot: {error}"));
+            state.error(run::plot_message(state, &error.to_string()));
             return Vec::new();
         }
     };
@@ -163,7 +163,7 @@ pub(crate) fn add_simplified(
             let _ = add_targets(state, targets, source, scope);
             state.show_engine_note(note, warning);
         }
-        Err(error) => state.error(format!("Plot: {error}")),
+        Err(error) => state.error(run::plot_message(state, &error.to_string())),
     }
 }
 
@@ -247,7 +247,10 @@ fn add_targets(
     if let Some(param) = first_param {
         if state.form.is_some() {
             state.plot.queued = Some((curves, param));
-            state.info("Plot: the range form opens when this form closes");
+            state.info(state.tr(
+                "msg-plot-range-queued",
+                "Plot: the range form opens when this form closes",
+            ));
         } else {
             state.plot.pending = curves;
             open_range_form(state, &param);

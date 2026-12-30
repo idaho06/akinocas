@@ -425,7 +425,16 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 && let Action::FileRead(_, text) = &answer
                 && let Err(error) = Session::from_json(text)
             {
-                answer = Action::Notice(MessageKind::Error, format!("Open: {error}"));
+                let reason = error.to_string();
+                answer = Action::Notice(
+                    MessageKind::Error,
+                    acas_i18n::format_or(
+                        self.state.lang(),
+                        "msg-open-failed",
+                        &[("reason", &reason)],
+                        &format!("Open: {reason}"),
+                    ),
+                );
             }
             self.dispatch(ctx, answer);
         }
@@ -830,7 +839,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     if let Err(error) = self.config.save_recent(&recent) {
                         follow_ups.push(Action::Notice(
                             MessageKind::Error,
-                            format!("recent files: {error}"),
+                            acas_i18n::format_or(
+                                self.state.lang(),
+                                "msg-recent-failed",
+                                &[("reason", &error)],
+                                &format!("recent files: {error}"),
+                            ),
                         ));
                     }
                 }
@@ -842,7 +856,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     self.apply_font(&prefs, &mut issues);
                     self.apply_language();
                     if let Err(error) = self.config.save_preferences(&prefs) {
-                        issues.push(format!("preferences: {error}"));
+                        issues.push(crate::config::preferences_issue(self.state.lang(), &error));
                     }
                     if !issues.is_empty() {
                         follow_ups.push(Action::Notice(MessageKind::Error, issues.join("; ")));
@@ -968,11 +982,19 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 Some((ShotTarget::Png(path), _)) => Action::FileFailed(
                     FilePurpose::ExportPlot,
                     path,
-                    "the plot pane is hidden".into(),
+                    acas_i18n::text_or(
+                        self.state.lang(),
+                        "msg-pane-hidden",
+                        "the plot pane is hidden",
+                    ),
                 ),
                 Some((ShotTarget::Clipboard, _)) => Action::Notice(
                     MessageKind::Error,
-                    "Copy plot: the plot pane is hidden".into(),
+                    acas_i18n::text_or(
+                        self.state.lang(),
+                        "msg-copy-plot-pane-hidden",
+                        "Copy plot: the plot pane is hidden",
+                    ),
                 ),
                 _ => return,
             };
@@ -1010,7 +1032,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 ctx.copy_image(image.region(&rect, Some(ppp)));
                 self.dispatch(
                     ctx,
-                    Action::Notice(MessageKind::Info, "Copied the plot".into()),
+                    Action::Notice(
+                        MessageKind::Info,
+                        acas_i18n::text_or(self.state.lang(), "msg-copied-plot", "Copied the plot"),
+                    ),
                 );
             }
             ShotTarget::Mcp { target, reply } => match rect {
