@@ -17,7 +17,7 @@ use acas_session::{AngleUnit, Domain, SessionSettings};
 use crate::action::Action;
 use crate::form;
 use crate::registry::Registry;
-use crate::spec::{CommandId, message_id};
+use crate::spec::{CommandId, message_id, slug};
 
 /// One value a Session submenu offers: its label and the setting picking it sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -443,12 +443,6 @@ impl Registry {
         };
         self.catalog_text(&id, label)
     }
-}
-
-/// The slug of an English label for a message id: lowercased, with spaces written `-`
-/// (`Numbers and finance` → `numbers-and-finance`).
-fn slug(label: &str) -> String {
-    label.to_lowercase().replace(' ', "-")
 }
 
 /// The mnemonic of a menu title: the first ASCII letter of its lowercased text that no

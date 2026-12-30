@@ -34,6 +34,19 @@ pub(crate) fn message_id(prefix: &str, key: &str) -> String {
     format!("{prefix}{}", key.replace('.', "-"))
 }
 
+/// The message-id slug of an English label: lowercased, every run of non-alphanumeric
+/// characters written as one `-`, none at the ends — `Time limit (s)` is `time-limit-s`,
+/// `Numbers and finance` is `numbers-and-finance`. The catalog's `label-`, `choice-` and
+/// `menu-` messages named after a label use it.
+pub(crate) fn slug(label: &str) -> String {
+    label
+        .to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
 /// What a command makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CommandKind {
@@ -130,16 +143,15 @@ pub enum Applicability {
     NeedsRelation,
 }
 
-/// One value of a choice field: its English label, the letter that picks it in an English
-/// form and the engine capability it needs, if any: an unsupported option is not offered. In
-/// another language the form shows the option and picks it by the shown letter of
-/// [`shown_option`](crate::form::shown_option) instead; the label stays the value recorded in
-/// provenance.
+/// One value of a choice field: its label, the letter that picks it in the form and the engine
+/// capability it needs, if any: an unsupported option is not offered. Both stay English — a
+/// form in another language shows the option and picks it by the shown label and letter
+/// ([`shown_option`](crate::form::shown_option)).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChoiceOption {
-    /// The English label, also the value recorded in provenance: `Rational`.
+    /// The label, also the value recorded in provenance: `Rational`.
     pub label: String,
-    /// The letter that picks it in an English form: `r`.
+    /// The letter that picks it: `r`.
     pub letter: char,
     /// The capability the engine must list for this option to be offered.
     pub needs: Option<Capability>,

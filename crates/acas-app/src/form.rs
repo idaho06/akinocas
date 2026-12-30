@@ -8,10 +8,9 @@
 //! ([`shown_label`](acas_commands::form::shown_label),
 //! [`shown_option`](acas_commands::form::shown_option)) — the form's own text stays English —
 //! and a click on an option sends its shown letter. In Form mode the focused text field holds
-//! the egui keyboard focus, so typed text
-//! goes into it and replaces its default; a choice field has no widget, and its option
-//! letters come through the key adapter as `Action::FormEdit` (see
-//! [`crate::app::AkinoApp::keyboard`]). `F3`/`F4` insert at the caret through
+//! the egui keyboard focus, so typed text goes into it and replaces its default; a choice field
+//! has no widget, and its option letters come through the key adapter as `Action::FormEdit`
+//! (see [`crate::app::AkinoApp::keyboard`]). `F3`/`F4` insert at the caret through
 //! [`insert_at_caret`].
 
 use acas_commands::form::{shown_label, shown_option};
@@ -51,12 +50,10 @@ impl Form {
     /// Draws the open form of `state` into `ui`, when there is one: the command's display name
     /// first, the form's lines, then one row per field — a text edit for the expression (field 0) and every
     /// non-choice argument (greyed and read-only while the field is disabled), one `selectable_label` per option of a choice with the current
-    /// one marked — and the field's error under its row in the error colour. Labels and options
-    /// show in the state's language ([`shown_label`], [`shown_option`]); the field's own text
-    /// stays English. Returns the
+    /// one marked — and the field's error under its row in the error colour. Returns the
     /// actions the widgets collected — a text edit's `FormEdit(index, text)` when it changed,
-    /// a clicked option's `FormEdit(index, letter)` with the shown letter — for the caller to
-    /// dispatch after drawing, so the state is not mutated while it is drawn.
+    /// a clicked option's `FormEdit(index, letter)` — for the caller to dispatch after drawing,
+    /// so the state is not mutated while it is drawn.
     pub(crate) fn show(
         &mut self,
         state: &AppState,
