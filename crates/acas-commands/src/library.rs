@@ -354,7 +354,7 @@ impl Clash {
 
 /// The area's name in `lang`: the one its menu shows.
 pub(crate) fn area_in(lang: Lang, area: &str) -> String {
-    let id = format!("menu-area-{}", area.to_lowercase().replace(' ', "-"));
+    let id = format!("menu-area-{}", acas_i18n::slug(area));
     acas_i18n::text_or(lang, &id, area)
 }
 

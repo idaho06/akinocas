@@ -12,12 +12,13 @@
 //! English path.
 
 use acas_expr::parser::{ImplicitMul, InputMode};
+use acas_i18n::slug;
 use acas_session::{AngleUnit, Domain, SessionSettings};
 
 use crate::action::Action;
 use crate::form;
 use crate::registry::Registry;
-use crate::spec::{CommandId, message_id, slug};
+use crate::spec::{CommandId, message_id};
 
 /// One value a Session submenu offers: its label and the setting picking it sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

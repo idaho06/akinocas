@@ -15,14 +15,14 @@ use std::path::PathBuf;
 use acas_expr::build::sym;
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Path, free_variables, print_canonical};
-use acas_i18n::Lang;
+use acas_i18n::{Lang, slug};
 use acas_session::{ArgValue, EntryId};
 
 use crate::args::default_args;
 use crate::effect::Effect;
 use crate::localize;
 use crate::select;
-use crate::spec::{ArgKind, ChoiceOption, CommandId, CommandSpec, Mode, slug};
+use crate::spec::{ArgKind, ChoiceOption, CommandId, CommandSpec, Mode};
 use crate::state::AppState;
 use crate::update::{enter_mode, highlighted_expr_ref, leave_mode};
 

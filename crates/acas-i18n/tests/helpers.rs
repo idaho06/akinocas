@@ -1,7 +1,7 @@
 //! The helpers that translate text built in code: a message with an English stand-in, a
-//! message chosen by a number, and a sentence of prose with its id.
+//! message chosen by a number, a sentence of prose with its id, and the slug ids are made of.
 
-use acas_i18n::{Lang, format_count_or, format_or, prose, prose_id};
+use acas_i18n::{Lang, format_count_or, format_or, prose, prose_id, slug};
 
 #[test]
 fn a_message_with_arguments_replaces_the_english_given() {
@@ -99,4 +99,11 @@ fn a_sentence_of_prose_is_found_by_its_english() {
         prose(Lang::Es, "constant", "the imaginary unit"),
         "the imaginary unit"
     );
+}
+
+#[test]
+fn a_slug_is_the_lowercase_words_joined_by_hyphens() {
+    assert_eq!(slug("Time limit (s)"), "time-limit-s");
+    assert_eq!(slug("Numbers and finance"), "numbers-and-finance");
+    assert_eq!(slug("≤ α ≥"), "");
 }

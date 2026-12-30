@@ -128,6 +128,16 @@ pub fn prose(lang: Lang, prefix: &str, english: &str) -> String {
     text_or(lang, &prose_id(prefix, english), english)
 }
 
+/// The runs of ASCII alphanumerics of `text`, lowercased and joined by single `-`, as message
+/// ids spell words: `Time limit (s)` is `time-limit-s`.
+pub fn slug(text: &str) -> String {
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+        .to_ascii_lowercase()
+}
+
 /// The message id of a sentence of prose: `{prefix}-{slug}-{hash}`, or `{prefix}-{hash}` when
 /// the slug is empty.
 ///
@@ -141,32 +151,14 @@ pub fn prose_id(prefix: &str, english: &str) -> String {
     // `{prefix}-{slug}-{hash}` always spends two `-` and the hash digits around the slug.
     let budget = MAX_LEN.saturating_sub(prefix.len() + 2 + HASH_LEN);
     let hash = fnv1a(english);
-    let slug = slugify(english, budget);
+    let mut slug = slug(english);
+    slug.truncate(budget);
+    let slug = slug.trim_end_matches('-');
     if slug.is_empty() {
         format!("{prefix}-{hash}")
     } else {
         format!("{prefix}-{slug}-{hash}")
     }
-}
-
-/// The runs of ASCII alphanumerics of `english`, lowercased and joined by single `-`, cut to
-/// `budget` bytes with any trailing `-` dropped.
-fn slugify(english: &str, budget: usize) -> String {
-    let mut slug = String::new();
-    let mut in_word = false;
-    for &byte in english.as_bytes() {
-        if byte.is_ascii_alphanumeric() {
-            if !in_word && !slug.is_empty() {
-                slug.push('-');
-            }
-            slug.push(char::from(byte.to_ascii_lowercase()));
-            in_word = true;
-        } else {
-            in_word = false;
-        }
-    }
-    slug.truncate(budget);
-    slug.trim_end_matches('-').to_owned()
 }
 
 /// The 32-bit FNV-1a of the UTF-8 bytes of `text`, as 8 lowercase hex digits.
