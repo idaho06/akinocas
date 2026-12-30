@@ -16,7 +16,6 @@ pub mod mcp;
 pub mod paint;
 pub mod raster;
 pub mod snap;
-pub mod text;
 pub mod welcome;
 pub mod worker;
 

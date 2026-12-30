@@ -87,10 +87,11 @@ pub fn lines(lang: Lang) -> Vec<WelcomeLine> {
     let mut lines = vec![
         line("AkinoCAS", 2.5),
         line(
-            acas_i18n::format(
+            acas_i18n::format_or(
                 lang,
                 "app-version",
                 &[("version", env!("CARGO_PKG_VERSION"))],
+                concat!("Version ", env!("CARGO_PKG_VERSION")),
             ),
             1.6,
         ),

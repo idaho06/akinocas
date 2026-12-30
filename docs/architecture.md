@@ -262,8 +262,7 @@ Details: `plotting.md`.
 - **Languages:** everything a window shows is translated, except what is typed (input syntax,
   function, constant and library names), error text passed through from symplex, the OS or serde,
   internal errors and logs. The language is an argument; `locales/es-ES/` holds the Spanish
-  messages and `locales/en-US/` only those that take arguments, the English staying in Rust as
-  the fallback. Text built from typed values (parse, plot and file errors) is translated by
+  messages, the English staying in Rust as the fallback. Text built from typed values (parse, plot and file errors) is translated by
   `acas_commands::localize`. Engine notes, warnings and errors are made in the worker process,
   so they cross it as `acas_i18n::Text`: the English plus a message id and arguments, rendered
   where shown. Help, demo and library prose is keyed by its English (`prose_id`), so a changed

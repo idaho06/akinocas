@@ -1,5 +1,4 @@
-//! The app's own text in Spanish: the author line, the compute time, the demo panel, and the
-//! completeness of the Spanish catalog for it.
+//! The app's own text in Spanish: the author line, the compute time and the demo panel.
 
 mod common;
 use common::*;
@@ -8,13 +7,9 @@ use std::fs;
 
 use acas_app::app::AkinoApp;
 use acas_app::config::{ConfigDir, PREFERENCES};
-use acas_app::text;
 use acas_commands::{Lang, Mode, Registry};
 use eframe::egui::{Key, Shape};
 use egui_kittest::kittest::Queryable;
-
-/// Messages of the `app-` group that another crate shows.
-const SHOWN_ELSEWHERE: [&str; 1] = ["app-help-keys-in-mode"];
 
 fn spanish_app() -> App {
     let dir = tempfile::tempdir().expect("a temporary directory");
@@ -40,21 +35,6 @@ fn all_text(h: &App) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-#[test]
-fn every_message_of_the_app_has_a_spanish_entry_and_none_is_left_over() {
-    for id in text::IDS {
-        assert!(acas_i18n::has(Lang::Es, id), "{id}");
-    }
-    for id in acas_i18n::ids(Lang::Es) {
-        if id.starts_with("app-") {
-            assert!(
-                text::IDS.contains(&id.as_str()) || SHOWN_ELSEWHERE.contains(&id.as_str()),
-                "{id}"
-            );
-        }
-    }
 }
 
 #[test]

@@ -31,10 +31,11 @@ pub fn page(kind: HelpKind, registry: &Registry, keymap: &KeyMap) -> HelpPage {
                 sections.extend(author_sections());
             }
             HelpPage {
-                title: acas_i18n::format(
+                title: acas_i18n::format_or(
                     lang,
                     "app-help-keys-in-mode",
                     &[("mode", &mode.name_in(lang))],
+                    &format!("Keys in {} mode", mode.name_in(lang)),
                 ),
                 sections,
             }

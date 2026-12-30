@@ -1,15 +1,14 @@
 //! The translations of the interface: Fluent message catalogs, looked up with the language
 //! as an argument.
 //!
-//! Each language owns one catalog, built once on first use from its embedded sources. The
-//! language is an argument everywhere; no global or thread-local current locale exists.
-//! [`format()`] falls back to the English catalog and then to the message id, so an unknown id
-//! never panics, and a source that fails to parse loses its messages instead of aborting the
-//! catalog.
+//! English is written in the code; every other language owns one catalog, built once on first
+//! use from its embedded sources. The language is an argument everywhere; no global or
+//! thread-local current locale exists. A lookup that finds no message keeps the English its
+//! caller gave, so an unknown id never panics, and a source that fails to parse loses its
+//! messages instead of aborting the catalog.
 //!
-//! Text built in code is served by [`format_or()`] and [`format_count_or()`], which keep the
-//! English their caller gave rather than falling back, and by [`prose()`], which looks a
-//! sentence up by the id [`prose_id()`] derives from it.
+//! [`text_or()`], [`format_or()`] and [`format_count_or()`] serve text built in code, and
+//! [`prose()`] looks a sentence up by the id [`prose_id()`] derives from it.
 
 mod text;
 
@@ -26,7 +25,7 @@ pub use text::{Arg, Text};
 /// The language of the interface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Lang {
-    /// English, the fallback language of [`format()`].
+    /// English, the language the code is written in.
     #[default]
     En,
     /// Spanish.
@@ -51,18 +50,19 @@ impl Lang {
         }
     }
 
-    /// The catalog of the language.
-    fn catalog(self) -> &'static Catalog {
+    /// The catalog of the language; English has none.
+    fn catalog(self) -> Option<&'static Catalog> {
         match self {
-            Lang::En => &EN,
-            Lang::Es => &ES,
+            Lang::En => None,
+            Lang::Es => Some(&ES),
         }
     }
 }
 
 /// Whether the catalog of `lang` has the message `id`.
 pub fn has(lang: Lang, id: &str) -> bool {
-    lang.catalog().bundle.has_message(id)
+    lang.catalog()
+        .is_some_and(|catalog| catalog.bundle.has_message(id))
 }
 
 /// The value of the message `id` in the catalog of `lang`, formatted without arguments.
@@ -73,7 +73,7 @@ pub fn text(lang: Lang, id: &str) -> Option<String> {
 /// The attribute `name` of the message `id` in the catalog of `lang`, such as
 /// `.description`.
 pub fn attribute(lang: Lang, id: &str, name: &str) -> Option<String> {
-    let catalog = lang.catalog();
+    let catalog = lang.catalog()?;
     let attribute = catalog.bundle.get_message(id)?.get_attribute(name)?;
     Some(catalog.format_pattern(attribute.value(), None))
 }
@@ -83,17 +83,8 @@ pub fn text_or(lang: Lang, id: &str, english: &str) -> String {
     text(lang, id).unwrap_or_else(|| english.to_owned())
 }
 
-/// The message `id` of `lang` formatted with `args`: the catalog of `lang`, else the English
-/// catalog, else the id itself. Argument values are strings and go in unchanged.
-pub fn format(lang: Lang, id: &str, args: &[(&str, &str)]) -> String {
-    let fluent_args: FluentArgs = args.iter().copied().collect();
-    format_value(lang, id, Some(&fluent_args))
-        .or_else(|| format_value(Lang::En, id, Some(&fluent_args)))
-        .unwrap_or_else(|| id.to_owned())
-}
-
-/// The message `id` of `lang` formatted with `args`, else `english` unchanged: the English a
-/// caller builds stands in for the message, so the English catalog is never consulted.
+/// The message `id` of `lang` formatted with `args`, else `english` unchanged. Argument values
+/// are strings and go in as given.
 pub fn format_or(lang: Lang, id: &str, args: &[(&str, &str)], english: &str) -> String {
     let fluent_args: FluentArgs = args.iter().copied().collect();
     format_value(lang, id, Some(&fluent_args)).unwrap_or_else(|| english.to_owned())
@@ -115,13 +106,15 @@ pub fn format_count_or(
 
 /// Every message id of the catalog of `lang`. Terms and comments are not messages.
 pub fn ids(lang: Lang) -> Vec<String> {
-    lang.catalog().ids.clone()
+    lang.catalog()
+        .map(|catalog| catalog.ids.clone())
+        .unwrap_or_default()
 }
 
 /// The sentence `english` of prose in `lang`: the message [`prose_id()`] names, else
 /// `english`.
 pub fn prose(lang: Lang, prefix: &str, english: &str) -> String {
-    // No sentence has an English message, so none is looked up.
+    // English has no catalog, so its id is not worth deriving.
     if lang == Lang::En {
         return english.to_owned();
     }
@@ -174,7 +167,7 @@ fn fnv1a(text: &str) -> String {
 /// The value of the message `id` of `lang` formatted with `args`, when the catalog holds the
 /// message with a value.
 fn format_value(lang: Lang, id: &str, args: Option<&FluentArgs>) -> Option<String> {
-    let catalog = lang.catalog();
+    let catalog = lang.catalog()?;
     let pattern = catalog.bundle.get_message(id)?.value()?;
     Some(catalog.format_pattern(pattern, args))
 }
@@ -216,9 +209,6 @@ impl Catalog {
             .into_owned()
     }
 }
-
-static EN: LazyLock<Catalog> =
-    LazyLock::new(|| Catalog::new("en-US", &[include_str!("../locales/en-US/app.ftl")]));
 
 static ES: LazyLock<Catalog> = LazyLock::new(|| {
     Catalog::new(

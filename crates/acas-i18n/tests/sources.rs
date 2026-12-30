@@ -1,12 +1,12 @@
-//! The message ids the workspace's code asks for: each `msg-` id written in a source file has
-//! a Spanish message.
+//! The message ids the workspace's code asks for: each `msg-` or `app-` id written in a source
+//! file has a Spanish message, and each Spanish `app-` message is written in one.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use acas_i18n::{Lang, has};
+use acas_i18n::{Lang, has, ids};
 
-/// The `"msg-…"` literals of every `.rs` file under `dir`.
+/// The `"msg-…"` and `"app-…"` literals of every `.rs` file under `dir`.
 fn ids_under(dir: &Path, ids: &mut BTreeSet<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -17,23 +17,41 @@ fn ids_under(dir: &Path, ids: &mut BTreeSet<String>) {
             ids_under(&path, ids);
         } else if path.extension().is_some_and(|extension| extension == "rs") {
             let source = std::fs::read_to_string(&path).expect("a readable file");
-            for literal in source.split("\"msg-").skip(1) {
-                if let Some((rest, _)) = literal.split_once('"') {
-                    ids.insert(format!("msg-{rest}"));
+            for prefix in ["msg-", "app-"] {
+                for literal in source.split(&format!("\"{prefix}")).skip(1) {
+                    if let Some((rest, _)) = literal.split_once('"') {
+                        ids.insert(format!("{prefix}{rest}"));
+                    }
                 }
             }
         }
     }
 }
 
-#[test]
-fn every_message_id_in_the_code_has_a_spanish_message() {
+/// The ids written in the sources of every crate.
+fn ids_in_the_code() -> BTreeSet<String> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut ids = BTreeSet::new();
     for entry in std::fs::read_dir(crates).expect("the crates directory") {
         let path = entry.expect("a directory entry").path();
         ids_under(&path.join("src"), &mut ids);
     }
+    ids
+}
+
+#[test]
+fn every_message_id_in_the_code_has_a_spanish_message() {
+    let ids = ids_in_the_code();
     let missing: Vec<&String> = ids.iter().filter(|id| !has(Lang::Es, id)).collect();
     assert!(missing.is_empty(), "no Spanish message for {missing:?}");
+}
+
+#[test]
+fn every_message_of_the_app_is_written_in_the_code() {
+    let written = ids_in_the_code();
+    let left_over: Vec<String> = ids(Lang::Es)
+        .into_iter()
+        .filter(|id| id.starts_with("app-") && !written.contains(id))
+        .collect();
+    assert!(left_over.is_empty(), "no code shows {left_over:?}");
 }
