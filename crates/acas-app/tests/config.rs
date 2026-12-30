@@ -13,6 +13,7 @@ use acas_app::config::{ConfigDir, KEYMAP, PREFERENCES, RECENT};
 use acas_commands::{Lang, Mode, Preferences, Registry};
 use acas_expr::parser::InputMode;
 use eframe::egui::Key;
+use egui_kittest::kittest::Queryable;
 
 fn app_in(dir: &std::path::Path) -> App {
     harness(
@@ -294,6 +295,38 @@ fn the_preferences_form_changes_the_language_at_once() {
     let (prefs, issues) = ConfigDir::at(dir.path()).load_preferences();
     assert!(issues.is_empty(), "{issues:?}");
     assert_eq!(prefs.language, acas_commands::prefs::LanguagePref::EsEs);
+}
+
+#[test]
+fn a_spanish_preference_shows_the_window_in_spanish() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(PREFERENCES),
+        "[appearance]\nlanguage = \"es-ES\"\n",
+    )
+    .unwrap();
+    let h = app_in(dir.path());
+    assert!(h.query_by_label("Archivo").is_some());
+    assert!(h.query_by_label("File").is_none());
+}
+
+#[test]
+fn a_language_change_redraws_the_menus_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app_in(dir.path());
+    assert!(h.query_by_label("File").is_some());
+    alt_letter(&mut h, 'f');
+    letter(&mut h, 'f');
+    for _ in 0..6 {
+        press(&mut h, Key::Tab);
+    }
+    letter(&mut h, 's');
+    press(&mut h, Key::Enter);
+    h.run_steps(3);
+    assert!(h.query_by_label("Archivo").is_some());
+    // The Spanish menu letter opens the menu.
+    alt_letter(&mut h, 'a');
+    assert_eq!(h.state().mode(), Mode::Menu);
 }
 
 // ---------------------------------------------------------------- font switch
