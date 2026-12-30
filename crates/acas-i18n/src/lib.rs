@@ -11,6 +11,8 @@
 //! English their caller gave rather than falling back, and by [`prose_id()`], which derives a
 //! message id from a sentence of prose.
 
+mod text;
+
 use std::sync::LazyLock;
 
 use fluent_bundle::FluentArgs;
@@ -18,6 +20,8 @@ use fluent_bundle::FluentResource;
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_syntax::ast::{Entry, Pattern};
 use unic_langid::LanguageIdentifier;
+
+pub use text::{Arg, Text};
 
 /// The language of the interface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
