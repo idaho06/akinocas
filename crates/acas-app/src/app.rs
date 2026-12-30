@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use acas_commands::export::PlotFormat;
 use acas_commands::{
-    Action, AppState, CommandId, DemoStatus, Effect, FilePurpose, FormField, McpReply, McpRequest,
-    McpRequestKind, Menu, MessageKind, Mode, Preferences, Registry, ReplyTx, Theme,
+    Action, AppState, CommandId, DemoStatus, Effect, FilePurpose, FormField, Lang, McpReply,
+    McpRequest, McpRequestKind, Menu, MessageKind, Mode, Preferences, Registry, ReplyTx, Theme,
 };
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
@@ -59,13 +59,13 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The egui-free app state (acas-commands): the session, the mode, the highlight, the
     /// author line's text and the status-line message.
     pub(crate) state: AppState,
-    /// The command registry: the status line's display names and the default key sequences.
+    /// The command registry, in the state's language ([`Self::apply_language`]): the default
+    /// key sequences, the English names `update()`'s messages use and the titles the views show.
     pub(crate) registry: Registry,
     /// The key map built from the registry's default key sequences.
     pub(crate) keymap: KeyMap,
-    /// The menu bar's data, built once in [`Self::build`] —
-    /// the registry never changes after it — and cloned (an `Rc`) into each frame's keyboard
-    /// layer and menu bar.
+    /// The menu bar's data in the registry's language, rebuilt with it on a language change
+    /// and cloned (an `Rc`) into each frame's keyboard layer and menu bar.
     menus: Rc<[Menu]>,
     /// The transient key state (acas-keys): the pending prefix, the text swallow, Alt alone.
     machine: KeyMachine,
@@ -217,7 +217,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// Builds the app around an engine made lazily by `factory` — called on the first engine
     /// request, on the host's thread — with the default math font, an empty session, the
     /// built-in command registry restricted to symplex's capabilities, its default key map and
-    /// the menu bar's data built from it once. Fails only if a bundled font cannot be loaded.
+    /// the menu bar's data built from it, both in English until a preference or the system
+    /// locale says otherwise ([`Self::apply_language`]). Fails only if a bundled font cannot
+    /// be loaded.
     fn build(factory: EngineFactory<E>) -> Result<Self, RenderError> {
         let registry = Registry::builtin().restricted_to(&SymplexEngine::new().capabilities());
         let keymap = KeyMap::defaults(&registry);
@@ -265,9 +267,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
 
     /// The app with its config directory: the
     /// preferences, the key map and the recent files are read from it, the session starts with
-    /// the preferred settings, the math font and size follow the preferences, and every issue
-    /// found shows in the status line, joined by `; `. `SaveRecent` writes the recent-files
-    /// file.
+    /// the preferred settings, the math font and size follow the preferences, the registry and
+    /// the menus take the preferences' language, and every issue found shows in the status
+    /// line, joined by `; `. `SaveRecent` writes the recent-files file.
     pub fn with_config(mut self, config: crate::config::ConfigDir) -> Self {
         let (prefs, mut issues) = config.load_preferences();
         let (keymap, keymap_issues) = config.load_keymap(&self.registry);
@@ -277,6 +279,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.state.saved_revision = self.state.session.revision();
         self.state.recent = config.load_recent();
         self.keymap = keymap;
+        self.apply_language();
         self.apply_font(&prefs, &mut issues);
         // At construction, before any frame: the one status message set directly, not
         // through `update()`.
@@ -285,6 +288,28 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
         self.config = config;
         self
+    }
+
+    /// The app with the operating system's locale: the state's system language is the
+    /// locale's ([`Lang::from_locale`]), which the `Auto` language preference follows —
+    /// `None`, no locale known, is English. It sets no preference, so its order relative to
+    /// [`Self::with_config`] does not matter.
+    pub fn with_system_locale(mut self, locale: Option<&str>) -> Self {
+        self.state.system_lang = Lang::from_locale(locale);
+        self.apply_language();
+        self
+    }
+
+    /// Sets the registry's language and rebuilds the cached menus when the state's language
+    /// changed — a loaded or saved preference and the system locale can each change it. The
+    /// key map reads only ids, modes and keys, so it stays.
+    fn apply_language(&mut self) {
+        let lang = self.state.lang();
+        if self.registry.lang() == lang {
+            return;
+        }
+        self.registry.set_lang(lang);
+        self.menus = self.registry.menus().into();
     }
 
     /// Applies the preferences' math font: the
@@ -450,8 +475,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.finish_shot(&ctx);
         self.sync_title(&ctx);
         sync_theme(&self.state.prefs, &ctx);
-        // The menu bar's data, built once in `build`, shared by the keyboard layer and the bar
-        // itself (the registry is static, so it cannot change mid-frame).
+        // The menu bar's data, shared by the keyboard layer and the bar itself — rebuilt with
+        // the registry on a language change, never mid-frame.
         let menus = self.menus.clone();
         self.keyboard(&ctx, &menus);
         // A focus request left by the menu layer (the first item of a menu opened from the
@@ -486,8 +511,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // The menu bar:
         // declared first, as the window's top panel.
         let menu_panel = egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &menus));
+        // The interface language of the frame's fixed texts, read once so every panel drawn
+        // below agrees with the menu bar's data, cloned above.
+        let lang = self.state.lang();
         let status = self.state.status_line(&self.registry);
-        let time = self.host.time_text();
+        let time = self.host.time_text(lang);
         let math_size = self.math_size();
         let style = acas_commands::display_style(
             self.state.session.settings(),
@@ -512,8 +540,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 crate::author::show(
                     &self.state.author,
                     &self.state.session,
-                    (self.state.mode == Mode::Author)
-                        .then(|| crate::author::hint(self.state.editing.is_some())),
+                    crate::author::Texts::new(
+                        lang,
+                        self.state.mode == Mode::Author,
+                        self.state.editing.is_some(),
+                    ),
                     &mut self.preview,
                     &mut self.error_mark,
                     &mut painter,
@@ -537,7 +568,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // drawing and dispatched after the panels, as the form panel's are.
         let demo_actions = if let DemoStatus::Playing(playback) = &self.state.demo {
             egui::Panel::bottom("demo")
-                .show(ui, |ui| crate::demo::show(playback, ui))
+                .show(ui, |ui| crate::demo::show(playback, lang, ui))
                 .inner
         } else {
             Vec::new()
@@ -575,7 +606,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let welcome_size = self.state.prefs.math_size as f32;
         let central = egui::CentralPanel::default().show(ui, |ui| {
             if welcome {
-                crate::welcome::show(ui, welcome_font, welcome_size);
+                crate::welcome::show(ui, welcome_font, welcome_size, lang);
                 Vec::new()
             } else {
                 crate::entries::show(
@@ -742,8 +773,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// (File ▸ Quit), [`acas_commands::Effect::ChooseFile`] starts the chooser's dialog (or is
     /// answered as cancelled when there is no chooser), and
     /// [`acas_commands::Effect::SaveRecent`] writes the recent-files file in the config
-    /// directory, and [`acas_commands::Effect::SavePreferences`] applies the math font and size
-    /// at once and writes the preferences file, and
+    /// directory, and [`acas_commands::Effect::SavePreferences`] applies the math font, size
+    /// and language at once and writes the preferences file, and
     /// [`acas_commands::Effect::ExportPlot`] / [`acas_commands::Effect::CopyPlotImage`] write the
     /// plot's picture and [`acas_commands::Effect::ExportView`] writes the window's view as a
     /// PNG: the SVG is built from the pane's curves and written at once, answered with
@@ -787,7 +818,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 Effect::ChooseFile(request) => {
                     if self.dialog.is_none() {
                         if let Some(chooser) = self.chooser.as_mut() {
-                            chooser.start(&request, ctx);
+                            chooser.start(&request, self.state.lang(), ctx);
                             self.dialog = Some(request.purpose);
                         } else {
                             follow_ups.push(Action::FileChosen(request.purpose, None));
@@ -803,12 +834,13 @@ impl<E: Engine + 'static> AkinoApp<E> {
                         ));
                     }
                 }
-                // Apply the new math font at once, then write the preferences file; a failed
-                // write shows on the status line (`preferences: …`) but the appearance stays
-                // applied.
+                // Apply the new math font and language at once, then write the preferences
+                // file; a failed write shows on the status line (`preferences: …`) but the
+                // appearance stays applied.
                 Effect::SavePreferences(prefs) => {
                     let mut issues = Vec::new();
                     self.apply_font(&prefs, &mut issues);
+                    self.apply_language();
                     if let Err(error) = self.config.save_preferences(&prefs) {
                         issues.push(format!("preferences: {error}"));
                     }
@@ -1161,6 +1193,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// The preferences in use.
     pub fn prefs(&self) -> &acas_commands::Preferences {
         &self.state.prefs
+    }
+
+    /// The interface language: the language preference resolved against the system's language.
+    pub fn lang(&self) -> Lang {
+        self.state.lang()
     }
 
     /// The math font's name.

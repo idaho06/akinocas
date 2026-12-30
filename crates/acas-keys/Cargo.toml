@@ -11,5 +11,6 @@ workspace = true
 
 [dependencies]
 acas-commands = { path = "../acas-commands" }
+acas-i18n = { path = "../acas-i18n" }
 thiserror = "2.0.27"
 toml = "1.2.3"

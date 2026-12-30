@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- A Spanish interface: menus, commands, the palette, forms, the key help pages, the status line's
+  mode and settings and the welcome screen. File ▸ Preferences has a Language setting: Auto (the
+  default, which follows the system), English US or Spanish ES. Messages, errors and the other
+  help pages are in English.
+
 ## 1.3.2 — 2026-12-30
 
 ### Added

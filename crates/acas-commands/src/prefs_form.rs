@@ -9,6 +9,7 @@
 //! - `angle_unit` — `Angles` — Radian (r) / Degree (d);
 //! - `math_font` — `Math font` — one option per [`crate::prefs::MATH_FONTS`], letters `1`, `2`, …;
 //! - `theme` — `Theme` — System (s) / Light (l) / Dark (d);
+//! - `language` — `Language` — Auto (a) / English US (e) / Spanish ES (s);
 //! - `simplify_first` — `Simplify before plotting` — No (n) / Yes (y);
 //! - `evaluation_order` — `Evaluation order` — Whole (w) / Innermost first (i);
 //! - `approximate_digits` — `Digits` — an integer in [`crate::prefs::DIGITS_RANGE`];
@@ -29,8 +30,8 @@ use acas_expr::names::capitalize_first;
 use crate::effect::Effect;
 use crate::form::{self, FieldKind, FormField, FormState};
 use crate::prefs::{
-    ANGLE_UNITS, DIGITS_RANGE, DOMAINS, EVAL_ORDERS, IMPLICIT_MULS, INPUT_MODES, MATH_FONTS,
-    MATH_SIZE_RANGE, Preferences, THEMES, TIME_LIMIT_RANGE, name_of,
+    ANGLE_UNITS, DIGITS_RANGE, DOMAINS, EVAL_ORDERS, IMPLICIT_MULS, INPUT_MODES, LanguagePref,
+    MATH_FONTS, MATH_SIZE_RANGE, Preferences, THEMES, TIME_LIMIT_RANGE, name_of,
 };
 use crate::registry::opt;
 use crate::spec::{ArgKind, CommandId, CommandSpec};
@@ -67,6 +68,13 @@ pub(crate) fn open(state: &mut AppState) {
         ),
         font_field(&prefs.math_font),
         table_field("theme", "Theme", THEMES, ['s', 'l', 'd'], prefs.theme),
+        table_field(
+            "language",
+            "Language",
+            LANGUAGE_LABELS,
+            ['a', 'e', 's'],
+            prefs.language,
+        ),
         form::yes_no_field(
             "simplify_first",
             "Simplify before plotting",
@@ -126,6 +134,7 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
     prefs.approximate_digits = digits;
     prefs.math_font = form::field_text(&form, "math_font");
     apply_choice(&mut prefs.theme, &THEMES, &form, "theme");
+    apply_choice(&mut prefs.language, &LANGUAGE_LABELS, &form, "language");
     prefs.math_size = math_size;
     prefs.time_limit_seconds = time_limit;
     apply_choice(
@@ -172,6 +181,16 @@ fn font_field(current: &str) -> FormField {
         .collect();
     form::choice_field("math_font", "Math font", options, current)
 }
+
+/// The `language` options as (label, value) pairs, in the form's order. The labels are
+/// explicit — the preferences file's spellings (`en-US`) do not capitalize to them — and
+/// already capitalized, without `_`, so the capitalization `table_field` and `apply_choice`
+/// apply leaves them unchanged: both helpers serve this table as it is.
+const LANGUAGE_LABELS: [(&str, LanguagePref); 3] = [
+    ("Auto", LanguagePref::Auto),
+    ("English US", LanguagePref::EnUs),
+    ("Spanish ES", LanguagePref::EsEs),
+];
 
 /// One integer field of the form: `name`/`label`, the kind an [`ArgKind::Int`] in `range` with
 /// `value` as its default, showing `value` as decimal text.

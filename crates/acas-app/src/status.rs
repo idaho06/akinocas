@@ -7,6 +7,7 @@
 use std::time::{Duration, Instant};
 
 use acas_commands::StatusLine;
+use acas_i18n::Lang;
 use eframe::egui;
 
 /// The gap between the status line's left part (the mode and settings) and its middle part:
@@ -49,17 +50,23 @@ impl JobClock {
         };
     }
 
-    /// The time part's text, if there is one: `computing… {t:.1} seconds` while a job runs,
-    /// else `Compute time: {t:.1} seconds` with the last answered job's time.
-    pub(crate) fn text(&self) -> Option<String> {
+    /// The time part's text in `lang`, if there is one: `computing… {t:.1} seconds` while a
+    /// job runs, else `Compute time: {t:.1} seconds` with the last answered job's time — the
+    /// `app-computing` and `app-compute-time` messages, with the seconds passed as text
+    /// already formatted to one decimal, so no locale number formatting applies.
+    pub(crate) fn text(&self, lang: Lang) -> Option<String> {
         if let Some(start) = self.started {
-            Some(format!(
-                "computing… {:.1} seconds",
-                start.elapsed().as_secs_f64()
+            let seconds = format!("{:.1}", start.elapsed().as_secs_f64());
+            Some(acas_i18n::format(
+                lang,
+                "app-computing",
+                &[("seconds", &seconds)],
             ))
         } else {
-            self.last
-                .map(|d| format!("Compute time: {:.1} seconds", d.as_secs_f64()))
+            self.last.map(|d| {
+                let seconds = format!("{:.1}", d.as_secs_f64());
+                acas_i18n::format(lang, "app-compute-time", &[("seconds", &seconds)])
+            })
         }
     }
 }

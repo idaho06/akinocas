@@ -708,7 +708,7 @@ fn fail(
         state.error(format!("Plot: {error}"));
         return;
     }
-    let name = registry.display_name(pending.command.as_str());
+    let name = registry.name(pending.command.as_str());
     state.error(error_message(
         state,
         name,
@@ -961,7 +961,7 @@ fn finish_ok(
                 .next()
                 .map(|result| append_authored(state, eq(expr, result), Some(input)));
             if let Some(Err(error)) = &first {
-                let name = registry.display_name(command.as_str());
+                let name = registry.name(command.as_str());
                 refused(state, name, &target, error);
             } else if let Some(message) =
                 answer_message(target.parse_warning, output.note, output.warning)
@@ -1018,12 +1018,7 @@ fn finish_command(
                 match put_back_and_append(state, command, &target, rewrite, result) {
                     Ok(id) => first = first.or(Some(id)),
                     Err(error) => {
-                        refused(
-                            state,
-                            registry.display_name(command.as_str()),
-                            &target,
-                            &error,
-                        );
+                        refused(state, registry.name(command.as_str()), &target, &error);
                         return (Vec::new(), first);
                     }
                 }
@@ -1064,12 +1059,7 @@ fn finish_command(
             {
                 Ok(first) => first,
                 Err(error) => {
-                    refused(
-                        state,
-                        registry.display_name(command.as_str()),
-                        &target,
-                        &error,
-                    );
+                    refused(state, registry.name(command.as_str()), &target, &error);
                     return (Vec::new(), None);
                 }
             };

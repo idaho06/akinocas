@@ -34,6 +34,7 @@ pub mod state;
 mod status;
 pub mod update;
 
+pub use acas_i18n::Lang;
 pub use action::Action;
 pub use defaults::preferred_variable;
 pub use demo::{Catalog, Demo, DemoControl, DemoPhase, DemoPlayback, DemoStatus, Step, StepAction};

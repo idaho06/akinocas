@@ -10,9 +10,10 @@ use common::*;
 
 use acas_app::app::AkinoApp;
 use acas_app::config::{ConfigDir, KEYMAP, PREFERENCES, RECENT};
-use acas_commands::{Mode, Preferences, Registry};
+use acas_commands::{Lang, Mode, Preferences, Registry};
 use acas_expr::parser::InputMode;
 use eframe::egui::Key;
+use egui_kittest::kittest::Queryable;
 
 fn app_in(dir: &std::path::Path) -> App {
     harness(
@@ -207,8 +208,8 @@ fn change_font_and_size(h: &mut App) {
         press(h, Key::Tab);
     }
     letter(h, '2');
-    // Past Theme, Simplify before plotting, Evaluation order and Digits.
-    for _ in 0..4 {
+    // Past Theme, Language, Simplify before plotting, Evaluation order and Digits.
+    for _ in 0..5 {
         press(h, Key::Tab);
     }
     type_text(h, "30");
@@ -248,6 +249,109 @@ fn a_preferences_write_error_shows_in_the_status_line() {
         h.state().status_text()
     );
     assert_eq!(h.state().math_size(), 30.0, "applied even when not saved");
+}
+
+// ---------------------------------------------------------------- the language
+
+#[test]
+fn auto_follows_the_system_locale() {
+    let app = || AkinoApp::new().expect("app");
+    assert_eq!(app().lang(), Lang::En);
+    assert_eq!(
+        app().with_system_locale(Some("es_ES.UTF-8")).lang(),
+        Lang::Es
+    );
+    assert_eq!(app().with_system_locale(Some("en-US")).lang(), Lang::En);
+    assert_eq!(app().with_system_locale(None).lang(), Lang::En);
+}
+
+#[test]
+fn a_preferred_language_wins_over_the_system_locale() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(PREFERENCES),
+        "[appearance]\nlanguage = \"en-US\"\n",
+    )
+    .unwrap();
+    let app = AkinoApp::new()
+        .expect("app")
+        .with_config(ConfigDir::at(dir.path()))
+        .with_system_locale(Some("es-ES"));
+    assert_eq!(app.lang(), Lang::En);
+}
+
+#[test]
+fn the_preferences_form_changes_the_language_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app_in(dir.path());
+    alt_letter(&mut h, 'f');
+    letter(&mut h, 'f');
+    for _ in 0..6 {
+        press(&mut h, Key::Tab);
+    }
+    letter(&mut h, 's');
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().lang(), Lang::Es);
+    let (prefs, issues) = ConfigDir::at(dir.path()).load_preferences();
+    assert!(issues.is_empty(), "{issues:?}");
+    assert_eq!(prefs.language, acas_commands::prefs::LanguagePref::EsEs);
+}
+
+#[test]
+fn a_spanish_preference_shows_the_window_in_spanish() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(PREFERENCES),
+        "[appearance]\nlanguage = \"es-ES\"\n",
+    )
+    .unwrap();
+    let h = app_in(dir.path());
+    assert!(h.query_by_label("Archivo").is_some());
+    assert!(h.query_by_label("File").is_none());
+}
+
+#[test]
+fn a_language_change_redraws_the_menus_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app_in(dir.path());
+    assert!(h.query_by_label("File").is_some());
+    alt_letter(&mut h, 'f');
+    letter(&mut h, 'f');
+    for _ in 0..6 {
+        press(&mut h, Key::Tab);
+    }
+    letter(&mut h, 's');
+    press(&mut h, Key::Enter);
+    h.run_steps(3);
+    assert!(h.query_by_label("Archivo").is_some());
+    // The Spanish menu letter opens the menu.
+    alt_letter(&mut h, 'a');
+    assert_eq!(h.state().mode(), Mode::Menu);
+}
+
+#[test]
+fn a_spanish_form_shows_spanish_labels_and_choices() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(PREFERENCES),
+        "[appearance]\nlanguage = \"es-ES\"\n",
+    )
+    .unwrap();
+    let mut h = app_in(dir.path());
+    let menus = Registry::builtin().localized(Lang::Es).menus();
+    let file = &menus[0];
+    let preferences = file
+        .items
+        .iter()
+        .find(|item| item.command.as_str() == "app.preferences")
+        .expect("the preferences item");
+    alt_letter(&mut h, file.mnemonic);
+    letter(&mut h, preferences.mnemonic);
+    assert_eq!(h.state().mode(), Mode::Form);
+    h.run_steps(3);
+    for text in ["Idioma", "Sí", "Oscuro", "Spanish ES"] {
+        assert!(h.query_by_label(text).is_some(), "{text}");
+    }
 }
 
 // ---------------------------------------------------------------- font switch
@@ -343,4 +447,30 @@ fn f10_can_be_bound_to_another_command() {
         h.state().form().map(|f| f.command.as_str().to_string()),
         Some("algebra.simplify".to_string())
     );
+}
+
+#[test]
+fn a_language_change_rebuilds_the_help_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app_in(dir.path());
+    let drawn = |h: &App, text: &str| {
+        shapes(h).into_iter().any(|s| match s {
+            eframe::egui::Shape::Text(t) => t.galley.text() == text,
+            _ => false,
+        })
+    };
+    press(&mut h, Key::F1);
+    h.run_steps(3);
+    assert!(drawn(&h, "Keys in HOME mode"));
+    press(&mut h, Key::Escape);
+    alt_letter(&mut h, 'f');
+    letter(&mut h, 'f');
+    for _ in 0..6 {
+        press(&mut h, Key::Tab);
+    }
+    letter(&mut h, 's');
+    press(&mut h, Key::Enter);
+    press(&mut h, Key::F1);
+    h.run_steps(3);
+    assert!(drawn(&h, "Teclas del modo INICIO"));
 }

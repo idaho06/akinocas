@@ -3,6 +3,7 @@
 
 use acas_engine::Capability;
 use acas_expr::Expr;
+use acas_i18n::Lang;
 use serde::{Deserialize, Serialize};
 
 /// A command's stable id, such as `calculus.diff`.
@@ -26,6 +27,25 @@ impl std::fmt::Display for CommandId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
     }
+}
+
+/// The catalog message id of `key` under `prefix`: `prefix` followed by `key` with `.`
+/// written `-` — `message_id("cmd-", "calculus.diff")` is `cmd-calculus-diff`.
+pub(crate) fn message_id(prefix: &str, key: &str) -> String {
+    format!("{prefix}{}", key.replace('.', "-"))
+}
+
+/// The message-id slug of an English label: lowercased, every run of non-alphanumeric
+/// characters written as one `-`, none at the ends — `Time limit (s)` is `time-limit-s`,
+/// `Numbers and finance` is `numbers-and-finance`. The catalog's `label-`, `choice-` and
+/// `menu-` messages named after a label use it.
+pub(crate) fn slug(label: &str) -> String {
+    label
+        .to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
 }
 
 /// What a command makes.
@@ -101,6 +121,16 @@ impl Mode {
         }
     }
 
+    /// The mode's name in `lang`: the catalog's `mode-<name>` message, named after the
+    /// lower-cased English name (`mode-home`), else the English upper-case name.
+    pub fn name_in(self, lang: Lang) -> String {
+        acas_i18n::text_or(
+            lang,
+            &format!("mode-{}", self.name().to_lowercase()),
+            self.name(),
+        )
+    }
+
     /// Whether the mode is an overlay on the algebra window — a form, the menu bar, the
     /// palette or the demo controls — whose text field or list takes the keys and clicks the
     /// base modes keep.
@@ -124,9 +154,10 @@ pub enum Applicability {
     NeedsRelation,
 }
 
-/// One value of a choice field: its label, the letter that picks it in the form (a
-/// capital) and the engine capability it needs, if any: an unsupported option is not
-/// offered.
+/// One value of a choice field: its label, the letter that picks it in the form and the engine
+/// capability it needs, if any: an unsupported option is not offered. Both stay English — a
+/// form in another language shows the option and picks it by the shown label and letter
+/// ([`shown_option`](crate::form::shown_option)).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChoiceOption {
     /// The label, also the value recorded in provenance: `Rational`.
@@ -188,10 +219,17 @@ pub struct ArgSpec {
 pub struct CommandSpec {
     /// The stable id.
     pub id: CommandId,
-    /// The display name, also the status line's provenance name: `Simplify`.
+    /// The English display name, also the status line's provenance name and the name
+    /// `update()`'s messages use: `Simplify`.
     pub name: String,
-    /// One line for the palette and help.
+    /// The English one line for the palette and help.
     pub description: String,
+    /// The display name in the registry's language; `None` means the English `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The one line in the registry's language; `None` means the English `description`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
     /// Rewrite, Build or App.
     pub kind: CommandKind,
     /// The modes the command's keys work in.
@@ -212,6 +250,18 @@ pub struct CommandSpec {
 }
 
 impl CommandSpec {
+    /// The display name in the registry's language: the translation `title`, else the
+    /// English `name`.
+    pub fn title(&self) -> &str {
+        self.title.as_deref().unwrap_or(&self.name)
+    }
+
+    /// The one line in the registry's language: the translation `summary`, else the
+    /// English `description`.
+    pub fn summary(&self) -> &str {
+        self.summary.as_deref().unwrap_or(&self.description)
+    }
+
     /// Whether the command can run in `mode`: its registered modes include `mode`; or `mode`
     /// is Select or Demo and they include Home — a Home command run from Select leaves Select
     /// first, as any command does; the demo controls leave the Home commands available.

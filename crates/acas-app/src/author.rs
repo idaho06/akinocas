@@ -16,7 +16,7 @@
 //! come from the ui.
 //!
 //! The field's hint ([`hint`]: `Enter: append · Esc: cancel`, or `Enter: replace · Esc: cancel`
-//! while the line edits a comment) is set only while the mode is
+//! while the line edits a comment, in the interface language) is set only while the mode is
 //! Author, and a click on the field is reported to the caller (see [`Output`]), which
 //! enters Author mode from it.
 
@@ -26,6 +26,7 @@ use std::sync::Arc;
 use acas_commands::CommandId;
 use acas_expr::parser::{Input, parse_input};
 use acas_expr::{Expr, ParseError, diagnose, print_canonical};
+use acas_i18n::Lang;
 use acas_render::DisplayList;
 use acas_session::{CommentDoc, Session, SessionSettings, comment_line, parse_comment};
 use eframe::egui;
@@ -39,13 +40,34 @@ use crate::paint::PaintColors;
 /// The stroke width of the error underline, in points.
 const UNDERLINE_WIDTH: f32 = 1.5;
 
-/// The author line's hint text: `Enter: replace · Esc: cancel` while the line edits a comment,
-/// `Enter: append · Esc: cancel` otherwise.
-pub(crate) fn hint(editing: bool) -> &'static str {
+/// The author line's hint text in `lang`: `Enter: replace · Esc: cancel` while the line edits
+/// a comment, `Enter: append · Esc: cancel` otherwise — the `app-author-replace` and
+/// `app-author-append` messages, with the English text as the fallback.
+pub(crate) fn hint(lang: Lang, editing: bool) -> String {
     if editing {
-        "Enter: replace · Esc: cancel"
+        acas_i18n::text_or(lang, "app-author-replace", "Enter: replace · Esc: cancel")
     } else {
-        "Enter: append · Esc: cancel"
+        acas_i18n::text_or(lang, "app-author-append", "Enter: append · Esc: cancel")
+    }
+}
+
+/// The author line's fixed texts in the interface language: the field's hint and its
+/// accessible name.
+pub(crate) struct Texts {
+    /// The field's hint text in Author mode, `None` outside — the hint shows only there.
+    hint: Option<String>,
+    /// The field's accessible name, set in every mode.
+    label: String,
+}
+
+impl Texts {
+    /// The texts in `lang`: the hint while `in_author_mode`, [`hint`] picking its wording from
+    /// `editing`, and the `app-author-line` message as the accessible name.
+    pub(crate) fn new(lang: Lang, in_author_mode: bool, editing: bool) -> Self {
+        Self {
+            hint: in_author_mode.then(|| hint(lang, editing)),
+            label: acas_i18n::text_or(lang, "app-author-line", "Author line"),
+        }
     }
 }
 
@@ -76,17 +98,18 @@ pub(crate) struct Output {
 /// The text field edits a copy of `author`: the edited text and the click are returned in the
 /// [`Output`], for the caller to dispatch as `Action::AuthorEdit` after the panels and to
 /// enter Author mode from, so the author line changes only through `update()`, as the
-/// palette's query does. `hint` is the field's hint text in Author mode ([`hint`] picks it),
-/// `None` outside — the hint shows only in Author mode.
+/// palette's query does. `texts` are the field's fixed texts in the interface language (see
+/// [`Texts`]).
 pub(crate) fn show(
     author: &str,
     session: &Session,
-    hint: Option<&'static str>,
+    texts: Texts,
     preview: &mut Option<Preview>,
     mark: &mut Option<ErrorMark>,
     painter: &mut FormulaPainter<'_>,
     ui: &mut egui::Ui,
 ) -> Output {
+    let Texts { hint, label } = texts;
     let mut text = author.to_string();
     let mut field = egui::TextEdit::singleline(&mut text)
         .id(author_id())
@@ -95,14 +118,12 @@ pub(crate) fn show(
         field = field.hint_text(hint);
     }
     let output = field.show(ui);
-    if hint.is_none() {
-        // Outside Author mode the hint is not painted, but the field keeps an
-        // accessible name in the accessibility tree (in Author mode the hint is what names
-        // it, as its placeholder).
-        ui.ctx().accesskit_node_builder(author_id(), |builder| {
-            builder.set_label("Author line");
-        });
-    }
+    // The field keeps an accessible name in the accessibility tree in every mode: outside
+    // Author mode the hint is not painted, and in Author mode the name accompanies the
+    // hint's placeholder.
+    ui.ctx().accesskit_node_builder(author_id(), |builder| {
+        builder.set_label(label);
+    });
     // The underline lasts only while the text is still the failed accept's — any edit of
     // the line drops it (the text edit above has already applied this frame's edits).
     *mark = mark.take().filter(|m| m.text == text);

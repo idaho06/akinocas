@@ -2,7 +2,10 @@
 //! The preferences file: read with per-key fallbacks and issues, written back, and fed into the
 //! engine's time limit, the Approximate form's default and a new session.
 
-use acas_commands::{Action, AppState, CommandId, Effect, Preferences, Registry, Theme, update};
+use acas_commands::prefs::LanguagePref;
+use acas_commands::{
+    Action, AppState, CommandId, Effect, Lang, Preferences, Registry, Theme, update,
+};
 use acas_engine::{EngineOp, EngineRequest, EvalOrder};
 use acas_expr::parser::{ImplicitMul, InputMode, parse};
 use acas_session::{AngleUnit, Domain, Provenance, SessionSettings};
@@ -21,6 +24,7 @@ approximate_digits = 10
 math_font = "Latin Modern Math"
 math_size = 28
 theme = "dark"
+language = "es-ES"
 
 [engine]
 time_limit_seconds = 5
@@ -44,6 +48,7 @@ fn full() -> Preferences {
         math_font: "Latin Modern Math".into(),
         math_size: 28,
         theme: Theme::Dark,
+        language: LanguagePref::EsEs,
         time_limit_seconds: 5,
         evaluation_order: EvalOrder::InnermostFirst,
         simplify_first: true,
@@ -60,6 +65,7 @@ fn the_defaults_are_the_documented_ones_and_the_apps() {
     assert_eq!(p.math_font, "STIX Two Math");
     assert_eq!(p.math_size, 22);
     assert_eq!(p.theme, Theme::System);
+    assert_eq!(p.language, LanguagePref::Auto);
     assert_eq!(p.time_limit_seconds, 30);
     assert_eq!(p.evaluation_order, EvalOrder::InnermostFirst);
     assert!(!p.simplify_first);
@@ -133,6 +139,8 @@ fn a_bad_value_keeps_that_keys_default_and_names_the_key() {
         ("[appearance]\nmath_size = 49\n", "math_size"),
         ("[appearance]\ntheme = \"sepia\"\n", "theme"),
         ("[appearance]\ntheme = 1\n", "theme"),
+        ("[appearance]\nlanguage = \"fr-FR\"\n", "language"),
+        ("[appearance]\nlanguage = 1\n", "language"),
         ("[engine]\ntime_limit_seconds = 0\n", "time_limit_seconds"),
         (
             "[engine]\ntime_limit_seconds = 3601\n",
@@ -226,7 +234,47 @@ fn the_written_file_has_the_documented_tables_in_order() {
     assert!(text.contains("approximate_digits = 6"), "{text}");
     assert!(text.contains("math_font = \"STIX Two Math\""), "{text}");
     assert!(text.contains("theme = \"system\""), "{text}");
+    assert!(text.contains("language = \"auto\""), "{text}");
     assert!(!text.contains('\r'), "\\n line endings only");
+}
+
+// ---- the language ----
+
+#[test]
+fn each_language_is_read_and_written() {
+    for (text, language) in [
+        ("auto", LanguagePref::Auto),
+        ("en-US", LanguagePref::EnUs),
+        ("es-ES", LanguagePref::EsEs),
+    ] {
+        let (p, issues) = Preferences::from_toml(&format!("[appearance]\nlanguage = \"{text}\"\n"));
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(p.language, language, "{text}");
+        assert!(
+            p.to_toml().contains(&format!("language = \"{text}\"")),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn auto_follows_the_system_and_a_named_language_does_not() {
+    for system in [Lang::En, Lang::Es] {
+        assert_eq!(LanguagePref::Auto.resolve(system), system);
+        assert_eq!(LanguagePref::EnUs.resolve(system), Lang::En);
+        assert_eq!(LanguagePref::EsEs.resolve(system), Lang::Es);
+    }
+}
+
+#[test]
+fn the_state_resolves_the_preference_against_the_system_language() {
+    let mut state = AppState::new();
+    assert_eq!(state.system_lang, Lang::En);
+    assert_eq!(state.lang(), Lang::En);
+    state.system_lang = Lang::Es;
+    assert_eq!(state.lang(), Lang::Es);
+    state.prefs.language = LanguagePref::EnUs;
+    assert_eq!(state.lang(), Lang::En);
 }
 
 // ---- derived values ----

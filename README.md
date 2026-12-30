@@ -47,6 +47,10 @@ Each command opens a form with its options, and `Enter` runs it with the default
 type is described in Help ▸ Input syntax and in [docs/input-syntax.md](docs/input-syntax.md): implicit
 multiplication (`2x`), `sin x`, `x²`, `#3` for entry 3, and so on.
 
+The interface is in English or Spanish. It follows the system's language; File ▸ Preferences
+chooses one. `Alt` with a menu's underlined letter opens it, so those letters differ between the
+two. Messages, errors and most help pages are in English.
+
 ![AkinoCAS in the dark theme, with the help pane](docs/screenshots/dark.png)
 
 ## Install

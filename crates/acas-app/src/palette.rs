@@ -41,7 +41,7 @@ pub(crate) fn focus(state: &AppState, ctx: &egui::Context) {
 /// anchored top-centre `menu_height` points below the top of the screen, so the panel sits
 /// just under the menu bar: the query field first, then one row per match of the query — every
 /// match, inside a vertical scroll area whose height fits [`MAX_ROWS`] rows — the command's
-/// name as a selectable label, the chosen row marked and scrolled into view when the selection
+/// title as a selectable label, the chosen row marked and scrolled into view when the selection
 /// changed (`scrolled_to` remembers the row last scrolled to, so a mouse-wheel scroll of the
 /// list is not fought every frame), greyed through [`egui::Ui::add_enabled`] when the command
 /// is not available yet — a chosen row that is not available is outlined, not
@@ -106,7 +106,7 @@ pub(crate) fn show(
                                     actions.push(Action::Run(CommandId::new("palette.close")));
                                     actions.push(Action::Run(spec.id.clone()));
                                 }
-                                // The command's active key next to its name; the palette
+                                // The command's active key next to its title; the palette
                                 // commands' keys are those of Home.
                                 if let Some(text) =
                                     crate::menu::shortcut_text(keymap, spec.id.as_str())
@@ -132,17 +132,17 @@ pub(crate) fn show(
     actions
 }
 
-/// One palette row's button: the
-/// command's name as a selectable label, the chosen row marked. A row whose command is not
-/// available is drawn greyed — its text weak — and a chosen one is outlined in the selection
-/// colour instead of filled with it, so the selection fill does not hide the greyed text.
+/// One palette row's button: the command's title as a selectable label, the chosen row
+/// marked. A row whose command is not available is drawn greyed — its text weak — and a
+/// chosen one is outlined in the selection colour instead of filled with it, so the
+/// selection fill does not hide the greyed text.
 fn row_button<'a>(ui: &egui::Ui, spec: &CommandSpec, selected: bool) -> egui::Button<'a> {
-    let name = if spec.available {
-        egui::RichText::new(&spec.name)
+    let title = if spec.available {
+        egui::RichText::new(spec.title())
     } else {
-        egui::RichText::new(&spec.name).weak()
+        egui::RichText::new(spec.title()).weak()
     };
-    let button = egui::Button::selectable(selected, name);
+    let button = egui::Button::selectable(selected, title);
     if selected && !spec.available {
         button
             .fill(egui::Color32::TRANSPARENT)

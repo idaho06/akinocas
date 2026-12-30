@@ -4,12 +4,16 @@
 //! any, and one row per field:
 //! a text edit for the expression and every non-choice argument, a row of options for a
 //! choice with the current one marked, and an error label under a field a submit
-//! rejected. In Form mode the focused text field holds the egui keyboard focus, so typed text
-//! goes into it and replaces its default; a choice field has no widget, and its option
-//! letters come through the key adapter as `Action::FormEdit` (see
-//! [`crate::app::AkinoApp::keyboard`]). `F3`/`F4` insert at the caret through
+//! rejected. Field labels and choice options show in the state's language
+//! ([`shown_label`](acas_commands::form::shown_label),
+//! [`shown_option`](acas_commands::form::shown_option)) — the form's own text stays English —
+//! and a click on an option sends its shown letter. In Form mode the focused text field holds
+//! the egui keyboard focus, so typed text goes into it and replaces its default; a choice field
+//! has no widget, and its option letters come through the key adapter as `Action::FormEdit`
+//! (see [`crate::app::AkinoApp::keyboard`]). `F3`/`F4` insert at the caret through
 //! [`insert_at_caret`].
 
+use acas_commands::form::{shown_label, shown_option};
 use acas_commands::{Action, AppState, ArgKind, CommandId, FieldKind, Mode, Registry};
 use eframe::egui;
 use egui::text::{CCursor, CCursorRange};
@@ -61,6 +65,7 @@ impl Form {
             self.last = None;
             return actions;
         };
+        let lang = state.lang();
         ui.label(registry.display_name(form.command.as_str()));
         for note in &form.notes {
             ui.label(note);
@@ -69,7 +74,7 @@ impl Form {
             ui.horizontal(|ui| {
                 // The focused field's label is marked: a choice row has no caret, so without
                 // it nothing shows which field takes the keys.
-                let label = egui::RichText::new(&field.label);
+                let label = egui::RichText::new(shown_label(lang, field));
                 let label = if field.enabled { label } else { label.weak() };
                 let label_id = if index == form.focus {
                     let color = ui.visuals().selection.stroke.color;
@@ -80,11 +85,14 @@ impl Form {
                 match &field.kind {
                     FieldKind::Arg(ArgKind::Choice { options, .. }) => {
                         for option in options {
+                            let (shown, letter) = shown_option(lang, field, option);
+                            // The current option is the one whose English label the field
+                            // holds; the shown label and letter are only what is drawn.
                             let current = option.label == field.text;
                             // The option's letter is underlined, as a menu item's.
-                            let text = crate::menu::mnemonic_job(&option.label, option.letter, ui);
+                            let text = crate::menu::mnemonic_job(&shown, letter, ui);
                             if ui.selectable_label(current, text).clicked() {
-                                actions.push(Action::FormEdit(index, option.letter.to_string()));
+                                actions.push(Action::FormEdit(index, letter.to_string()));
                             }
                         }
                     }

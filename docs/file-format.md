@@ -168,6 +168,7 @@ approximate_digits = 6
 [appearance]
 math_font = "STIX Two Math"  # one of the bundled MATH fonts
 math_size = 22
+language = "auto"            # or "en-US", "es-ES"
 
 [engine]
 time_limit_seconds = 30
@@ -179,6 +180,8 @@ simplify_first = false
 
 - The preferences form writes the file, and the comments in it are lost. A malformed file, or an
   unknown value, gives the default for that key, with a message.
+- `language` is the interface's language. `"auto"` follows the system locale: Spanish for any `es`
+  locale, English otherwise.
 - Recent files are kept in their own file, `recent.toml`, in the same config directory: at most
   10, newest first.
 

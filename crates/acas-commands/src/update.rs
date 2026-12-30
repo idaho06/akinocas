@@ -1521,7 +1521,7 @@ fn reevaluate_command(
     if let Some(path) = &selection
         && expr.get(path).is_none()
     {
-        let name = registry.display_name(command);
+        let name = registry.name(command);
         state.error(run::error_message(
             state,
             name,
