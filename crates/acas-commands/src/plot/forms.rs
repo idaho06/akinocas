@@ -10,6 +10,7 @@ use acas_session::{MAX_DISCRETE, MIN_DISCRETE, PlotView};
 
 use crate::effect::Effect;
 use crate::form::{self, FieldKind, FormState};
+use crate::localize;
 use crate::spec::{ArgKind, CommandId, CommandSpec};
 use crate::state::AppState;
 
@@ -218,12 +219,13 @@ pub(crate) fn drawable_range(range: (f64, f64)) -> bool {
 /// plot error's text (`cannot plot: a is not a plot variable`, `not a finite constant`, …) — for
 /// the field's error.
 pub(crate) fn parse_bound(
-    _lang: Lang,
+    lang: Lang,
     text: &str,
     ctx: &ParseContext,
     angle: Angle,
 ) -> Result<(Expr, f64), String> {
-    let expr = parse(text.trim(), ctx).map_err(|error| error.to_string())?;
-    let value = acas_plot::eval_const(&expr, angle).map_err(|error| error.to_string())?;
+    let expr = parse(text.trim(), ctx).map_err(|error| localize::parse_error(lang, &error))?;
+    let value =
+        acas_plot::eval_const(&expr, angle).map_err(|error| localize::plot_error(lang, &error))?;
     Ok((expr, value))
 }

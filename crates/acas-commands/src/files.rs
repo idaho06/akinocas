@@ -58,12 +58,13 @@
 use acas_i18n::Lang;
 use std::path::{Path, PathBuf};
 
-use acas_session::{LoadPart, LoadProblem, PlotView, Session, Unreadable};
+use acas_session::{FileError, LoadPart, LoadProblem, PlotView, Session, Unreadable};
 
 use crate::demo::DemoStatus;
 use crate::effect::Effect;
 use crate::export;
 use crate::form::{self, FormState, UnreadFile};
+use crate::localize;
 use crate::plot::PlotState;
 use crate::registry::opt;
 use crate::spec::{ChoiceOption, CommandId, Mode};
@@ -294,7 +295,7 @@ pub(crate) fn read(state: &mut AppState, path: PathBuf, text: &str) -> Vec<Effec
         Err(error) => {
             match Session::from_json_with(text, Unreadable::KeepAsComment) {
                 Ok((_, problems)) => ask(state, path, text, &problems),
-                Err(_) => state.error(open_failed(state, &error.to_string())),
+                Err(_) => state.error(open_failed(state, &error)),
             }
             Vec::new()
         }
@@ -490,6 +491,7 @@ fn write_session(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
         Err(error) => {
             state.after_save = None;
             let label = FilePurpose::Save.label_in(state.lang());
+            let error = localize::file_error(state.lang(), &error);
             state.error(format!("{label}: {error}"));
             return Vec::new();
         }
@@ -695,7 +697,7 @@ fn submit_question(state: &mut AppState, form: FormState) -> Vec<Effect> {
             effects
         }
         Err(error) => {
-            state.error(open_failed(state, &error.to_string()));
+            state.error(open_failed(state, &error));
             Vec::new()
         }
     }
@@ -804,7 +806,8 @@ fn listed(lang: Lang, problem: &LoadProblem) -> String {
 }
 
 /// `Open: <reason>` in the interface language.
-fn open_failed(state: &AppState, reason: &str) -> String {
+fn open_failed(state: &AppState, error: &FileError) -> String {
+    let reason = &localize::file_error(state.lang(), error);
     state.trf(
         "msg-open-failed",
         &[("reason", reason)],

@@ -25,8 +25,9 @@ use crate::export;
 use crate::files;
 use crate::form;
 use crate::help::{self, HelpKind, HelpScroll};
-use crate::library::call_warnings;
+use crate::library::call_warnings_in;
 use crate::link;
+use crate::localize;
 use crate::mcp;
 use crate::menu::Setting;
 use crate::palette;
@@ -473,7 +474,9 @@ pub(crate) fn apply_command(
     // Only a node that binds an index is checked: any other command around an entry would
     // repeat the warnings of what that entry already holds.
     let parse_warning = match built.as_ref() {
-        Some(built) if binds_index(built) => merge_built_warnings(state, built, parse_warning),
+        Some(built) if binds_index(built) => {
+            merge_built_warnings(state, built, parse_warning, state.lang())
+        }
         _ => parse_warning,
     };
     let job_target = run::JobTarget {
@@ -573,7 +576,10 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
         && form::has_field(&form, "value")
         && target.whole_on_part().is_none()
     {
-        form.fields[0].error = Some("a part's value applies to the highlighted entry".to_string());
+        form.fields[0].error = Some(state.tr(
+            "msg-part-highlighted",
+            "a part's value applies to the highlighted entry",
+        ));
         return form::refuse_submit(state, spec, form);
     }
     // Ctrl+Enter: unless the command is Simplify itself, the submit records
@@ -984,18 +990,23 @@ fn expression_line(state: &mut AppState) -> Option<String> {
 /// none.
 /// Computed before anything is appended, which changes the parse context — the author line's
 /// accept and the MCP requests' handlers both diagnose their texts this way.
-pub(crate) fn parse_warning(state: &AppState, text: &str) -> Option<String> {
-    join_messages(parse_messages(state, text, None))
+pub(crate) fn parse_warning(state: &AppState, text: &str, lang: Lang) -> Option<String> {
+    join_messages(parse_messages(state, text, None, lang))
 }
 
 /// The messages of [`parse_warning`], one by one, with `bound` counting as the variable of an enclosing `diff`/`int`/`lim`
 /// call for the product warning — an MCP calculus tool's variable, given apart from the body.
-pub(crate) fn parse_messages(state: &AppState, text: &str, bound: Option<&str>) -> Vec<String> {
+pub(crate) fn parse_messages(
+    state: &AppState,
+    text: &str,
+    bound: Option<&str>,
+    lang: Lang,
+) -> Vec<String> {
     let ctx = state.session.parse_context();
-    let calls = call_warnings(&ctx, text, bound);
+    let calls = call_warnings_in(lang, &ctx, text, bound);
     diagnose(text, &ctx)
         .iter()
-        .map(ToString::to_string)
+        .map(|diagnostic| localize::diagnostic(lang, &diagnostic.kind))
         .chain(calls.hint)
         .chain(calls.product)
         .collect()
@@ -1017,13 +1028,14 @@ pub(crate) fn merge_built_warnings(
     state: &AppState,
     built: &Expr,
     warning: Option<String>,
+    lang: Lang,
 ) -> Option<String> {
     let ctx = state.session.parse_context();
     let kinds = index_subscripts(built, ctx.user_names);
     join_messages(
         warning
             .into_iter()
-            .chain(kinds.iter().map(ToString::to_string)),
+            .chain(kinds.iter().map(|kind| localize::diagnostic(lang, kind))),
     )
 }
 
@@ -1045,7 +1057,7 @@ pub(crate) fn join_messages(messages: impl IntoIterator<Item = String>) -> Optio
 /// Shows the hint about the unknown calls of `text` as a status-line warning — the one warning
 /// a line that does not parse still shows (see [`accept_author`], [`accept_simplify`]).
 fn warn_call_hint(state: &mut AppState, text: &str) {
-    let hints = call_warnings(&state.session.parse_context(), text, None).hint;
+    let hints = call_warnings_in(state.lang(), &state.session.parse_context(), text, None).hint;
     if let Some(hint) = join_messages(hints) {
         state.warn(hint);
     }
@@ -1063,7 +1075,7 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(text) = expression_line(state) else {
         return Vec::new();
     };
-    let warning = parse_warning(state, &text);
+    let warning = parse_warning(state, &text, state.lang());
     match append_typed(state, registry, &text, warning.clone()) {
         Ok(Typed::Busy) => Vec::new(),
         Ok(Typed::Appended) => {
@@ -1099,7 +1111,7 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     if refuse_if_busy(state) {
         return Vec::new();
     }
-    let warning = parse_warning(state, &text);
+    let warning = parse_warning(state, &text, state.lang());
     match parse_typed(state, &text) {
         Err(_) => {
             warn_call_hint(state, &text);
@@ -1524,7 +1536,7 @@ fn reevaluate_authored(state: &mut AppState, registry: &Registry, input: &str) -
     match append_typed(state, registry, input, None) {
         Ok(typed) => typed.into_effects(),
         Err(error) => {
-            let error = error.to_string();
+            let error = localize::parse_error(state.lang(), &error);
             state.error(state.trf(
                 "msg-reevaluate-failed",
                 &[("error", &error)],

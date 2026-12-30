@@ -17,6 +17,7 @@ pub mod form;
 pub mod help;
 pub mod library;
 mod link;
+pub mod localize;
 pub mod mcp;
 pub mod menu;
 pub mod palette;

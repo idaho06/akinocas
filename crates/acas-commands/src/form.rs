@@ -20,6 +20,7 @@ use acas_session::{ArgValue, EntryId};
 
 use crate::args::default_args;
 use crate::effect::Effect;
+use crate::localize;
 use crate::select;
 use crate::spec::{ArgKind, ChoiceOption, CommandId, CommandSpec, Mode, slug};
 use crate::state::AppState;
@@ -711,7 +712,7 @@ pub(crate) fn resolve_target(
                 Some(FormTarget::Typed(expr))
             }
             Err(error) => {
-                form.fields[0].error = Some(error.to_string());
+                form.fields[0].error = Some(localize::parse_error(state.lang(), &error));
                 None
             }
         }
@@ -774,7 +775,7 @@ fn convert_field(
             } else {
                 parse(text, ctx)
                     .map(|expr| Some(ArgValue::Expr(expr)))
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| localize::parse_error(lang, &error))
             }
         }
         // Never reached: a Bindings argument is expanded into its fields when the form opens

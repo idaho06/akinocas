@@ -271,8 +271,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// the menus take the preferences' language, and every issue found shows in the status
     /// line, joined by `; `. `SaveRecent` writes the recent-files file.
     pub fn with_config(mut self, config: crate::config::ConfigDir) -> Self {
-        let (prefs, mut issues) = config.load_preferences();
-        let (keymap, keymap_issues) = config.load_keymap(&self.registry);
+        let (prefs, mut issues) = config.load_preferences_for(self.state.system_lang);
+        let lang = prefs.language.resolve(self.state.system_lang);
+        let (keymap, keymap_issues) = config.load_keymap_in(&self.registry, lang);
         issues.extend(keymap_issues);
         self.state.prefs = prefs.clone();
         self.state.session = prefs.new_session();
@@ -292,8 +293,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
 
     /// The app with the operating system's locale: the state's system language is the
     /// locale's ([`Lang::from_locale`]), which the `Auto` language preference follows —
-    /// `None`, no locale known, is English. It sets no preference, so its order relative to
-    /// [`Self::with_config`] does not matter.
+    /// `None`, no locale known, is English. Call it before [`Self::with_config`], whose issues
+    /// are written in the language it resolves to.
     pub fn with_system_locale(mut self, locale: Option<&str>) -> Self {
         self.state.system_lang = Lang::from_locale(locale);
         self.apply_language();

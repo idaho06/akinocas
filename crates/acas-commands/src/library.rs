@@ -44,6 +44,7 @@ use acas_expr::{
 use acas_session::{Body, EntryId, Session};
 use serde::Deserialize;
 
+use crate::localize;
 use crate::state::AppState;
 use crate::{files, select};
 
@@ -813,14 +814,33 @@ fn alias(name: &str) -> Option<&'static [&'static str]> {
         .map(|&(_, functions)| functions)
 }
 
-/// The menu paths of `topics`, each `Library ▸ area ▸ title`, joined by ` or ` as the hint
-/// sentences read them.
-fn topic_paths(topics: &[&Topic]) -> String {
-    topics
-        .iter()
-        .map(|topic| format!("Library ▸ {} ▸ {}", topic.area, topic.title))
-        .collect::<Vec<_>>()
-        .join(" or ")
+/// The menu paths of `topics` in `lang`, each `Library ▸ area ▸ title`, joined by `or` as the
+/// hint sentences read them.
+fn topic_paths(lang: Lang, topics: &[&Topic]) -> String {
+    let library = acas_i18n::text_or(lang, "menu-title-library", "Library");
+    let paths = topics.iter().map(|topic| {
+        let area = acas_i18n::text_or(
+            lang,
+            &format!("menu-area-{}", topic.area.to_lowercase().replace(' ', "-")),
+            &topic.area,
+        );
+        format!("{library} ▸ {area} ▸ {}", title_in(lang, topic))
+    });
+    or_list(lang, paths)
+}
+
+/// The items joined by `or`.
+fn or_list(lang: Lang, items: impl Iterator<Item = String>) -> String {
+    items
+        .reduce(|first, second| {
+            acas_i18n::format_or(
+                lang,
+                "msg-or",
+                &[("first", &first), ("second", &second)],
+                &format!("{first} or {second}"),
+            )
+        })
+        .unwrap_or_default()
 }
 
 /// The hint for the calls of `text` whose names a library topic defines as a function, or
@@ -829,7 +849,7 @@ fn topic_paths(topics: &[&Topic]) -> String {
 /// every topic that defines the function, in catalog order, as its path in the Library menu;
 /// an alias's sentence names the functions it stands for and the topics that define them,
 /// naming a shared topic once. `None` when no call names a library function or an alias.
-fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
+fn hint(lang: Lang, ctx: &ParseContext, text: &str) -> Option<String> {
     let calls = unknown_calls(text, ctx);
     if calls.is_empty() {
         return None;
@@ -849,24 +869,29 @@ fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
                     }
                 }
             }
-            let names = functions
-                .iter()
-                .map(|function| format!("`{function}`"))
-                .collect::<Vec<_>>()
-                .join(" or ");
-            sentences.push(format!(
-                "did you mean the function {names}? Load them from {}",
-                topic_paths(&alias_topics)
+            let names = or_list(
+                lang,
+                functions.iter().map(|function| format!("`{function}`")),
+            );
+            let paths = topic_paths(lang, &alias_topics);
+            sentences.push(acas_i18n::format_or(
+                lang,
+                "msg-warn-library-alias",
+                &[("names", &names), ("paths", &paths)],
+                &format!("did you mean the function {names}? Load them from {paths}"),
             ));
             continue;
         }
         let Some(topics) = topics.get(&call.name) else {
             continue;
         };
-        sentences.push(format!(
-            "did you mean the function `{}`? Load it from {}",
-            call.name,
-            topic_paths(topics)
+        let paths = topic_paths(lang, topics);
+        let name = &call.name;
+        sentences.push(acas_i18n::format_or(
+            lang,
+            "msg-warn-library-one",
+            &[("name", name), ("paths", &paths)],
+            &format!("did you mean the function `{name}`? Load it from {paths}"),
         ));
     }
     (!sentences.is_empty()).then(|| sentences.join("; "))
@@ -888,16 +913,29 @@ pub struct CallWarnings {
 /// name a library topic defines as a function, or that aliases such functions, is only told
 /// where to load from.
 pub fn call_warnings(ctx: &ParseContext, text: &str, bound: Option<&str>) -> CallWarnings {
+    call_warnings_in(Lang::En, ctx, text, bound)
+}
+
+/// [`call_warnings`] with its sentences in `lang`.
+pub fn call_warnings_in(
+    lang: Lang,
+    ctx: &ParseContext,
+    text: &str,
+    bound: Option<&str>,
+) -> CallWarnings {
     let topics = function_topics();
     let (definitions, products): (Vec<_>, Vec<_>) = product_calls(text, ctx, bound)
         .into_iter()
         .filter(|call| !topics.contains_key(&call.name) && alias(&call.name).is_none())
         .partition(|call| call.several);
     CallWarnings {
-        product: products.iter().map(ToString::to_string).collect(),
-        hint: hint(ctx, text)
+        product: products
+            .iter()
+            .map(|call| localize::product(lang, call))
+            .collect(),
+        hint: hint(lang, ctx, text)
             .into_iter()
-            .chain(definitions.iter().map(ToString::to_string))
+            .chain(definitions.iter().map(|call| localize::product(lang, call)))
             .collect(),
     }
 }

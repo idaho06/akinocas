@@ -166,3 +166,112 @@ msg-already-defined = { $title }: { $name } ya está definido{ $at }; borra ante
 msg-already-declared = { $title }: { $name } ya está declarado{ $at }; borra antes esa entrada
 msg-in-entry = {" "}en { $entry }
 msg-unknown-topic = tema de biblioteca desconocido { $id }
+
+## Parse errors and their hints
+
+msg-parse-at = { $error } en los bytes { $start }..{ $end }
+msg-parse-unexpected-end = la entrada termina antes de tiempo
+msg-parse-unexpected-token = símbolo inesperado
+msg-parse-chained-relation = las relaciones no se pueden encadenar
+msg-parse-ambiguous-argument = argumento de función ambiguo: usa paréntesis
+msg-parse-missing-argument = la función necesita un argumento
+msg-parse-define-not-top-level = `:=` solo se puede escribir una vez y en el nivel superior
+msg-parse-bad-declaration = una declaración es nombre :∈ Real, Integer o Complex, opcionalmente con un intervalo como (0, inf), [0, inf), (-inf, 0), (-inf, 0] o (1, inf)
+msg-parse-bad-definition-target = el lado izquierdo de `:=` debe ser un nombre o f(x, …)
+msg-parse-duplicate-parameter = los nombres de los parámetros deben ser distintos
+msg-parse-reserved-name = este nombre está reservado
+msg-parse-unknown-entry = no existe la entrada #{ $n }
+msg-parse-relation-operand = aquí no se puede usar una relación
+msg-parse-unknown-sign = signo del factor desconocido: multiplica o divide solo por un número distinto de cero
+msg-parse-mixed-relations = estas relaciones no se pueden combinar
+msg-parse-too-deep = la entrada está anidada a demasiada profundidad
+msg-parse-too-large = la expresión es demasiado grande para construirla
+msg-parse-limit-direction = la dirección de un límite debe ser left o right
+msg-parse-argument-count = { $name } no admite { $found } argumentos
+msg-parse-condition-not-relation = las condiciones de piecewise deben ser relaciones
+msg-parse-not-implemented = `{ $name }` no está implementada en AkinoCAS
+msg-lex-unexpected-character = carácter inesperado { $character }
+msg-lex-bad-number = número mal escrito
+msg-lex-invalid-digit = dígito no válido en base { $base }
+msg-lex-missing-entry-number = después de `#` debe ir un número de entrada
+msg-lex-superscript = a una potencia en superíndice no le puede seguir otra potencia ni `!`
+msg-lex-bangs = tres o más `!` seguidos son ambiguos: usa paréntesis, como en `(n!!)!` o `(n!)!!`
+msg-lex-number-too-large = número demasiado grande: la potencia de diez está limitada a ±100000
+msg-lex-name-too-long = nombre demasiado largo: como máximo 255 caracteres
+msg-hint-write-either = escribe { $first } o { $second }
+msg-hint-write = escribe { $reading }
+msg-hint-definition-alone = una definición debe ser toda la entrada: nombre := valor
+msg-hint-entry-range = las entradas van de #{ $first } a #{ $last }
+msg-hint-no-entries = todavía no hay entradas
+msg-hint-reserved-constant = `{ $name }` es { $meaning }
+
+## Input warnings
+
+msg-warn-subscript = ¿querías el subíndice { $name }?
+msg-warn-subscripts = ¿querías los subíndices { $names } y { $last }?
+msg-warn-log-base = ¿querías `{ $call }`?
+msg-warn-index-subscript = `{ $name }` es un solo nombre, el mismo para todo `{ $index }`
+msg-warn-boolean = no hay operadores lógicos: `{ $word }` es un producto
+msg-warn-product = `{ $name }` no es una función, así que `{ $call }` es un producto
+msg-warn-define-first = `{ $name }` no es una función; defínela primero
+msg-warn-define-with = `{ $name }` no es una función; defínela con `{ $name }({ $args }) := …`
+msg-warn-library-one = ¿querías la función `{ $name }`? Cárgala desde { $paths }
+msg-warn-library-alias = ¿querías la función { $names }? Cárgalas desde { $paths }
+msg-or = { $first } o { $second }
+
+## Plot and file errors
+
+msg-plot-unsupported = no se puede representar { $what }
+msg-plot-free-variable = no se puede representar: { $name } no es una variable de la gráfica
+msg-plot-not-finite = no es una constante finita
+msg-file-wrong-format = no es un archivo de sesión de AkinoCAS: formato { $found }, se esperaba "akinocas-session"
+msg-file-newer-version = este archivo de sesión usa la versión { $found } del formato, más nueva que la que lee este AkinoCAS ({ $supported }); actualiza AkinoCAS
+msg-file-unknown-version = versión { $found } del formato de sesión desconocida (este AkinoCAS lee la versión { $read })
+msg-file-duplicate-id = identificador de entrada repetido { $id }
+msg-file-plot = gráfica ilegible: { $detail }
+msg-file-serialize = no se puede escribir la sesión: { $detail }
+
+## Preferences and key map
+
+msg-pref-not-table = { $value } no es una tabla
+msg-pref-unknown-name = { $value } no es un nombre conocido
+msg-pref-not-string = { $value } no es un texto
+msg-pref-out-of-range = { $value } no está en { $min }..={ $max }
+msg-pref-not-integer = { $value } no es un número entero
+msg-pref-not-boolean = { $value } no es un booleano
+msg-pref-unknown-font = fuente desconocida { $value }
+msg-keymap-issue = mapa de teclas: { $reason }
+msg-keymap-not-toml = el mapa de teclas no es TOML válido: { $detail }
+msg-keymap-unknown-command = orden desconocida `{ $id }`
+msg-keymap-bad-value = `{ $id }`: se esperaba una secuencia de teclas o una lista de ellas
+msg-keymap-bad-chord = `{ $command }`: tecla incorrecta `{ $keys }`: { $error }
+msg-keymap-conflict = { $mode }: `{ $keys }` es `{ $kept }`, ya no `{ $dropped }`
+msg-keymap-prefix-conflict = { $mode }: `{ $keys }` de `{ $kept }` choca con un atajo de `{ $dropped }`
+msg-chord-empty = tecla vacía
+msg-chord-modifier = modificador desconocido `{ $name }`
+msg-chord-key = tecla desconocida `{ $name }`
+
+## The meanings of the reserved constants, and what a plot refuses
+
+constant-the-imaginary-unit-1df25705 = la unidad imaginaria
+constant-the-number-pi-f336fdbc = el número pi
+constant-the-undirected-infinity-e4d9f531 = el infinito sin signo
+constant-the-angle-unit-degrees-4217a906 = la unidad de ángulo grados
+constant-the-angle-unit-radians-a8540b39 = la unidad de ángulo radianes
+constant-a-reserved-constant-14ee2304 = una constante reservada
+plot-an-integer-parameter-34cf762b = un parámetro entero
+plot-three-or-more-variables-2ffe1324 = tres o más variables
+plot-a-system-of-equations-c94750c5 = un sistema de ecuaciones
+plot-a-malformed-vector-5d9883f0 = un vector mal formado
+plot-a-vector-with-non-numeric-bounds-12075e05 = un vector con límites no numéricos
+plot-a-zero-step-6f147510 = un paso cero
+plot-a-vector-of-more-than-1000-elements-0721faba = un vector de más de 1000 elementos
+plot-an-empty-vector-8afc79b2 = un vector vacío
+plot-a-malformed-node-23233d23 = un nodo mal formado
+constant-euler-s-number-5659ff6d = el número de Euler
+constant-euler-s-constant-bd73abb8 = la constante de Euler
+constant-catalan-s-constant-74f1c065 = la constante de Catalan
+constant-infinity-43ad5579 = el infinito
+constant-undefined-9b61ad43 = indefinido
+msg-no-curves = no hay curvas
+msg-part-highlighted = el valor de una parte se aplica a la entrada resaltada

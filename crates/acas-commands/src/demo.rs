@@ -32,6 +32,7 @@ use serde::Deserialize;
 use crate::args::default_args;
 use crate::effect::{Effect, JobId, run_engine_job};
 use crate::files;
+use crate::localize;
 use crate::registry::Registry;
 use crate::run::{self, SIMPLIFY_ID};
 use crate::spec::{ArgKind, CommandId, CommandKind, CommandSpec, Mode};
@@ -669,7 +670,7 @@ fn run_comment_step(state: &mut AppState, input: &str) {
             step_succeeded(state);
         }
         Some(Err(error)) => {
-            state.error(error.to_string());
+            state.error(localize::parse_error(state.lang(), &error));
             step_failed(state);
         }
         None => {
@@ -691,7 +692,7 @@ fn step_expression(state: &mut AppState, input: &str) -> Option<Expr> {
             None
         }
         Err(error) => {
-            state.error(error.to_string());
+            state.error(localize::parse_error(state.lang(), &error));
             step_failed(state);
             None
         }
@@ -702,7 +703,7 @@ fn step_expression(state: &mut AppState, input: &str) -> Option<Expr> {
 fn append_step(state: &mut AppState, expr: Expr, input: String) -> Option<EntryId> {
     append_authored(state, expr, Some(input))
         .map_err(|error| {
-            state.error(error.to_string());
+            state.error(localize::parse_kind(state.lang(), &error));
             step_failed(state);
         })
         .ok()

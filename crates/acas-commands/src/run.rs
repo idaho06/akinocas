@@ -23,6 +23,7 @@ use crate::args::{default_args, expr as arg_expr, int, text, vars};
 use crate::display::display_style;
 use crate::effect::{Effect, JobId};
 use crate::env::env_from;
+use crate::localize;
 use crate::mcp::{McpReply, entry_line, send, with_warning};
 use crate::plot;
 use crate::registry::Registry;
@@ -1101,12 +1102,13 @@ pub(crate) fn refused(
     target: &JobTarget,
     error: &ParseErrorKind,
 ) {
+    let error = localize::parse_kind(state.lang(), error);
     state.error(error_message(
         state,
         name,
         target.source,
         target.selection.as_ref(),
-        error,
+        &error,
     ));
 }
 

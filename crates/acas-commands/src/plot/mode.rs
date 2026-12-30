@@ -5,6 +5,7 @@ use acas_plot::{Compiled, CompiledCurve};
 use acas_session::PlotView;
 
 use crate::effect::Effect;
+use crate::localize;
 use crate::spec::Mode;
 use crate::state::AppState;
 
@@ -164,7 +165,6 @@ pub(crate) fn trace(state: &mut AppState) {
     clamp_current(state);
     match traced(state) {
         Err(error) => {
-            let error = error.to_string();
             state.error(state.trf(
                 "msg-trace-failed",
                 &[("error", &error)],
@@ -297,9 +297,10 @@ fn centre_on(range: (f64, f64), c: f64) -> (f64, f64) {
 /// its dots — or the classification/compile error's message.
 fn traced(state: &AppState) -> Result<CompiledCurve, String> {
     let Some(curve) = state.session.curves().get(state.plot.current) else {
-        return Err("no curves".to_string());
+        return Err(state.tr("msg-no-curves", "no curves"));
     };
     compile_session_curve(curve, angle(state))
+        .map_err(|error| localize::plot_error(state.lang(), &error))
 }
 
 /// The current curve's parameter range `(min, max)`: `Curve.range` evaluated as

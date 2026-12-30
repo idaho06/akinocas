@@ -505,11 +505,13 @@ fn run_warning(state: &AppState, expr: &str, op: &McpOp) -> Option<String> {
         _ => {}
     }
     join_messages(
-        parse_messages(state, expr, bound).into_iter().chain(
-            arguments
-                .iter()
-                .flat_map(|text| parse_messages(state, text, None)),
-        ),
+        parse_messages(state, expr, bound, Lang::En)
+            .into_iter()
+            .chain(
+                arguments
+                    .iter()
+                    .flat_map(|text| parse_messages(state, text, None, Lang::En)),
+            ),
     )
 }
 
@@ -530,7 +532,7 @@ fn built_op_warning(
     ) {
         return warning;
     }
-    merge_built_warnings(state, built, warning)
+    merge_built_warnings(state, built, warning, Lang::En)
 }
 
 /// The warning of several expression arguments: each text's [`parse_warning`], diagnosed in the
@@ -544,7 +546,7 @@ fn arguments_warning<'a>(
     join_messages(
         texts
             .into_iter()
-            .flat_map(|text| parse_messages(state, text, None)),
+            .flat_map(|text| parse_messages(state, text, None, Lang::En)),
     )
 }
 
@@ -741,7 +743,7 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
             // line: the parser reads the left side of `:=` in word mode, and the diagnosis reads
             // it the same way.
             let text = format!("{lhs} := {rhs}");
-            let warning = parse_warning(state, &text);
+            let warning = parse_warning(state, &text, Lang::En);
             append_typed(state, &text, warning, reply)
         }
         McpRequestKind::Declare { name, domain } => declare(state, name, domain, None, reply),
@@ -1201,7 +1203,7 @@ fn append_mcp(
         }
         None => {
             // Diagnosed before the parse and any append, which change the parse context.
-            let warning = parse_warning(state, &text);
+            let warning = parse_warning(state, &text, Lang::En);
             match parse_input(&text, &state.session.parse_context()) {
                 Ok(Input::Guess(expr)) if !state.busy() => match registry.get(run::SIMPLIFY_ID) {
                     Some(spec) => run::start_guess_mcp(state, spec, expr, text, warning, reply),
@@ -1269,7 +1271,7 @@ fn declare(
     let word = domain.as_str();
     let interval_domain = matches!(word, "real" | "integer");
     let warning = match interval {
-        Some(interval) if interval_domain => parse_warning(state, interval),
+        Some(interval) if interval_domain => parse_warning(state, interval, Lang::En),
         _ => None,
     };
     let expr = match interval {
@@ -1422,7 +1424,7 @@ fn declare_function(
         );
     }
     // Diagnosed before the append, which changes the parse context.
-    let warning = parse_warning(state, body);
+    let warning = parse_warning(state, body, Lang::En);
     let body = match parse_expr(state, body) {
         Ok(body) => body,
         Err(error) => return send(reply, McpReply::Text(Err(error))),
@@ -1778,7 +1780,8 @@ fn compile_targets(
                 range: range.clone().filter(|_| parametric),
                 discrete: points.filter(|_| parametric),
             };
-            let compiled = compile_session_curve(&curve, angle).map_err(plot_refusal)?;
+            let compiled = compile_session_curve(&curve, angle)
+                .map_err(|error| plot_refusal(error.to_string()))?;
             compiled_targets.push(CompiledTarget { curve, compiled });
         }
         compiled.push((text.clone(), expr, compiled_targets));

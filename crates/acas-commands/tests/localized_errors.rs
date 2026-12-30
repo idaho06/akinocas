@@ -2,7 +2,7 @@
 //! hints, the input warnings, the plot and session file errors.
 
 use acas_commands::{Action, AppState, CommandId, Lang, Registry, localize, update};
-use acas_expr::diagnose::DiagnosticKind;
+use acas_expr::DiagnosticKind;
 use acas_expr::error::{Hint, ParseError, ParseErrorKind};
 use acas_expr::lexer::LexErrorKind;
 use acas_expr::parser::parse;
