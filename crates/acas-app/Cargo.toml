@@ -24,7 +24,7 @@ acas-symplex = { path = "../acas-symplex" }
 egui_plot = "=0.39.0"
 # No `default_fonts`: egui's default fonts include Ubuntu-Light (Ubuntu Font Licence), and
 # the app bundles Noto instead. No `system_fonts` or `web_screen_reader` either.
-eframe = { version = "=0.38.0", default-features = false, features = [
+eframe = { version = "=0.38.1", default-features = false, features = [
     "accesskit",
     "clipboard",
     "links",
@@ -32,7 +32,7 @@ eframe = { version = "=0.38.0", default-features = false, features = [
     "wgpu",
     "x11",
 ] }
-skrifa = "=0.49.0"
+skrifa = "=0.50.0"
 # The native file dialog: XDG portal by default on Linux, no GTK.
 rfd = "0.18.0"
 # The command line: `akinocas file.acas`, `--version`, `--help`, and the worker's hidden
@@ -43,20 +43,20 @@ directories = "6.0.0"
 # Structured logging to stderr only (stdout is protocol in the worker and MCP modes);
 # `RUST_LOG` sets the filter and the default level is WARN. `tracing-log` bridges `log`
 # records (eframe, wgpu) into the subscriber.
-tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
-tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+tracing = { version = "=0.1.45", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "=0.3.24", default-features = false, features = [
     "fmt",
     "std",
     "env-filter",
     "tracing-log",
 ] }
 toml = "1.2.3"
-tiny-skia = "0.11"
+tiny-skia = "0.12.0"
 # Only for its default features (Wayland client-side decorations, wayland-dlopen), which eframe's
 # default `winit/default` feature would enable; the version eframe 0.38 uses.
 winit = "0.30.13"
 
 [dev-dependencies]
-egui_kittest = "=0.38.0"
-serde_json = "1.0.154"
+egui_kittest = "=0.38.1"
+serde_json = "1.0.157"
 tempfile = "3.27.0"

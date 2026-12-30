@@ -12,12 +12,12 @@ workspace = true
 [dependencies]
 acas-expr = { path = "../acas-expr", features = ["serde"] }
 num-rational = "0.4.2"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
-thiserror = "2.0.21"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.27"
 # Structured events for the worker loop and the process runner; the binary installs the
 # subscriber.
-tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
+tracing = { version = "=0.1.45", default-features = false, features = ["std"] }
 
 [features]
 # Builds the scripted `acas-test-worker` binary the process tests drive. `just test` runs
