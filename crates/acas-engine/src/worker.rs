@@ -6,6 +6,7 @@ use crate::{
     WorkerReply, WorkerRequest,
 };
 use acas_expr::{ParseErrorKind, parse_canonical, print_canonical};
+use acas_i18n::Text;
 use std::any::Any;
 use std::io::{self, BufRead, Write};
 use std::thread;
@@ -150,6 +151,11 @@ pub const MAX_RESULT_DEPTH: usize = 1_000;
 /// or with a canonical text `parse_canonical` refuses as too deep.
 const NESTS_TOO_DEEPLY: &str = "result nests too deeply";
 
+/// [`NESTS_TOO_DEEPLY`] as the error's text.
+fn nests_too_deeply() -> Text {
+    Text::new("msg-engine-nests", NESTS_TOO_DEEPLY)
+}
+
 /// Caps an `Ok` result: each result may nest at most [`MAX_RESULT_DEPTH`] levels — checked
 /// first, before printing, because printing recurses once per level and a deeper tree could
 /// overflow the job thread's stack — its canonical text may have at most `max_chars`
@@ -163,18 +169,22 @@ fn check_caps(response: EngineResponse, max_chars: usize) -> EngineResponse {
     };
     for expr in &output.results {
         if expr.depth() > MAX_RESULT_DEPTH {
-            return Err(EngineError::TooLarge(NESTS_TOO_DEEPLY.into()));
+            return Err(EngineError::TooLarge(nests_too_deeply()));
         }
         let text = print_canonical(expr);
         let chars = text.chars().count();
         if chars > max_chars {
-            return Err(EngineError::TooLarge(format!(
-                "result has {chars} characters"
-            )));
+            return Err(EngineError::TooLarge(
+                Text::new(
+                    "msg-engine-result-chars",
+                    format!("result has {chars} characters"),
+                )
+                .count(chars),
+            ));
         }
         if let Err(err) = parse_canonical(&text) {
             return Err(match err.kind {
-                ParseErrorKind::TooDeep => EngineError::TooLarge(NESTS_TOO_DEEPLY.into()),
+                ParseErrorKind::TooDeep => EngineError::TooLarge(nests_too_deeply()),
                 _ => EngineError::Internal(format!("result does not parse back: {err}")),
             });
         }

@@ -4,6 +4,7 @@ use acas_expr::names::{
     ATAN2, CATALAN_CONSTANT, EULER_GAMMA, ROOT_OF, TRANSPOSE_FUNCTION, is_piecewise_function,
 };
 use acas_expr::{Decimal, Expr, Head, Name, free_variable_names};
+use acas_i18n::Text;
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use symplex::tree::ExprTree;
@@ -16,7 +17,7 @@ pub enum ConvertError {
     /// The expression is valid but symplex's tree cannot hold it (definitions, vectors and
     /// matrices, opaque nodes, symbolic derivative orders).
     #[error("unsupported by the engine: {0}")]
-    Unsupported(String),
+    Unsupported(Text),
     /// The tree breaks the AST's normal form (for example a wrong number of children).
     #[error("malformed expression: {0}")]
     Malformed(String),
@@ -28,8 +29,9 @@ pub(crate) const MAX_DIFF_ORDER: u32 = 1000;
 
 /// The refusal message for a derivative order above [`MAX_DIFF_ORDER`]: the same
 /// whether the order just misses the cap or does not fit a `u32` at all.
-pub(crate) fn order_above_cap_message() -> String {
-    format!("derivative order above {MAX_DIFF_ORDER}")
+pub(crate) fn order_above_cap_message() -> Text {
+    let max = MAX_DIFF_ORDER;
+    text!("msg-engine-diff-cap", "derivative order above {max}", max)
 }
 
 /// The call name a held `Sum` node becomes when its index is not a symbol (see
@@ -61,9 +63,11 @@ pub(crate) fn to_tree_in(expr: &Expr, indices: &[&str]) -> Result<ExprTree, Conv
         Expr::Rational(q) => Ok(rational_tree(q)),
         Expr::Decimal(d) => {
             let value = d.value().ok_or_else(|| {
-                ConvertError::Unsupported(format!(
-                    "number too large: the power of ten is limited to ±{}",
-                    Decimal::MAX_EXP10
+                let max = Decimal::MAX_EXP10;
+                ConvertError::Unsupported(text!(
+                    "msg-engine-number-too-large",
+                    "number too large: the power of ten is limited to ±{max}",
+                    max
                 ))
             })?;
             Ok(rational_tree(&value))
@@ -191,17 +195,20 @@ fn node(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree, Co
             relation(head, children, indices)
         }
         // A chain is mapped over its parts by the operations, so it never reaches the engine.
-        Head::Chain(_) => Err(ConvertError::Unsupported(
-            "chained relations have no symplex tree".to_owned(),
-        )),
-        Head::Define => Err(ConvertError::Unsupported(
-            "definitions have no symplex tree".to_owned(),
-        )),
+        Head::Chain(_) => Err(ConvertError::Unsupported(text!(
+            "msg-engine-tree-chain",
+            "chained relations have no symplex tree"
+        ))),
+        Head::Define => Err(ConvertError::Unsupported(text!(
+            "msg-engine-tree-definition",
+            "definitions have no symplex tree"
+        ))),
         // A declaration feeds the assumptions; it has
         // no value to compute, so it has no symplex tree.
-        Head::Declare => Err(ConvertError::Unsupported(
-            "declarations have no symplex tree".to_owned(),
-        )),
+        Head::Declare => Err(ConvertError::Unsupported(text!(
+            "msg-engine-tree-declaration",
+            "declarations have no symplex tree"
+        ))),
         Head::Fn(name) => fn_node(name, children, indices),
         // The transpose has its own head; the engine carries it as an application of
         // [`TRANSPOSE_FUNCTION`], exactly as an `Fn` of that name was carried before.
@@ -219,20 +226,27 @@ fn node(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree, Co
                 args: children_trees(children, indices)?,
             })
         }
-        Head::Vector => Err(ConvertError::Unsupported(
-            "a vector cannot be used here".to_owned(),
-        )),
-        Head::Matrix => Err(ConvertError::Unsupported(
-            "a matrix cannot be used here".to_owned(),
-        )),
+        Head::Vector => Err(ConvertError::Unsupported(text!(
+            "msg-engine-vector-here",
+            "a vector cannot be used here"
+        ))),
+        Head::Matrix => Err(ConvertError::Unsupported(text!(
+            "msg-engine-matrix-here",
+            "a matrix cannot be used here"
+        ))),
         Head::Diff => derivative(children, indices),
         Head::Integral => integral(children, indices),
         Head::Limit => limit(children, indices),
         Head::Sum | Head::Product => sum_or_product(head, children, indices),
         Head::Taylor => taylor(children, indices),
-        Head::Opaque(name) => Err(ConvertError::Unsupported(format!(
-            "opaque node {name:?} has no symplex tree"
-        ))),
+        Head::Opaque(name) => {
+            let name = format!("{name:?}");
+            Err(ConvertError::Unsupported(text!(
+                "msg-engine-tree-opaque",
+                "opaque node {name} has no symplex tree",
+                name
+            )))
+        }
     }
 }
 
@@ -515,15 +529,20 @@ fn derivative(children: &[Expr], indices: &[&str]) -> Result<ExprTree, ConvertEr
     let order = match order {
         Expr::Int(n) => {
             if n.sign() == Sign::Minus {
-                return Err(ConvertError::Unsupported(format!(
-                    "Diff: derivative order {n} is negative"
+                return Err(ConvertError::Unsupported(text!(
+                    "msg-engine-diff-negative",
+                    "Diff: derivative order {n} is negative",
+                    n
                 )));
             }
             u32::try_from(n).map_err(|_| order_above_cap())?
         }
         other => {
-            return Err(ConvertError::Unsupported(format!(
-                "Diff: derivative order must be an integer, got {other:?}"
+            let got = format!("{other:?}");
+            return Err(ConvertError::Unsupported(text!(
+                "msg-engine-diff-integer",
+                "Diff: derivative order must be an integer, got {got}",
+                got
             )));
         }
     };
@@ -541,7 +560,9 @@ fn derivative(children: &[Expr], indices: &[&str]) -> Result<ExprTree, ConvertEr
 
 /// The refusal of a derivative order above [`MAX_DIFF_ORDER`], named with the head.
 fn order_above_cap() -> ConvertError {
-    ConvertError::Unsupported(format!("Diff: {}", order_above_cap_message()))
+    let detail = order_above_cap_message();
+    let english = format!("Diff: {detail}");
+    ConvertError::Unsupported(Text::new("msg-engine-diff", english).arg("detail", detail))
 }
 
 /// `Integral [f, x]` or `[f, x, a, b]`.
@@ -670,8 +691,11 @@ fn taylor(children: &[Expr], indices: &[&str]) -> Result<ExprTree, ConvertError>
     let degree = match degree {
         Expr::Int(n) => n.clone(),
         other => {
-            return Err(ConvertError::Unsupported(format!(
-                "Taylor: degree must be an integer, got {other:?}"
+            let got = format!("{other:?}");
+            return Err(ConvertError::Unsupported(text!(
+                "msg-engine-taylor-integer",
+                "Taylor: degree must be an integer, got {got}",
+                got
             )));
         }
     };

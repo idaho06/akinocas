@@ -169,7 +169,7 @@ fn mcp_warning(expr: &str, op: McpOp) -> Option<String> {
         McpReply::Engine {
             response: Ok(output),
             ..
-        } => output.warning,
+        } => output.warning.map(String::from),
         other => panic!("{other:?}"),
     }
 }

@@ -167,9 +167,10 @@ fn squarefree(
             // A constant has no variable to factor in.
             return Ok(input.clone());
         }
-        return Err(EngineError::Unsupported(
-            "squarefree factoring needs one variable".to_owned(),
-        ));
+        return Err(EngineError::Unsupported(text!(
+            "msg-engine-squarefree-variable",
+            "squarefree factoring needs one variable"
+        )));
     };
     let Some((content, parts)) = ex.sqf_list(&ctx.symbol(var)) else {
         // Not a polynomial in `var`: nothing to factor.

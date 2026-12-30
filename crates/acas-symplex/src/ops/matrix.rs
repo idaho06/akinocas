@@ -453,8 +453,10 @@ fn eval_minor_or_cofactor(
     let m = square_matrix(arg, settings, name)?;
     let (n, _) = m.shape();
     if n < 2 {
-        return Err(EngineError::Math(format!(
-            "{name}: requires at least a 2×2 matrix"
+        return Err(EngineError::Math(text!(
+            "msg-engine-matrix-2x2",
+            "{name}: requires at least a 2×2 matrix",
+            name
         )));
     }
     let (Some(row), Some(col)) = (
@@ -512,15 +514,18 @@ fn eval_charpoly(arg: &Expr, var: &Expr, settings: &EvalSettings) -> Result<Expr
     let name = match var {
         Expr::Sym(name) if !CONSTANTS.contains(&name.as_str()) => name,
         _ => {
-            return Err(EngineError::Math(
-                "charpoly: the second argument must be a variable".into(),
-            ));
+            return Err(EngineError::Math(text!(
+                "msg-engine-charpoly-variable",
+                "charpoly: the second argument must be a variable"
+            )));
         }
     };
     if free_variable_names(arg).contains(name) {
-        return Err(EngineError::Math(format!(
-            "charpoly: {} already occurs in the matrix; name another variable with charpoly(M, x)",
-            name.as_str()
+        let name = name.as_str();
+        return Err(EngineError::Math(text!(
+            "msg-engine-charpoly-occurs",
+            "charpoly: {name} already occurs in the matrix; name another variable with charpoly(M, x)",
+            name
         )));
     }
     let m = square_matrix(arg, settings, "charpoly")?;
@@ -534,14 +539,20 @@ fn eval_charpoly(arg: &Expr, var: &Expr, settings: &EvalSettings) -> Result<Expr
 fn square_matrix(arg: &Expr, settings: &EvalSettings, op: &str) -> Result<Matrix, EngineError> {
     let (_, m, is_vector) = matrix_arg(arg, settings)?;
     if is_vector {
-        return Err(EngineError::Math(format!(
-            "{op}: requires a square matrix, got a vector"
+        return Err(EngineError::Math(text!(
+            "msg-engine-square-vector",
+            "{op}: requires a square matrix, got a vector",
+            op
         )));
     }
     let (nrows, ncols) = m.shape();
     if nrows != ncols {
-        return Err(EngineError::Math(format!(
-            "{op}: requires a square matrix, got {nrows}×{ncols}"
+        return Err(EngineError::Math(text!(
+            "msg-engine-square-shape",
+            "{op}: requires a square matrix, got {nrows}×{ncols}",
+            op,
+            nrows,
+            ncols
         )));
     }
     Ok(m)
@@ -646,10 +657,12 @@ fn eval_cross(node: &Expr, u: &Expr, v: &Expr) -> Result<Expr, EngineError> {
         return Ok(node.clone());
     };
     let ([a, b, c], [d, e, f]) = (u.as_slice(), v.as_slice()) else {
-        return Err(EngineError::Math(format!(
-            "cross: requires two 3-vectors, got lengths {} and {}",
-            u.len(),
-            v.len()
+        let (first, second) = (u.len(), v.len());
+        return Err(EngineError::Math(text!(
+            "msg-engine-cross",
+            "cross: requires two 3-vectors, got lengths {first} and {second}",
+            first,
+            second
         )));
     };
     // [a, b, c] × [d, e, f] = [b*f - c*e, c*d - a*f, a*e - b*d].
@@ -814,11 +827,11 @@ fn entry_exprs(ctx: &Context, items: &[Expr]) -> Result<Vec<Ex>, EngineError> {
 /// holding it has no matrix form.
 fn refuse_nested_lists(items: &[Expr]) -> Result<(), EngineError> {
     if items.iter().any(is_matrix) {
-        return Err(EngineError::Math(
+        return Err(EngineError::Math(text!(
+            "msg-engine-not-matrix",
             "not a matrix: every row must be a list of the same length, holding numbers or \
              expressions"
-                .to_owned(),
-        ));
+        )));
     }
     Ok(())
 }

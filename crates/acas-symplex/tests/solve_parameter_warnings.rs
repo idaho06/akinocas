@@ -19,7 +19,10 @@ fn solve_with(text: &str, vars: &[&str], settings: EvalSettings) -> (Vec<String>
     match run(op, settings) {
         Ok(EngineOutput {
             results, warning, ..
-        }) => (results.iter().map(print_canonical).collect(), warning),
+        }) => (
+            results.iter().map(print_canonical).collect(),
+            warning.map(String::from),
+        ),
         other => panic!("{text}: {other:?}"),
     }
 }
@@ -379,7 +382,7 @@ fn general_warning(
         interval: interval.map(|(lower, upper)| (typed(lower), typed(upper))),
     };
     match run(op, settings) {
-        Ok(output) => output.warning,
+        Ok(output) => output.warning.map(String::from),
         Err(error) => panic!("{text}: {error:?}"),
     }
 }

@@ -8,8 +8,9 @@ use crate::{Lang, format_value};
 /// English text with, optionally, the message that says it in another language.
 ///
 /// It reads as its English ([`Display`](fmt::Display), `Deref` and `==` with a string), so
-/// what does not care about languages treats it as a string. [`Text::render`] writes it in one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// what does not care about languages treats it as a string: two texts are equal when their
+/// English is. [`Text::render`] writes it in a language.
+#[derive(Clone, Debug)]
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
@@ -33,6 +34,19 @@ enum Source {
         parts: Vec<Text>,
         separator: String,
     },
+}
+
+impl Default for Text {
+    fn default() -> Text {
+        Text::plain(String::new())
+    }
+}
+
+/// The English text.
+impl From<Text> for String {
+    fn from(text: Text) -> String {
+        text.english
+    }
 }
 
 /// The argument of a message: a value that stays as it is, or a text of its own.
@@ -70,6 +84,18 @@ impl From<&String> for Arg {
 impl From<Text> for Arg {
     fn from(text: Text) -> Arg {
         Arg::Text(text)
+    }
+}
+
+impl From<&str> for Text {
+    fn from(english: &str) -> Text {
+        Text::plain(english)
+    }
+}
+
+impl From<String> for Text {
+    fn from(english: String) -> Text {
+        Text::plain(english)
     }
 }
 
@@ -176,6 +202,14 @@ impl std::ops::Deref for Text {
         &self.english
     }
 }
+
+impl PartialEq for Text {
+    fn eq(&self, other: &Text) -> bool {
+        self.english == other.english
+    }
+}
+
+impl Eq for Text {}
 
 impl PartialEq<str> for Text {
     fn eq(&self, other: &str) -> bool {

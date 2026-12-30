@@ -12,6 +12,7 @@
 //! intersected with the window and listed ascending, one result per solution. One equation
 //! only: a system, an inequality and `≠` are refused.
 
+use acas_i18n::Text;
 use std::cmp::Ordering;
 
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
@@ -287,9 +288,10 @@ fn solve_in_interval(
         {
             Err(too_many_solutions())
         }
-        None => Err(EngineError::Unsupported(
-            "the solutions in this interval are not known".into(),
-        )),
+        None => Err(EngineError::Unsupported(text!(
+            "msg-engine-interval-unknown",
+            "the solutions in this interval are not known"
+        ))),
     }
 }
 
@@ -445,28 +447,36 @@ fn check_limits(lo_ex: &Ex, hi_ex: &Ex) -> Result<(), EngineError> {
         if !limit.is_constant()
             || limit.is_real() != Some(true) && limit.query(Props::EXTENDED_REAL) != Some(true)
         {
-            return Err(EngineError::Unsupported(
-                "the limits must be real numbers".into(),
-            ));
+            return Err(EngineError::Unsupported(text!(
+                "msg-engine-limits-real",
+                "the limits must be real numbers"
+            )));
         }
     }
     for limit in [lo_ex, hi_ex] {
         if limit.is_finite() == Some(false) {
-            return Err(EngineError::Unsupported("the limits must be finite".into()));
+            return Err(EngineError::Unsupported(text!(
+                "msg-engine-limits-finite",
+                "the limits must be finite"
+            )));
         }
     }
     if let Some(Ordering::Greater) = lo_ex.compare_numeric(hi_ex) {
-        return Err(EngineError::Unsupported(
-            "the lower limit is above the upper limit".into(),
-        ));
+        return Err(EngineError::Unsupported(text!(
+            "msg-engine-limits-order",
+            "the lower limit is above the upper limit"
+        )));
     }
     Ok(())
 }
 
 /// The refusal of an interval that would list more than [`MAX_INTERVAL_SOLUTIONS`] solutions.
 fn too_many_solutions() -> EngineError {
-    EngineError::Unsupported(format!(
-        "more than {MAX_INTERVAL_SOLUTIONS} solutions in this interval; give a shorter one"
+    let max = MAX_INTERVAL_SOLUTIONS;
+    EngineError::Unsupported(text!(
+        "msg-engine-interval-many",
+        "more than {max} solutions in this interval; give a shorter one",
+        max
     ))
 }
 
@@ -517,7 +527,7 @@ fn interval_holds_too_many(
 /// The one equation, as its sides (see [`equation`]); anything else — a system, a vector
 /// equality, a chain or a relation [`equation`] refuses — gets this operation's own refusal.
 fn one_equation(expr: &Expr) -> Result<Equation<'_>, EngineError> {
-    let refused = || EngineError::Unsupported(ONE_EQUATION.into());
+    let refused = || EngineError::Unsupported(Text::new("msg-engine-one-equation", ONE_EQUATION));
     // [`equation`] reads these as an expression to equate to zero.
     let several = match expr {
         Expr::Node(Head::Vector | Head::Chain(_), _) => true,
@@ -533,10 +543,10 @@ fn one_equation(expr: &Expr) -> Result<Equation<'_>, EngineError> {
 /// This operation's own periodic warning, by the kind of periodicity: an interval lists the
 /// other, real, solutions of an angle-periodic equation, but only real solutions of one
 /// periodic through the complex-domain cases, so it is not suggested there.
-fn general_periodic_warning(kind: PeriodicKind) -> &'static str {
+fn general_periodic_warning(kind: PeriodicKind) -> Text {
     match kind {
-        PeriodicKind::Angle => PRINCIPAL_ONLY_WARNING,
-        PeriodicKind::ComplexOnly => COMPLEX_ONLY_WARNING,
+        PeriodicKind::Angle => Text::new("msg-engine-principal-only", PRINCIPAL_ONLY_WARNING),
+        PeriodicKind::ComplexOnly => Text::new("msg-engine-complex-only", COMPLEX_ONLY_WARNING),
     }
 }
 

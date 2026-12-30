@@ -21,7 +21,7 @@ use super::declared::Declared;
 use super::inequality::{SetPieces, cut_pieces, pieces_answer, relation_context, relation_set};
 use super::simplify::joined_options;
 use super::solve::echo;
-use super::solve::{NE_REFUSAL, SYSTEM_INEQUALITY_REFUSAL};
+use super::solve::{ne_refusal, system_inequality_refusal};
 
 /// Solves a lone chain `a < x < b` (any of the four kinds) as a relation system of one item,
 /// the chain itself — its two relations, `x > a` (or `x >= a`) and `x < b` (or `x <= b`),
@@ -74,7 +74,7 @@ pub(crate) fn solve_relations(
         .iter()
         .any(|item| matches!(item, Expr::Node(Head::Ne, _)))
     {
-        return Err(EngineError::Unsupported(NE_REFUSAL.into()));
+        return Err(ne_refusal());
     }
     // The unknowns: the named vars in their order, else every free name alphabetically.
     let unknowns: Vec<&str> = if vars.is_empty() {
@@ -152,7 +152,7 @@ fn system_unknown<'a>(unknowns: &[&'a str], vars: &'a [Name]) -> Result<&'a str,
         },
         _ => None,
     };
-    choice.ok_or_else(|| EngineError::Unsupported(SYSTEM_INEQUALITY_REFUSAL.into()))
+    choice.ok_or_else(system_inequality_refusal)
 }
 
 /// The solution sets of one item of a relation system: an inequality gives one set, a chain

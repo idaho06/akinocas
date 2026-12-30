@@ -12,7 +12,7 @@ use std::sync::mpsc::Sender;
 
 use acas_engine::{
     Branch, EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse, Env, EvalOrder,
-    FactorAmount, LogMode, SimplifyOptions, TrigMode,
+    FactorAmount, LogMode, SimplifyOptions, Text, TrigMode,
 };
 use acas_expr::build::eq;
 use acas_expr::radix::working_digits;
@@ -456,7 +456,8 @@ pub(crate) fn start_plot_simplify(
             None,
         ),
         Err(error) => {
-            state.error(plot_message(state, &error.to_string()));
+            let reason = error.render(state.lang());
+            state.error(plot_message(state, &reason));
             Vec::new()
         }
     }
@@ -539,7 +540,8 @@ pub(crate) fn start_mcp(
             )
         }
         Err(error) => {
-            state.error(error_message(state, command, None, None, &error));
+            let reason = error.render(state.lang());
+            state.error(error_message(state, command, None, None, &reason));
             let _ = reply.send(McpReply::Text(Err(error.to_string())));
             Vec::new()
         }
@@ -608,7 +610,8 @@ pub(crate) fn engine_done(
             Vec::new()
         }
         Err(error) => {
-            fail(state, registry, &pending, &error);
+            let reason = error.render(state.lang());
+            fail(state, registry, &pending, &reason);
             send_done_reply(state, &mcp, guess, &Err(error), None);
             Vec::new()
         }
@@ -653,9 +656,9 @@ fn send_done_reply(
         let response = match response {
             Ok(output) => {
                 let mut output = output.clone();
-                let warning = output.warning.take();
+                let warning = output.warning.take().map(|text| text.to_string());
                 output.warning = answer_message(plan.parse_warning.clone(), None, warning)
-                    .map(|message| message.text);
+                    .map(|message| message.text.into());
                 Ok(output)
             }
             Err(error) => Err(error.clone()),
@@ -758,12 +761,13 @@ fn start(
     match request(state, op, default_digits, &target.scope) {
         Ok(request) => start_job(state, &spec.id, target, kind, request, mcp),
         Err(error) => {
+            let reason = error.render(state.lang());
             state.error(error_message(
                 state,
                 &spec.name,
                 target.source,
                 target.selection.as_ref(),
-                &error,
+                &reason,
             ));
             if let Some(plan) = &mcp {
                 send(&plan.reply, McpReply::Text(Err(error.to_string())));
@@ -967,9 +971,11 @@ fn finish_ok(
             if let Some(Err(error)) = &first {
                 let name = registry.display_name(command.as_str());
                 refused(state, name, &target, error);
-            } else if let Some(message) =
-                answer_message(target.parse_warning, output.note, output.warning)
-            {
+            } else if let Some(message) = answer_message(
+                target.parse_warning,
+                rendered(state, output.note),
+                rendered(state, output.warning),
+            ) {
                 state.set_message(message.kind, message.text);
             }
             (Vec::new(), first)
@@ -1035,8 +1041,11 @@ fn finish_command(
                     }
                 }
             }
-            if let Some(message) = answer_message(target.parse_warning, output.note, output.warning)
-            {
+            if let Some(message) = answer_message(
+                target.parse_warning,
+                rendered(state, output.note),
+                rendered(state, output.warning),
+            ) {
                 state.set_message(message.kind, message.text);
             }
             (Vec::new(), first)
@@ -1050,7 +1059,11 @@ fn finish_command(
                 note,
                 warning,
             } = output;
-            let message = answer_message(target.parse_warning.clone(), note, warning);
+            let message = answer_message(
+                target.parse_warning.clone(),
+                rendered(state, note),
+                rendered(state, warning),
+            );
             let raw: VecDeque<Expr> = results.into();
             (
                 simplify_next(state, registry, command, target, rewrite, raw, message),
@@ -1061,7 +1074,7 @@ fn finish_command(
             // A Simplify job of the chain answered: its first result is put back (a Rewrite on
             // a part) and appended with the original command and arguments; then the next raw
             // result is simplified, or the chain ends.
-            let message = carried_message(message, &output);
+            let message = carried_message(message, rendered(state, output.warning.clone()));
             let first = match output
                 .results
                 .into_iter()
@@ -1133,16 +1146,19 @@ fn put_back_and_append(
     append_result(state, command, target, expr)
 }
 
-/// The message a "run and simplify" chain carries on from the answering job's `output`: the
+/// An engine text in the window's language.
+fn rendered(state: &AppState, text: Option<Text>) -> Option<String> {
+    text.map(|text| text.render(state.lang()))
+}
+
+/// The message a "run and simplify" chain carries on from the answering job's `warning`: the
 /// carried one stays when it is a warning (the first warning wins) or when the job warns about
 /// nothing (the first job's note stays); otherwise the job's warning becomes the carried
 /// warning.
-fn carried_message(carried: Option<Message>, output: &EngineOutput) -> Option<Message> {
+fn carried_message(carried: Option<Message>, warning: Option<String>) -> Option<Message> {
     match carried {
         Some(message) if message.kind == MessageKind::Warning => Some(message),
-        _ => output
-            .warning
-            .clone()
+        _ => warning
             .map(|text| Message {
                 kind: MessageKind::Warning,
                 text,

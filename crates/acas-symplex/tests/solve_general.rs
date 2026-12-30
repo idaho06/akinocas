@@ -490,7 +490,7 @@ fn a_reserved_bound_variable_in_a_limit_is_refused() {
 
 fn refusal(response: EngineResponse) -> String {
     match response {
-        Err(EngineError::Unsupported(message) | EngineError::Math(message)) => message,
+        Err(EngineError::Unsupported(message) | EngineError::Math(message)) => message.to_string(),
         other => panic!("{other:?}"),
     }
 }

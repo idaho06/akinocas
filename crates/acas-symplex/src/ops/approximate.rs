@@ -9,6 +9,7 @@ use acas_expr::build::{add, div, func, mul, neg};
 use acas_expr::lexer::LexErrorKind;
 use acas_expr::names::is_number_function;
 use acas_expr::{Decimal, Expr, Head, Name, ParseErrorKind, parse_canonical, print_canonical};
+use acas_i18n::Text;
 use num_bigint::Sign;
 use num_rational::BigRational;
 use symplex::context::Context;
@@ -462,7 +463,10 @@ fn evaluation_error(expr: &Expr, e: SymplexError) -> EngineError {
     if matches!(e, SymplexError::PrecisionExhausted { .. })
         && expr.any(|node| matches!(node, Expr::Node(Head::Integral, _)))
     {
-        EngineError::Math(UNRELIABLE_INTEGRAL.to_owned())
+        EngineError::Math(Text::new(
+            "msg-engine-unreliable-integral",
+            UNRELIABLE_INTEGRAL,
+        ))
     } else {
         math(e)
     }
@@ -476,10 +480,14 @@ fn parse_printed(text: &str) -> Result<Expr, EngineError> {
     parse_canonical(text)
         .map(hoist_sign)
         .map_err(|e| match e.kind {
-            ParseErrorKind::Lex(LexErrorKind::NumberTooLarge) => EngineError::TooLarge(format!(
-                "the result needs a power of ten beyond ±{}",
-                Decimal::MAX_EXP10
-            )),
+            ParseErrorKind::Lex(LexErrorKind::NumberTooLarge) => {
+                let max = Decimal::MAX_EXP10;
+                EngineError::TooLarge(text!(
+                    "msg-engine-power-of-ten",
+                    "the result needs a power of ten beyond ±{max}",
+                    max
+                ))
+            }
             _ => EngineError::Internal(format!("symplex's decimal {text:?} does not parse: {e:?}")),
         })
 }
@@ -510,7 +518,7 @@ enum FailedSimplify {
     Value(Expr),
     /// A definite integral that diverges with no value, with the warning the simplification
     /// produced.
-    DivergentIntegral(String),
+    DivergentIntegral(Text),
     /// Anything else: the original evaluation error stands.
     Other,
 }

@@ -28,6 +28,7 @@
 //! compared rounded past the given digits, while every command's own value stays exact and the
 //! operation maps over it afterwards.
 
+use acas_i18n::Text;
 use std::collections::BTreeSet;
 
 use acas_engine::{EngineError, EvalSettings, SimplifyOptions};
@@ -93,8 +94,8 @@ impl EvalMode {
 /// operation's output.
 #[derive(Default)]
 pub(crate) struct Remarks {
-    pub(crate) notes: Vec<String>,
-    pub(crate) warnings: Vec<String>,
+    pub(crate) notes: Vec<Text>,
+    pub(crate) warnings: Vec<Text>,
     /// The structured parameter warnings of the solve calls the walk evaluated; the engine
     /// formats them like a top-level solve's own.
     pub(crate) solve_warnings: Vec<SolveWarning>,
@@ -134,7 +135,7 @@ pub(crate) fn evaluate(
 pub(crate) fn evaluate_generators(
     expr: &Expr,
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     expr.try_map_bottom_up(|node| match node {
         Expr::Node(head, children) => {
@@ -170,7 +171,7 @@ fn eval_generator(
     children: &[Expr],
     settings: &EvalSettings,
     mode: EvalMode,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Option<Expr>, EngineError> {
     let mut collected = Vec::new();
     let value = match name {
@@ -184,7 +185,7 @@ fn eval_generator(
         warnings.extend(
             collected
                 .into_iter()
-                .filter(|warning| seen.insert(warning.clone()))
+                .filter(|warning| seen.insert(warning.to_string()))
                 .take(MAX_ADDED_WARNINGS),
         );
     }
@@ -283,7 +284,7 @@ fn walk(
 fn eval_vector(
     children: &[Expr],
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Option<Expr>, EngineError> {
     let [body, var, rest @ ..] = children else {
         return Ok(None);
@@ -295,9 +296,10 @@ fn eval_vector(
         return Ok(None);
     };
     if step.numer().sign() == Sign::NoSign {
-        return Err(EngineError::Unsupported(
-            "vector: the step is zero, so the range never ends".to_owned(),
-        ));
+        return Err(EngineError::Unsupported(text!(
+            "msg-engine-vector-step",
+            "vector: the step is zero, so the range never ends"
+        )));
     }
     let count = range_len(&a, &b, &step);
     if count.sign() != Sign::Plus {
@@ -354,9 +356,17 @@ fn range_len(a: &BigRational, b: &BigRational, step: &BigRational) -> BigInt {
 /// most the cap.
 pub(crate) fn capped_count(count: &BigInt, what: &str, unit: &str) -> Result<usize, EngineError> {
     if count > &BigInt::from(MAX_ELEMENTS) {
-        return Err(EngineError::Unsupported(format!(
-            "{what}: more than {MAX_ELEMENTS} {unit}s"
-        )));
+        let max = MAX_ELEMENTS;
+        let english = format!("{what}: more than {max} {unit}s");
+        let id = match unit {
+            "step" => "msg-engine-too-many-steps",
+            _ => "msg-engine-too-many-elements",
+        };
+        return Err(EngineError::Unsupported(
+            Text::new(id, english)
+                .arg("name", what)
+                .arg("max", max.to_string()),
+        ));
     }
     usize::try_from(count).map_err(|_| {
         EngineError::Internal(format!(
@@ -371,7 +381,7 @@ pub(crate) fn capped_count(count: &BigInt, what: &str, unit: &str) -> Result<usi
 pub(crate) fn simplify_one(
     expr: &Expr,
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     let (result, collected) =
         super::simplify::simplify_collect(expr, &SimplifyOptions::default(), settings)?;
@@ -391,7 +401,7 @@ pub(crate) fn evaluate_inner_binders(
     body: &Expr,
     var: &Name,
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Option<Expr> {
     let evaluated = body.map_bottom_up(|node| {
         let Expr::Node(head, ..) = &node else {

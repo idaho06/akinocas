@@ -3,6 +3,7 @@
 //! breakpoint, so this module decides the derivative there by the one-sided limits of the
 //! difference quotient of the whole body and patches the answer with a case list in front.
 
+use acas_i18n::Text;
 use std::collections::{BTreeSet, HashSet};
 
 use acas_engine::{EngineError, EvalSettings};
@@ -243,10 +244,10 @@ pub(crate) fn patch_derivative(
     var: &str,
     branchwise: &Expr,
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     let Some(points) = collect_breakpoints(body, var, settings)? else {
-        warnings.push(BREAKPOINTS_UNCHECKED.to_owned());
+        warnings.push(Text::new("msg-engine-breakpoints", BREAKPOINTS_UNCHECKED));
         return Ok(branchwise.clone());
     };
     if points.is_empty() {
@@ -289,10 +290,15 @@ pub(crate) fn patch_derivative(
                     patch_cases.push((sym("nan"), point.clone()));
                 }
             }
-            Verdict::Undecided => warnings.push(format!(
-                "differentiability at {var} = {} is not checked",
-                print_canonical(point)
-            )),
+            Verdict::Undecided => {
+                let point = print_canonical(point);
+                warnings.push(text!(
+                    "msg-engine-breakpoint",
+                    "differentiability at {var} = {point} is not checked",
+                    var,
+                    point
+                ));
+            }
         }
     }
 

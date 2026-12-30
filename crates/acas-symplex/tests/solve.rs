@@ -213,7 +213,7 @@ fn results_and_warning(text: &str) -> (Vec<String>, Option<String>) {
         run_in(EvalSettings::default(), text, &["x"]).unwrap_or_else(|e| panic!("{text}: {e:?}"));
     (
         out.results.iter().map(print_canonical).collect(),
-        out.warning,
+        out.warning.map(String::from),
     )
 }
 
@@ -602,7 +602,7 @@ fn an_unknown_outside_row_reduce_is_solved() {
 fn messages(op: EngineOp, assumptions: &[&str]) -> (Option<String>, Option<String>) {
     let settings = declared(EvalSettings::default(), assumptions);
     let out = common::run(op, settings).unwrap_or_else(|e| panic!("{e:?}"));
-    (out.warning, out.note)
+    (out.warning.map(String::from), out.note.map(String::from))
 }
 
 fn simplify_messages(text: &str, assumptions: &[&str]) -> (Option<String>, Option<String>) {

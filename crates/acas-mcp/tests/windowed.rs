@@ -492,7 +492,7 @@ fn transient_plot_over_the_channel_adds_no_entry() {
 
 #[test]
 fn an_engine_error_is_a_tool_error_over_the_channel() {
-    let mut rig = Rig::new(vec![Err(EngineError::Math("boom".to_owned()))]);
+    let mut rig = Rig::new(vec![Err(EngineError::Math("boom".to_owned().into()))]);
     rig.handshake();
     let res = rig.call(2, "simplify", json!({"expr": "x"}));
     assert_eq!(res["result"]["isError"], json!(true), "{res}");

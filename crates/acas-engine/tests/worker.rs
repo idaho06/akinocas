@@ -170,7 +170,7 @@ fn expressions_travel_as_canonical_text() {
 
 #[test]
 fn the_protocol_version_is_1() {
-    assert_eq!(PROTOCOL_VERSION, 1);
+    assert_eq!(PROTOCOL_VERSION, 2);
 }
 
 // ---------------------------------------------------------------- serve loop
@@ -315,9 +315,9 @@ fn a_result_over_the_character_cap_is_too_large() {
     assert_eq!(got[0].job, 5);
     assert_eq!(
         got[0].response,
-        Err(EngineError::TooLarge(format!(
-            "result has {chars} characters"
-        )))
+        Err(EngineError::TooLarge(
+            format!("result has {chars} characters").into()
+        ))
     );
 }
 

@@ -35,7 +35,7 @@ fn solve_in(assumptions: &[&str], text: &str, vars: &[&str]) -> (String, String)
     } = run_in(assumptions, text, vars).unwrap_or_else(|e| panic!("{text}: {e:?}"));
     assert_eq!(warning, None, "{text}");
     let results: Vec<String> = results.iter().map(print_canonical).collect();
-    (results.join(" ; "), note.unwrap_or_default())
+    (results.join(" ; "), String::from(note.unwrap_or_default()))
 }
 
 fn solve(text: &str) -> (String, String) {
@@ -44,7 +44,7 @@ fn solve(text: &str) -> (String, String) {
 
 fn refusal(assumptions: &[&str], text: &str, vars: &[&str]) -> String {
     match run_in(assumptions, text, vars) {
-        Err(EngineError::Unsupported(message)) => message,
+        Err(EngineError::Unsupported(message)) => message.into(),
         other => panic!("{text}: {other:?}"),
     }
 }

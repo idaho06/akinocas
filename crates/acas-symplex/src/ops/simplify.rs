@@ -1,5 +1,6 @@
 //! Simplify.
 
+use acas_i18n::Text;
 use std::collections::BTreeSet;
 
 use acas_engine::{
@@ -50,7 +51,7 @@ pub(crate) fn simplify(
     expr: &Expr,
     options: &SimplifyOptions,
     settings: &EvalSettings,
-) -> Result<(Expr, Option<String>), EngineError> {
+) -> Result<(Expr, Option<Text>), EngineError> {
     let (result, warnings) = simplify_collect(expr, options, settings)?;
     Ok((result, joined_warnings(&warnings)))
 }
@@ -61,7 +62,7 @@ pub(crate) fn simplify_collect(
     expr: &Expr,
     options: &SimplifyOptions,
     settings: &EvalSettings,
-) -> Result<(Expr, Vec<String>), EngineError> {
+) -> Result<(Expr, Vec<Text>), EngineError> {
     let mut warnings = Vec::new();
     let walked = walk(expr, settings, &mut warnings)?;
     let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
@@ -84,19 +85,18 @@ pub(crate) fn run(
 
 /// The distinct warning texts collected during the walk, joined by `"; "`; `None` when the
 /// walk collected none, so two fallbacks in one expression warn once.
-pub(crate) fn joined_warnings(warnings: &[String]) -> Option<String> {
+pub(crate) fn joined_warnings(warnings: &[Text]) -> Option<Text> {
     let mut seen = BTreeSet::new();
-    let distinct: Vec<&str> = warnings
+    let distinct = warnings
         .iter()
-        .map(String::as_str)
-        .filter(|warning| seen.insert(*warning))
-        .collect();
-    (!distinct.is_empty()).then(|| distinct.join("; "))
+        .filter(|warning| seen.insert(warning.as_str()))
+        .cloned();
+    Text::join(distinct, "; ")
 }
 
 /// The given optional warnings joined into one (see [`joined_warnings`]): an answer that
 /// carries a warning from each of several checks; `None` when all are `None`.
-pub(crate) fn joined_options(warnings: impl IntoIterator<Item = Option<String>>) -> Option<String> {
+pub(crate) fn joined_options(warnings: impl IntoIterator<Item = Option<Text>>) -> Option<Text> {
     joined_warnings(&warnings.into_iter().flatten().collect::<Vec<_>>())
 }
 
@@ -109,7 +109,7 @@ pub(crate) fn joined_options(warnings: impl IntoIterator<Item = Option<String>>)
 fn walk(
     expr: &Expr,
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     if let Some(decided) = super::calculus::index_call(expr, settings) {
         return decide(expr, decided, settings, warnings);
@@ -134,7 +134,7 @@ fn decide(
     expr: &Expr,
     decided: IndexCall,
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     match decided.combine(|term| walk(term, settings, warnings))? {
         Some(combined) => passes(combined, true, settings, warnings),
@@ -150,7 +150,7 @@ fn passes(
     node: Expr,
     binder: bool,
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     let node = super::calculus::eval(node, settings, warnings)?;
     let node = if binder {
@@ -371,8 +371,14 @@ pub(crate) fn real_value(node: &Expr, exp: &BigRational) -> Result<Expr, EngineE
     })?;
     let ctx = new_context();
     let base_ex = ctx.from_tree(&to_tree(base)?);
-    let index = u32::try_from(exp.denom())
-        .map_err(|_| EngineError::Math(format!("root index {} is out of range", exp.denom())))?;
+    let index = u32::try_from(exp.denom()).map_err(|_| {
+        let index = exp.denom();
+        EngineError::Math(text!(
+            "msg-engine-root-index",
+            "root index {index} is out of range",
+            index
+        ))
+    })?;
     let root = base_ex.real_root(index).map_err(math)?;
     // `(real_root)^p` as a tree, so a large numerator `p` needs no i64.
     let power = ExprTree::Pow {

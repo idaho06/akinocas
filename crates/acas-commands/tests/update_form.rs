@@ -739,7 +739,7 @@ fn ctrl_enter_on_a_building_command_simplifies_the_built_node() {
 fn warned(texts: &[&str], warning: &str) -> EngineResponse {
     let mut response = results(texts);
     if let Ok(output) = &mut response {
-        output.warning = Some(warning.to_string());
+        output.warning = Some(warning.to_string().into());
     }
     response
 }

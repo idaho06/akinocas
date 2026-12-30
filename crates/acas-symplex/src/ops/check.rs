@@ -11,6 +11,7 @@ use acas_engine::{Capability, EngineError, EvalSettings, OpKind};
 use acas_expr::build::eq;
 use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head};
+use acas_i18n::Text;
 use symplex::assumptions::Assumption;
 use symplex::eq::Equation;
 use symplex::expr::{Ex, SetEx};
@@ -25,6 +26,16 @@ use crate::context::{
 
 /// The note for a relation with an undefined side.
 const UNDEFINED: &str = "undefined";
+
+/// [`UNDEFINED`] as a text.
+fn undefined_note() -> Text {
+    Text::new("msg-engine-check-undefined", UNDEFINED)
+}
+
+/// The note of a relation nothing decides.
+fn could_not_decide() -> Text {
+    text!("msg-engine-undecided", "could not decide")
+}
 
 /// The note for a relation between infinities that no comparison of values decides.
 const INFINITE: &str = "both sides are infinite";
@@ -46,7 +57,7 @@ pub(crate) enum Verdict {
     /// The relation does not hold.
     False,
     /// Undecided: the note the engine shows with the echoed relation.
-    Undecided(String),
+    Undecided(Text),
 }
 
 /// Decides the relation `expr` — `=` ([`check_equality`]), `≠` ([`check_ne`]), an inequality
@@ -70,7 +81,7 @@ pub(crate) fn decide(expr: &Expr, settings: &EvalSettings) -> Result<Verdict, En
     let rhs = resolve_all(rhs, settings)?;
     let resolved = Expr::Node(head.clone(), vec![lhs.clone(), rhs.clone()]);
     if super::piecewise::holds_undefined(&resolved, settings) {
-        return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
+        return Ok(Verdict::Undecided(undefined_note()));
     }
     let ctx = declared_context(&resolved, settings)?;
     match head {
@@ -101,7 +112,7 @@ fn resolve_all(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError
 
 /// The refusal for an input that is not a relation.
 fn not_a_relation() -> EngineError {
-    EngineError::Unsupported("Check needs a relation".into())
+    EngineError::Unsupported(text!("msg-engine-check-relation", "Check needs a relation"))
 }
 
 /// `=`: same-shape lists decide cell by cell (see [`check_cells`]), list-free sides between
@@ -127,7 +138,7 @@ fn check_equality(
     // shapes, without an error.
     let undefined = |side: &Expr| to_ex(ctx, side).is_ok_and(|converted| is_undefined(&converted));
     if (!lhs_list && undefined(lhs)) || (!rhs_list && undefined(rhs)) {
-        return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
+        return Ok(Verdict::Undecided(undefined_note()));
     }
     // At least one side holds a list, but not two of one shape.
     let same_kind = matches!(
@@ -140,7 +151,7 @@ fn check_equality(
     if same_kind || node_against_plain {
         Ok(Verdict::False)
     } else {
-        Ok(Verdict::Undecided("could not decide".to_owned()))
+        Ok(Verdict::Undecided(could_not_decide()))
     }
 }
 
@@ -158,10 +169,13 @@ fn check_eq(
     settings: &EvalSettings,
 ) -> Result<Verdict, EngineError> {
     let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx)? else {
-        return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
+        return Ok(Verdict::Undecided(undefined_note()));
     };
     if incomparable(&lhs_ex, &rhs_ex) {
-        return Ok(Verdict::Undecided(INFINITE.to_owned()));
+        return Ok(Verdict::Undecided(Text::new(
+            "msg-engine-check-infinite",
+            INFINITE,
+        )));
     }
     let difference = lhs_ex.clone() - rhs_ex.clone();
     let equal = lhs_ex.equals(&rhs_ex);
@@ -181,7 +195,7 @@ fn check_eq(
     Ok(if identity == Some(false) {
         Verdict::Undecided(depends_note(expr))
     } else {
-        Verdict::Undecided("could not decide".to_owned())
+        Verdict::Undecided(could_not_decide())
     })
 }
 
@@ -211,9 +225,9 @@ fn check_cells(
     if all_true {
         Ok(Verdict::True)
     } else if any_undefined {
-        Ok(Verdict::Undecided(UNDEFINED.to_owned()))
+        Ok(Verdict::Undecided(undefined_note()))
     } else {
-        Ok(Verdict::Undecided("could not decide".to_owned()))
+        Ok(Verdict::Undecided(could_not_decide()))
     }
 }
 
@@ -270,10 +284,13 @@ fn check_ne(
         };
     }
     let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx)? else {
-        return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
+        return Ok(Verdict::Undecided(undefined_note()));
     };
     if incomparable(&lhs_ex, &rhs_ex) {
-        return Ok(Verdict::Undecided(INFINITE.to_owned()));
+        return Ok(Verdict::Undecided(Text::new(
+            "msg-engine-check-infinite",
+            INFINITE,
+        )));
     }
     if has_free_variable(expr) {
         return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, ctx, settings));
@@ -282,7 +299,7 @@ fn check_ne(
         Some(true) => Ok(Verdict::False),
         Some(false) => Ok(Verdict::True),
         None if proves_zero(expr, &(lhs_ex - rhs_ex), ctx) => Ok(Verdict::False),
-        None => Ok(Verdict::Undecided("could not decide".to_owned())),
+        None => Ok(Verdict::Undecided(could_not_decide())),
     }
 }
 
@@ -300,18 +317,22 @@ fn check_order(
     settings: &EvalSettings,
 ) -> Result<Verdict, EngineError> {
     if is_matrix(lhs) || is_matrix(rhs) {
-        return Err(EngineError::Unsupported(
-            "Check cannot order vectors or matrices".into(),
-        ));
+        return Err(EngineError::Unsupported(text!(
+            "msg-engine-check-order",
+            "Check cannot order vectors or matrices"
+        )));
     }
     if holds_list(lhs) || holds_list(rhs) {
-        return Ok(Verdict::Undecided("could not decide".to_owned()));
+        return Ok(Verdict::Undecided(could_not_decide()));
     }
     let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx)? else {
-        return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
+        return Ok(Verdict::Undecided(undefined_note()));
     };
     if incomparable(&lhs_ex, &rhs_ex) {
-        return Ok(Verdict::Undecided(INFINITE.to_owned()));
+        return Ok(Verdict::Undecided(Text::new(
+            "msg-engine-check-infinite",
+            INFINITE,
+        )));
     }
     if has_free_variable(expr) {
         return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, ctx, settings));
@@ -324,7 +345,7 @@ fn check_order(
             Expr::Node(head, _) if proves_zero(expr, &(lhs_ex - rhs_ex), ctx) => {
                 Ok(of_equal_sides(head))
             }
-            _ => Ok(Verdict::Undecided("could not decide".to_owned())),
+            _ => Ok(Verdict::Undecided(could_not_decide())),
         },
     }
 }
@@ -351,7 +372,7 @@ fn decide_declared(
     ctx: &symplex::context::Context,
     settings: &EvalSettings,
 ) -> Verdict {
-    let undecided = || Verdict::Undecided("could not decide".to_owned());
+    let undecided = || Verdict::Undecided(could_not_decide());
     let Expr::Node(head, _) = expr else {
         return undecided();
     };
@@ -479,7 +500,8 @@ fn convert_sides(
 }
 
 /// The "depends on …" note: the relation's free variables, alphabetically, comma-separated.
-fn depends_note(expr: &Expr) -> String {
+fn depends_note(expr: &Expr) -> Text {
     let names: Vec<&str> = free_names(expr).into_iter().collect();
-    format!("depends on {}", names.join(", "))
+    let names = names.join(", ");
+    text!("msg-engine-depends", "depends on {names}", names)
 }

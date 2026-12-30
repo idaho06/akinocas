@@ -34,8 +34,8 @@ fn answer(state: &mut AppState, effects: &[Effect], note: Option<&str>, warning:
     };
     let reply = Ok(EngineOutput {
         results: vec![expr.clone()],
-        note: note.map(str::to_string),
-        warning: warning.map(str::to_string),
+        note: note.map(Into::into),
+        warning: warning.map(Into::into),
     });
     done(state, job(effects), reply);
 }

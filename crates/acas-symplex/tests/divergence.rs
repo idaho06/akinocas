@@ -17,7 +17,7 @@ fn simplify(text: &str) -> (String, Option<String>) {
     match run_default(op) {
         Ok(EngineOutput {
             results, warning, ..
-        }) if results.len() == 1 => (print_canonical(&results[0]), warning),
+        }) if results.len() == 1 => (print_canonical(&results[0]), warning.map(String::from)),
         other => panic!("{text}: {other:?}"),
     }
 }

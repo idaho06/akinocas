@@ -37,7 +37,7 @@ fn canonical(text: &str) -> String {
 
 /// The warning of Simplify on `text`.
 fn warning(text: &str) -> Option<String> {
-    simplify_output(text).warning
+    simplify_output(text).warning.map(String::from)
 }
 
 /// `answer` with each `name = value` substituted and simplified, as canonical text.
@@ -226,7 +226,8 @@ fn assert_diverges_with_a_factor(text: &str, points: &str) {
         output.warning,
         Some(format!(
             "the integral diverges at x = {points} for a nonzero constant factor"
-        )),
+        ))
+        .map(Into::into),
         "{text}"
     );
 }

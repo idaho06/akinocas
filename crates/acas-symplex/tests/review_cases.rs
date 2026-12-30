@@ -28,7 +28,10 @@ fn answer(op: EngineOp, settings: EvalSettings) -> (Vec<String>, Option<String>)
     match run(op, settings) {
         Ok(EngineOutput {
             results, warning, ..
-        }) => (results.iter().map(print_canonical).collect(), warning),
+        }) => (
+            results.iter().map(print_canonical).collect(),
+            warning.map(String::from),
+        ),
         Err(error) => panic!("{name}: {error:?}"),
     }
 }

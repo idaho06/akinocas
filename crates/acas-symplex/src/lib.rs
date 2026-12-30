@@ -3,6 +3,9 @@
 //! Our AST is converted to symplex's public interchange type `symplex::tree::ExprTree` only when a
 //! command runs; symplex internals are never used.
 
+#[macro_use]
+mod message;
+
 mod bound_names;
 mod context;
 mod engine;

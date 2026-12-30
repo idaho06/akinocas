@@ -8,6 +8,7 @@
 use acas_engine::{EngineError, EngineOutput, EngineResponse, EvalSettings};
 use acas_expr::build::{eq, sym, vector};
 use acas_expr::{Expr, Head, print_canonical};
+use acas_i18n::Text;
 use symplex::Bounds;
 use symplex::context::Context;
 use symplex::linprog::{LpProblem, LpSolution, LpStatus, Q, qi};
@@ -41,9 +42,7 @@ pub(crate) fn solve_region(
     // The corner enumeration tries every choice of n half-spaces; refuse before running it
     // when there are too many candidates.
     if binomial_exceeds(constraints.len(), unknowns.len(), MAX_CANDIDATE_CORNERS) {
-        return Err(EngineError::TooLarge(format!(
-            "more than {MAX_CANDIDATE_CORNERS} candidate corner points"
-        )));
+        return Err(too_many_corners());
     }
     // The items as typed, when `asked` is the same system, for the superfluous texts.
     let typed: Option<&[Expr]> = match asked {
@@ -76,11 +75,11 @@ pub(crate) fn solve_region(
         .collect::<Result<Vec<_>, EngineError>>()?;
     // The note: bounded or not, then the corners a strict inequality leaves out, then the
     // typed inequalities the others imply.
-    let mut note = if polytope.is_bounded().map_err(math)? {
-        BOUNDED_NOTE.to_string()
+    let mut note = vec![if polytope.is_bounded().map_err(math)? {
+        Text::new("msg-engine-region-bounded", BOUNDED_NOTE)
     } else {
-        UNBOUNDED_NOTE.to_string()
-    };
+        Text::new("msg-engine-region-unbounded", UNBOUNDED_NOTE)
+    }];
     let outside: Vec<String> = corners
         .iter()
         .zip(&entries)
@@ -92,15 +91,25 @@ pub(crate) fn solve_region(
         .map(|(_, entry)| print_canonical(entry))
         .collect();
     if !outside.is_empty() {
-        note.push_str(&format!("; not in the region: {}", outside.join(", ")));
+        let points = outside.join(", ");
+        note.push(text!(
+            "msg-engine-region-outside",
+            "not in the region: {points}",
+            points
+        ));
     }
     let superfluous = superfluous_items(&constraints, unknowns.len(), items, typed)?;
     if !superfluous.is_empty() {
-        note.push_str(&format!("; superfluous: {}", superfluous.join(", ")));
+        let items = superfluous.join(", ");
+        note.push(text!(
+            "msg-engine-region-superfluous",
+            "superfluous: {items}",
+            items
+        ));
     }
     Ok(EngineOutput {
         results: entries,
-        note: Some(note),
+        note: Text::join(note, "; "),
         warning: None,
     })
 }
@@ -110,7 +119,10 @@ pub(crate) fn solve_region(
 fn no_corner_answer(asked: &Expr) -> EngineOutput {
     EngineOutput {
         results: vec![asked.clone()],
-        note: Some("the region has no corner point".into()),
+        note: Some(text!(
+            "msg-engine-no-corner",
+            "the region has no corner point"
+        )),
         warning: None,
     }
 }
@@ -253,4 +265,14 @@ pub(crate) fn binomial_exceeds(m: usize, n: usize, cap: u64) -> bool {
         }
     }
     chosen > cap as u128
+}
+
+/// The refusal of a system with too many candidate corner points to try.
+pub(crate) fn too_many_corners() -> EngineError {
+    let max = MAX_CANDIDATE_CORNERS;
+    EngineError::TooLarge(text!(
+        "msg-engine-corners",
+        "more than {max} candidate corner points",
+        max
+    ))
 }

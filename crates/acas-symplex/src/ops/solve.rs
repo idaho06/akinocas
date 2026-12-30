@@ -10,6 +10,7 @@
 //! (see [`super::inequality`]), a lone chain or a list holding an inequality or a chain as a
 //! system of relations in one unknown (see [`super::inequality_system`]).
 
+use acas_i18n::Text;
 use std::collections::BTreeSet;
 
 use acas_engine::{
@@ -63,6 +64,24 @@ pub(crate) enum PeriodicKind {
     Angle,
     /// Only the complex-domain cases make the equation periodic.
     ComplexOnly,
+}
+
+/// [`PERIODIC_WARNING`] as a text.
+pub(crate) fn periodic_warning() -> Text {
+    Text::new("msg-engine-periodic", PERIODIC_WARNING)
+}
+
+/// The refusal of `≠`, on its own or among the relations of a system.
+pub(crate) fn ne_refusal() -> EngineError {
+    EngineError::Unsupported(Text::new("msg-engine-ne", NE_REFUSAL))
+}
+
+/// The refusal of a system with an inequality (see [`SYSTEM_INEQUALITY_REFUSAL`]).
+pub(crate) fn system_inequality_refusal() -> EngineError {
+    EngineError::Unsupported(Text::new(
+        "msg-engine-system-inequality",
+        SYSTEM_INEQUALITY_REFUSAL,
+    ))
 }
 
 /// The refusal of `≠`, on its own or among the relations of a system.
@@ -166,8 +185,8 @@ pub(crate) fn run_with_analysis(
 }
 
 /// Solve's own periodic warning: the same text for every kind of periodicity.
-fn solve_periodic_warning(_: PeriodicKind) -> &'static str {
-    PERIODIC_WARNING
+fn solve_periodic_warning(_: PeriodicKind) -> Text {
+    periodic_warning()
 }
 
 /// Refuses the one unknown of `vars` when a single equation does not hold it while it holds other
@@ -193,9 +212,11 @@ pub(crate) fn refuse_absent_unknown(
     if system || names.is_empty() || occurs(&names) || occurs(&free_names(evaluated)) {
         return Ok(());
     }
-    Err(EngineError::Unsupported(format!(
-        "{} does not occur in the equation",
-        unknown.as_str()
+    let unknown = unknown.as_str();
+    Err(EngineError::Unsupported(text!(
+        "msg-engine-not-occur",
+        "{unknown} does not occur in the equation",
+        unknown
     )))
 }
 
@@ -219,8 +240,11 @@ pub(crate) fn refuse_unknown_inside_generic_call(
     let Some((unknown, call)) = unknown_inside_generic_call(expr, &unknowns) else {
         return Ok(());
     };
-    Err(EngineError::Unsupported(format!(
-        "cannot solve for {unknown} inside {call}: its value is the one for general {unknown}"
+    Err(EngineError::Unsupported(text!(
+        "msg-engine-unknown-inside",
+        "cannot solve for {unknown} inside {call}: its value is the one for general {unknown}",
+        unknown,
+        call
     )))
 }
 
@@ -276,16 +300,30 @@ pub(crate) fn vector_pairs<'a>(
     what: &str,
 ) -> Result<impl Iterator<Item = (&'a Expr, &'a Expr)> + 'a, EngineError> {
     let (Expr::Node(Head::Vector, l), Expr::Node(Head::Vector, r)) = (lhs, rhs) else {
-        return Err(EngineError::Unsupported(format!(
-            "cannot solve a vector {what} against a scalar"
-        )));
+        return Err(EngineError::Unsupported(if what == "equation" {
+            text!(
+                "msg-engine-vector-equation-scalar",
+                "cannot solve a vector equation against a scalar"
+            )
+        } else {
+            text!(
+                "msg-engine-vector-relation-scalar",
+                "cannot solve a vector relation against a scalar"
+            )
+        }));
     };
     if l.len() != r.len() {
-        return Err(EngineError::Unsupported(format!(
-            "vector {what} sides have different lengths ({} vs {})",
-            l.len(),
-            r.len()
-        )));
+        let (left, right) = (l.len(), r.len());
+        let id = match what {
+            "equation" => "msg-engine-vector-equation-lengths",
+            _ => "msg-engine-vector-relation-lengths",
+        };
+        let english = format!("vector {what} sides have different lengths ({left} vs {right})");
+        return Err(EngineError::Unsupported(
+            Text::new(id, english)
+                .arg("left", left.to_string())
+                .arg("right", right.to_string()),
+        ));
     }
     Ok(l.iter().zip(r))
 }
@@ -301,11 +339,20 @@ fn system_of<'a>(pairs: impl IntoIterator<Item = (&'a Expr, &'a Expr)>) -> Expr 
 }
 
 /// How a message names the shape of a vector or matrix; `None` for a scalar.
-fn shape_name(expr: &Expr) -> Option<String> {
+fn shape_name(expr: &Expr) -> Option<Text> {
     match expr {
-        Expr::Node(Head::Vector, items) => Some(format!("vector of {}", items.len())),
+        Expr::Node(Head::Vector, items) => {
+            let length = items.len();
+            Some(text!(
+                "msg-engine-shape-vector",
+                "vector of {length}",
+                length
+            ))
+        }
         Expr::Node(Head::Matrix, rows) => match rows.first() {
-            Some(Expr::Node(_, cells)) => Some(format!("{}x{}", rows.len(), cells.len())),
+            Some(Expr::Node(_, cells)) => {
+                Some(Text::plain(format!("{}x{}", rows.len(), cells.len())))
+            }
             _ => None,
         },
         _ => None,
@@ -316,14 +363,18 @@ fn shape_name(expr: &Expr) -> Option<String> {
 /// be matrices of one shape.
 fn matrix_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
     let (Some(left), Some(right)) = (shape_name(lhs), shape_name(rhs)) else {
-        return Err(EngineError::Unsupported(
-            "cannot solve a matrix equation against a scalar".into(),
-        ));
+        return Err(EngineError::Unsupported(text!(
+            "msg-engine-matrix-scalar",
+            "cannot solve a matrix equation against a scalar"
+        )));
     };
     let cells = same_shape_cells(lhs, rhs).ok_or_else(|| {
-        EngineError::Unsupported(format!(
-            "matrix equation sides have different shapes ({left} vs {right})"
-        ))
+        let english = format!("matrix equation sides have different shapes ({left} vs {right})");
+        EngineError::Unsupported(
+            Text::new("msg-engine-matrix-shapes", english)
+                .arg("left", left)
+                .arg("right", right),
+        )
     })?;
     Ok(system_of(cells))
 }
@@ -438,7 +489,7 @@ pub(crate) fn solve_equation(
     expr: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
-    periodic_warning: fn(PeriodicKind) -> &'static str,
+    periodic_warning: fn(PeriodicKind) -> Text,
     findings: &mut SolveFindings,
 ) -> EngineResponse {
     // A lone inequality is solved piece by piece, not as an equation.
@@ -501,7 +552,7 @@ pub(crate) fn solve_equation(
         settings,
         unknown,
         roots,
-        periodic,
+        periodic.as_ref(),
         expr,
         &mut findings.holds_where,
         solution_output,
@@ -766,9 +817,10 @@ fn build_system(
     free.extend(free_names(asked));
     let unknowns: Vec<&str> = if vars.is_empty() {
         if free.len() > items.len() {
-            return Err(EngineError::Unsupported(
-                "name the unknowns: the system has more variables than equations (use vars)".into(),
-            ));
+            return Err(EngineError::Unsupported(text!(
+                "msg-engine-name-unknowns",
+                "name the unknowns: the system has more variables than equations (use vars)"
+            )));
         }
         free.iter().copied().collect()
     } else {
@@ -909,24 +961,29 @@ fn system_error(error: &SymplexError, unnamed: bool) -> EngineError {
     let message = match error {
         SymplexError::InfiniteSolutions { .. } => {
             // A parameter taken for an unknown is what leaves such a system open.
-            let advice = if unnamed {
-                "; name the unknowns (use vars) so that other names count as parameters"
+            if unnamed {
+                text!(
+                    "msg-engine-system-infinite-name",
+                    "this system has infinitely many solutions, which the solver cannot list; \
+                     name the unknowns (use vars) so that other names count as parameters"
+                )
             } else {
-                ""
-            };
-            format!(
-                "this system has infinitely many solutions, which the solver cannot list{advice}"
-            )
+                text!(
+                    "msg-engine-system-infinite",
+                    "this system has infinitely many solutions, which the solver cannot list"
+                )
+            }
         }
-        SymplexError::ComputationFailed { .. } => {
+        SymplexError::ComputationFailed { .. } => text!(
+            "msg-engine-system-shape",
             "this system cannot be solved: it is neither linear nor a polynomial system the \
              solver handles"
-                .into()
-        }
-        SymplexError::BudgetExhausted { .. } | SymplexError::ExpressionSwell { .. } => {
-            "this system is too large for the solver".into()
-        }
-        _ => "this system cannot be solved".into(),
+        ),
+        SymplexError::BudgetExhausted { .. } | SymplexError::ExpressionSwell { .. } => text!(
+            "msg-engine-system-large",
+            "this system is too large for the solver"
+        ),
+        _ => text!("msg-engine-system-unsolved", "this system cannot be solved"),
     };
     EngineError::Math(message)
 }
@@ -1060,7 +1117,9 @@ pub(crate) fn unknown_of<'a>(expr: &'a Expr, vars: &'a [Name]) -> Result<&'a str
         [] => single_var(&target_vars(expr, vars)),
         _ => None,
     };
-    choice.ok_or_else(|| EngineError::Unsupported("choose a variable".into()))
+    choice.ok_or_else(|| {
+        EngineError::Unsupported(text!("msg-engine-choose-variable", "choose a variable"))
+    })
 }
 
 /// One equation, as decided from its sides: an `Eq` relation `l = r` is solved as `l - r`, a
@@ -1085,10 +1144,8 @@ pub(crate) fn equation(item: &Expr) -> Result<Equation<'_>, EngineError> {
             [lhs, rhs] => Ok(Equation::Sides(lhs, rhs)),
             _ => Ok(Equation::Whole(item)),
         },
-        Expr::Node(Head::Ne, _) => Err(EngineError::Unsupported(NE_REFUSAL.into())),
-        Expr::Node(head, _) if head.is_relation() => {
-            Err(EngineError::Unsupported(SYSTEM_INEQUALITY_REFUSAL.into()))
-        }
+        Expr::Node(Head::Ne, _) => Err(ne_refusal()),
+        Expr::Node(head, _) if head.is_relation() => Err(system_inequality_refusal()),
         _ => Ok(Equation::Whole(item)),
     }
 }
@@ -1097,9 +1154,10 @@ pub(crate) fn equation(item: &Expr) -> Result<Equation<'_>, EngineError> {
 /// unevaluated: no symplex tree holds it, so the equation cannot be solved.
 pub(crate) fn refuse_held_list(expr: &Expr) -> Result<(), EngineError> {
     if holds_list(expr) {
-        return Err(EngineError::Unsupported(
-            "the equation holds a vector or matrix that cannot be evaluated".into(),
-        ));
+        return Err(EngineError::Unsupported(text!(
+            "msg-engine-held-list",
+            "the equation holds a vector or matrix that cannot be evaluated"
+        )));
     }
     Ok(())
 }
@@ -1201,7 +1259,7 @@ pub(crate) fn echo(expr: &Expr) -> EngineResponse {
     Ok(EngineOutput {
         results: vec![expr.clone()],
         note: None,
-        warning: Some(UNSOLVED_WARNING.into()),
+        warning: Some(Text::new("msg-engine-unsolved", UNSOLVED_WARNING)),
     })
 }
 
@@ -1276,11 +1334,16 @@ fn or_no_solution<T>(
 /// The note of an empty answer: no point satisfies the relations.
 pub(crate) const NO_SOLUTIONS_NOTE: &str = "No solutions found";
 
+/// [`NO_SOLUTIONS_NOTE`] as a text.
+pub(crate) fn no_solutions_note() -> Text {
+    Text::new("msg-engine-no-solutions", NO_SOLUTIONS_NOTE)
+}
+
 /// The empty result with the "No solutions found" note.
 pub(crate) fn no_solutions() -> EngineResponse {
     Ok(EngineOutput {
         results: Vec::new(),
-        note: Some(NO_SOLUTIONS_NOTE.into()),
+        note: Some(no_solutions_note()),
         warning: None,
     })
 }

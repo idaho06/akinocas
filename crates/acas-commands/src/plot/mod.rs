@@ -10,8 +10,10 @@ mod mode;
 pub(crate) use forms::*;
 pub(crate) use mode::*;
 
+use acas_engine::Text;
 use acas_engine::{Assumption, Env};
 use acas_expr::{Expr, Name, free_variables, parse_canonical, print_canonical};
+use acas_i18n::Lang;
 use acas_plot::{Angle, CompiledCurve, CurveKind, PlotError, compile_curve, restrict};
 use acas_session::{Curve, EntryId, PanePlace};
 
@@ -123,10 +125,10 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     let source = state.highlight;
     let (target, _) = select::command_target(expr, state.selection.as_ref());
     let scope = Scope::of(&state.session, source);
-    let expanded = match expand(&scope.env, &target) {
+    let expanded = match expand(state.lang(), &scope.env, &target) {
         Ok(expanded) => expanded,
         Err(error) => {
-            state.error(run::plot_message(state, &error.to_string()));
+            state.error(run::plot_message(state, &error));
             return Vec::new();
         }
     };
@@ -156,13 +158,18 @@ pub(crate) fn add_simplified(
     expr: Expr,
     scope: &Scope,
     source: Option<EntryId>,
-    note: Option<String>,
-    warning: Option<String>,
+    note: Option<Text>,
+    warning: Option<Text>,
 ) {
-    match expand(&scope.env, &expr).and_then(|expanded| plot_targets_of(state, &expanded)) {
+    match expand(state.lang(), &scope.env, &expr)
+        .and_then(|expanded| plot_targets_of(state, &expanded))
+    {
         Ok(targets) => {
             let _ = add_targets(state, targets, source, scope);
-            state.show_engine_note(note, warning);
+            state.show_engine_note(
+                note.map(|note| note.render(state.lang())),
+                warning.map(|warning| warning.render(state.lang())),
+            );
         }
         Err(error) => state.error(run::plot_message(state, &error)),
     }
@@ -319,8 +326,8 @@ pub fn with_domain(mut name: String, domain: &[Expr]) -> String {
 }
 
 /// `target` with the definitions of `env` expanded, or why it cannot be.
-fn expand(env: &Env, target: &Expr) -> Result<Expr, String> {
-    env.expand(target).map_err(|error| error.to_string())
+fn expand(lang: Lang, env: &Env, target: &Expr) -> Result<Expr, String> {
+    env.expand(target).map_err(|error| error.render(lang))
 }
 
 /// The expanded expression split into every expression to plot by [`acas_plot::plot_targets`] —

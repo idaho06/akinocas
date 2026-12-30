@@ -55,12 +55,15 @@ fn a_verdict_that_cannot_be_decided_says_so() {
 
 #[test]
 fn an_unsupported_request_reads_in_spanish() {
-    let error = run(EngineOp::Check(typed("x + 1")), EvalSettings::default())
-        .expect_err("not a relation");
+    let error =
+        run(EngineOp::Check(typed("x + 1")), EvalSettings::default()).expect_err("not a relation");
     assert_eq!(
         error,
         EngineError::Unsupported("Check needs a relation".into())
     );
-    assert_eq!(error.render(Lang::Es), "no admitido: Comprobar necesita una relación");
+    assert_eq!(
+        error.render(Lang::Es),
+        "no admitido: Comprobar necesita una relación"
+    );
     assert_eq!(error.render(Lang::En), error.to_string());
 }

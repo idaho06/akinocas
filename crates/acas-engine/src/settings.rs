@@ -3,6 +3,7 @@
 
 use crate::EngineError;
 use acas_expr::{Expr, Name, exact_number, is_valid_name, parse_canonical};
+use acas_i18n::Text;
 use num_rational::BigRational;
 use serde::{Deserialize, Serialize};
 
@@ -87,7 +88,13 @@ impl Assumption {
     /// is `EngineError::Unsupported`.
     pub fn parse(text: &str) -> Result<Assumption, EngineError> {
         fn refused(text: &str) -> EngineError {
-            EngineError::Unsupported(format!("cannot read assumption `{text}`"))
+            EngineError::Unsupported(
+                Text::new(
+                    "msg-engine-assumption",
+                    format!("cannot read assumption `{text}`"),
+                )
+                .arg("text", text),
+            )
         }
 
         let input = text.trim();

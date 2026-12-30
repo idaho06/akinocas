@@ -24,7 +24,7 @@ fn answer(response: EngineResponse) -> (String, Option<String>) {
     match response {
         Ok(EngineOutput {
             results, warning, ..
-        }) if results.len() == 1 => (print_canonical(&results[0]), warning),
+        }) if results.len() == 1 => (print_canonical(&results[0]), warning.map(String::from)),
         other => panic!("{other:?}"),
     }
 }

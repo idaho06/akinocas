@@ -10,6 +10,7 @@
 //! branch are skipped: their conditions hold per iteration or per branch, not for the whole
 //! equation.
 
+use acas_i18n::Text;
 use std::cell::LazyCell;
 use std::collections::BTreeSet;
 
@@ -200,7 +201,7 @@ pub(crate) fn domain_sets(
     ctx: &Context,
     var: &Ex,
     unknown: &str,
-) -> Result<(Vec<SetEx>, Option<String>), EngineError> {
+) -> Result<(Vec<SetEx>, Option<Text>), EngineError> {
     let (defined, real): (Vec<_>, Vec<_>) = of(expr)
         .into_iter()
         .partition(|condition| condition.kind == Kind::NonZero);
@@ -218,7 +219,7 @@ pub(crate) fn condition_sets<'a>(
     ctx: &Context,
     var: &Ex,
     unknown: &str,
-) -> Result<(Vec<SetEx>, Option<String>), EngineError> {
+) -> Result<(Vec<SetEx>, Option<Text>), EngineError> {
     let mut sets = Vec::new();
     let mut skipped = false;
     for condition in conditions {
@@ -256,8 +257,8 @@ pub(crate) fn has_conditions(expr: &Expr, unknown: &str) -> bool {
 pub(crate) fn cut_by_domain(
     set: SetEx,
     cuts: &[SetEx],
-    warning: Option<String>,
-) -> (SetEx, Option<String>) {
+    warning: Option<Text>,
+) -> (SetEx, Option<Text>) {
     let cut = intersect_all(set.clone(), cuts);
     if !listable(&cut) && set.as_intervals().is_some() {
         (set, Some(could_not_check_domain()))
