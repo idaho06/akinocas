@@ -311,6 +311,21 @@ fn a_spanish_preference_shows_the_window_in_spanish() {
 }
 
 #[test]
+fn an_unknown_font_is_reported_in_the_language_the_file_asks_for() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(PREFERENCES),
+        "[appearance]\nlanguage = \"es-ES\"\nmath_font = \"Comic Math\"\n",
+    )
+    .unwrap();
+    let h = app_in(dir.path());
+    assert_eq!(
+        h.state().status_text(),
+        "preferencias: math_font: fuente desconocida \"Comic Math\""
+    );
+}
+
+#[test]
 fn a_language_change_redraws_the_menus_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = app_in(dir.path());

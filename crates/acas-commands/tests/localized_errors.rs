@@ -242,11 +242,13 @@ fn the_warnings_about_unknown_calls_read_in_spanish() {
 #[test]
 fn a_preferences_file_with_mistakes_is_reported_in_spanish() {
     let text = "[appearance]\nmath_size = 999\ntheme = \"blue\"\n";
-    let (_, english) = acas_commands::Preferences::from_toml(text);
-    let (_, spanish) = acas_commands::Preferences::from_toml_in(text, Lang::Es);
-    assert_eq!(spanish.len(), english.len());
+    let (_, issues) = acas_commands::Preferences::read_toml(text);
+    let spanish: Vec<String> = issues.iter().map(|issue| issue.render(Lang::Es)).collect();
     assert_eq!(
-        spanish[1],
-        "preferencias: theme: \"blue\" no es un nombre conocido"
+        spanish,
+        [
+            "preferencias: math_size: 999 no está en 10..=48",
+            "preferencias: theme: \"blue\" no es un nombre conocido",
+        ]
     );
 }

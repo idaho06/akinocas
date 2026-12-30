@@ -2,7 +2,7 @@
 //! and size, the colour theme, the interface language, the engine's time limit and the plot's
 //! simplify-first flag, read from and written to the preferences file.
 
-use acas_i18n::Lang;
+use acas_i18n::{Lang, Text};
 use std::ops::RangeInclusive;
 
 use acas_engine::EvalOrder;
@@ -184,28 +184,18 @@ impl Preferences {
     /// its default and adds one issue naming the key (`preferences: math_size: …`); text that
     /// is not TOML gives all the defaults and one issue. Unknown keys are ignored.
     pub fn from_toml(text: &str) -> (Preferences, Vec<String>) {
-        Self::from_toml_in(text, Lang::En)
+        let (prefs, issues) = Self::read_toml(text);
+        (prefs, issues.into_iter().map(String::from).collect())
     }
 
-    /// [`Preferences::from_toml`] with its issues in `lang`.
-    pub fn from_toml_in(text: &str, lang: Lang) -> (Preferences, Vec<String>) {
+    /// [`Preferences::from_toml`] with its issues still to be written in a language, which the
+    /// file itself may be the one to choose.
+    pub fn read_toml(text: &str) -> (Preferences, Vec<Text>) {
         let mut prefs = Preferences::default();
-        let mut issues = Issues {
-            lang,
-            list: Vec::new(),
-        };
+        let mut issues = Vec::new();
         let table: toml::Table = match toml::from_str(text) {
             Ok(table) => table,
-            Err(error) => {
-                let error = error.to_string();
-                let issue = acas_i18n::format_or(
-                    lang,
-                    "msg-preferences-failed",
-                    &[("reason", &error)],
-                    &format!("preferences: {error}"),
-                );
-                return (prefs, vec![issue]);
-            }
+            Err(error) => return (prefs, vec![preferences_issue(error.to_string())]),
         };
         if let Some(defaults) = sub_table(&table, "session_defaults", &mut issues) {
             let session = &mut prefs.session_defaults;
@@ -257,7 +247,7 @@ impl Preferences {
         {
             prefs.simplify_first = value;
         }
-        (prefs, issues.list)
+        (prefs, issues)
     }
 
     /// Writes the preferences as TOML text, every key in its table;
@@ -333,44 +323,22 @@ impl Preferences {
 
 // ---------------------------------------------------------------- reading helpers
 
-/// The issues of a preferences file, written in one language.
-struct Issues {
-    lang: Lang,
-    list: Vec<String>,
+/// `preferences: {reason}`, the status line's issue about the preferences file.
+pub fn preferences_issue(reason: impl Into<Text>) -> Text {
+    let reason = reason.into();
+    Text::new("msg-preferences-failed", format!("preferences: {reason}")).arg("reason", reason)
 }
 
-/// What is wrong with a value: a message id, its arguments and the English text.
-struct Detail {
-    id: &'static str,
-    args: Vec<(&'static str, String)>,
-    english: String,
+/// The issue that `detail` is wrong with `key`: `preferences: {key}: {detail}`.
+pub fn key_issue(key: &str, detail: Text) -> Text {
+    let reason = Text::join([Text::plain(key), detail], ": ").unwrap_or_default();
+    preferences_issue(reason)
 }
 
-/// The [`Detail`] of the `value` that is not what `reason` says.
-fn wrong(id: &'static str, value: impl std::fmt::Display, reason: &str) -> Detail {
+/// That `value` is not what `reason` says, as the message `id`.
+fn wrong(id: &str, value: impl std::fmt::Display, reason: &str) -> Text {
     let value = value.to_string();
-    Detail {
-        id,
-        english: format!("{value} {reason}"),
-        args: vec![("value", value)],
-    }
-}
-
-/// One issue naming `key`: `preferences: {key}: {detail}`.
-fn issue(issues: &mut Issues, key: &str, detail: Detail) {
-    let args: Vec<(&str, &str)> = detail
-        .args
-        .iter()
-        .map(|(name, value)| (*name, value.as_str()))
-        .collect();
-    let detail = acas_i18n::format_or(issues.lang, detail.id, &args, &detail.english);
-    let reason = format!("{key}: {detail}");
-    issues.list.push(acas_i18n::format_or(
-        issues.lang,
-        "msg-preferences-failed",
-        &[("reason", &reason)],
-        &format!("preferences: {reason}"),
-    ));
+    Text::new(id, format!("{value} {reason}")).arg("value", value)
 }
 
 /// The value of `key` in `table` as `parse` reads it: the value when the key is present and
@@ -379,14 +347,14 @@ fn issue(issues: &mut Issues, key: &str, detail: Detail) {
 fn read<'a, T>(
     table: &'a toml::Table,
     key: &str,
-    parse: impl FnOnce(&'a toml::Value) -> Result<T, Detail>,
-    issues: &mut Issues,
+    parse: impl FnOnce(&'a toml::Value) -> Result<T, Text>,
+    issues: &mut Vec<Text>,
 ) -> Option<T> {
     let value = table.get(key)?;
     match parse(value) {
         Ok(parsed) => Some(parsed),
         Err(detail) => {
-            issue(issues, key, detail);
+            issues.push(key_issue(key, detail));
             None
         }
     }
@@ -397,7 +365,7 @@ fn read<'a, T>(
 fn sub_table<'a>(
     table: &'a toml::Table,
     key: &str,
-    issues: &mut Issues,
+    issues: &mut Vec<Text>,
 ) -> Option<&'a toml::Table> {
     read(
         table,
@@ -417,7 +385,7 @@ fn choice<T: Copy>(
     table: &toml::Table,
     key: &str,
     options: &[(&str, T)],
-    issues: &mut Issues,
+    issues: &mut Vec<Text>,
 ) -> Option<T> {
     read(
         table,
@@ -441,7 +409,7 @@ fn choice<T: Copy>(
 }
 
 /// The string `key` in `table`: its text, or one issue naming `key` when it is not a string.
-fn text_value(table: &toml::Table, key: &str, issues: &mut Issues) -> Option<String> {
+fn text_value(table: &toml::Table, key: &str, issues: &mut Vec<Text>) -> Option<String> {
     read(
         table,
         key,
@@ -461,7 +429,7 @@ fn bounded_int(
     table: &toml::Table,
     key: &str,
     range: &RangeInclusive<i64>,
-    issues: &mut Issues,
+    issues: &mut Vec<Text>,
 ) -> Option<i64> {
     read(
         table,
@@ -471,15 +439,11 @@ fn bounded_int(
             // RangeInclusive has no Display, so spell the range out.
             Some(number) => {
                 let (min, max) = (range.start(), range.end());
-                Err(Detail {
-                    id: "msg-pref-out-of-range",
-                    args: vec![
-                        ("value", number.to_string()),
-                        ("min", min.to_string()),
-                        ("max", max.to_string()),
-                    ],
-                    english: format!("{number} is not in {min}..={max}"),
-                })
+                let english = format!("{number} is not in {min}..={max}");
+                Err(Text::new("msg-pref-out-of-range", english)
+                    .arg("value", number.to_string())
+                    .arg("min", min.to_string())
+                    .arg("max", max.to_string()))
             }
             None => Err(wrong("msg-pref-not-integer", value, "is not an integer")),
         },
@@ -488,7 +452,7 @@ fn bounded_int(
 }
 
 /// The boolean `key` in `table`: its value, or one issue naming `key` when it is not a boolean.
-fn flag(table: &toml::Table, key: &str, issues: &mut Issues) -> Option<bool> {
+fn flag(table: &toml::Table, key: &str, issues: &mut Vec<Text>) -> Option<bool> {
     read(
         table,
         key,

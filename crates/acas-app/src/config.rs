@@ -12,11 +12,11 @@
 //!   `acas_session::write_atomic`; an error is returned as its message.
 //! - Tests use [`ConfigDir::at`] with a temporary directory; no test touches the real one.
 
-use acas_i18n::Lang;
+use acas_i18n::{Lang, Text};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use acas_commands::{CommandId, Mode, Preferences, Registry};
+use acas_commands::{CommandId, Mode, Preferences, Registry, key_issue, preferences_issue};
 use acas_keys::{ChordError, KeyMap, KeymapIssue};
 use acas_render::MathFont;
 
@@ -85,40 +85,38 @@ impl ConfigDir {
 
     /// Reads the preferences file (see the module docs).
     pub fn load_preferences(&self) -> (Preferences, Vec<String>) {
-        self.load_preferences_in(Lang::En)
+        let (prefs, issues) = self.read_preferences();
+        (prefs, issues.into_iter().map(String::from).collect())
     }
 
     /// [`Self::load_preferences`] with the issues in the language the preferences ask for,
     /// `system` standing for the `auto` one.
     pub(crate) fn load_preferences_for(&self, system: Lang) -> (Preferences, Vec<String>) {
-        let (prefs, issues) = self.load_preferences_in(Lang::En);
-        match prefs.language.resolve(system) {
-            Lang::En => (prefs, issues),
-            lang => self.load_preferences_in(lang),
-        }
+        let (prefs, issues) = self.read_preferences();
+        let lang = prefs.language.resolve(system);
+        (
+            prefs,
+            issues.iter().map(|issue| issue.render(lang)).collect(),
+        )
     }
 
-    fn load_preferences_in(&self, lang: Lang) -> (Preferences, Vec<String>) {
+    fn read_preferences(&self) -> (Preferences, Vec<Text>) {
         let text = match self.read(PREFERENCES) {
             Some(Ok(text)) => text,
             None => return (Preferences::default(), Vec::new()),
             Some(Err(error)) => {
                 return (
                     Preferences::default(),
-                    vec![preferences_issue(lang, &error.to_string())],
+                    vec![preferences_issue(error.to_string())],
                 );
             }
         };
-        let (mut prefs, mut issues) = Preferences::from_toml_in(&text, lang);
+        let (mut prefs, mut issues) = Preferences::read_toml(&text);
         if MathFont::by_name(&prefs.math_font).is_none() {
             let font = format!("{:?}", prefs.math_font);
-            let unknown = acas_i18n::format_or(
-                lang,
-                "msg-pref-unknown-font",
-                &[("value", &font)],
-                &format!("unknown font {font}"),
-            );
-            issues.push(preferences_issue(lang, &format!("math_font: {unknown}")));
+            let unknown = Text::new("msg-pref-unknown-font", format!("unknown font {font}"))
+                .arg("value", font);
+            issues.push(key_issue("math_font", unknown));
             prefs.math_font = Preferences::default().math_font;
         }
         (prefs, issues)
@@ -177,16 +175,6 @@ impl ConfigDir {
         let text = toml::to_string(&table).map_err(|error| error.to_string())?;
         self.write(RECENT, &text)
     }
-}
-
-/// `preferences: <reason>` in `lang`, the status line's issue for the preferences file.
-pub(crate) fn preferences_issue(lang: Lang, reason: &str) -> String {
-    acas_i18n::format_or(
-        lang,
-        "msg-preferences-failed",
-        &[("reason", reason)],
-        &format!("preferences: {reason}"),
-    )
 }
 
 /// `keymap: <issue>` in `lang`.

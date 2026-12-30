@@ -331,7 +331,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     }
                     self.font = loaded;
                 }
-                Err(error) => issues.push(format!("preferences: math_font: {error}")),
+                Err(error) => {
+                    let detail = acas_i18n::Text::plain(error.to_string());
+                    let issue = acas_commands::key_issue("math_font", detail);
+                    issues.push(issue.render(self.state.lang()));
+                }
             }
         }
     }
@@ -858,7 +862,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     self.apply_font(&prefs, &mut issues);
                     self.apply_language();
                     if let Err(error) = self.config.save_preferences(&prefs) {
-                        issues.push(crate::config::preferences_issue(self.state.lang(), &error));
+                        let issue = acas_commands::preferences_issue(error);
+                        issues.push(issue.render(self.state.lang()));
                     }
                     if !issues.is_empty() {
                         follow_ups.push(Action::Notice(MessageKind::Error, issues.join("; ")));
