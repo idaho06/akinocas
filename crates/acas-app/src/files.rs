@@ -68,6 +68,7 @@ impl FileChooser for RfdChooser {
 /// fallback.
 fn run_dialog(request: &FileRequest, lang: Lang) -> Option<PathBuf> {
     let saving = !matches!(request.purpose, FilePurpose::Open);
+    let png = acas_i18n::text_or(lang, "app-filter-png", "PNG image");
     let mut dialog = rfd::FileDialog::new();
     dialog = match request.purpose {
         FilePurpose::Open | FilePurpose::Save => dialog.add_filter(
@@ -80,14 +81,8 @@ fn run_dialog(request: &FileRequest, lang: Lang) -> Option<PathBuf> {
                 acas_i18n::text_or(lang, "app-filter-svg", "SVG image"),
                 &["svg"],
             )
-            .add_filter(
-                acas_i18n::text_or(lang, "app-filter-png", "PNG image"),
-                &["png"],
-            ),
-        FilePurpose::ExportView => dialog.add_filter(
-            acas_i18n::text_or(lang, "app-filter-png", "PNG image"),
-            &["png"],
-        ),
+            .add_filter(png, &["png"]),
+        FilePurpose::ExportView => dialog.add_filter(png, &["png"]),
     };
     if let Some(suggested) = &request.suggested {
         if let Some(parent) = suggested.parent() {

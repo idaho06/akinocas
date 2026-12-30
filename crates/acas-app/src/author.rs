@@ -99,7 +99,7 @@ pub(crate) struct Output {
 /// [`Output`], for the caller to dispatch as `Action::AuthorEdit` after the panels and to
 /// enter Author mode from, so the author line changes only through `update()`, as the
 /// palette's query does. `texts` are the field's fixed texts in the interface language (see
-/// [`Texts`]): the hint shows only in Author mode, the accessible name in every mode.
+/// [`Texts`]).
 pub(crate) fn show(
     author: &str,
     session: &Session,
