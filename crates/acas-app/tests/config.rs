@@ -448,3 +448,29 @@ fn f10_can_be_bound_to_another_command() {
         Some("algebra.simplify".to_string())
     );
 }
+
+#[test]
+fn a_language_change_rebuilds_the_help_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app_in(dir.path());
+    let drawn = |h: &App, text: &str| {
+        shapes(h).into_iter().any(|s| match s {
+            eframe::egui::Shape::Text(t) => t.galley.text() == text,
+            _ => false,
+        })
+    };
+    press(&mut h, Key::F1);
+    h.run_steps(3);
+    assert!(drawn(&h, "Keys in HOME mode"));
+    press(&mut h, Key::Escape);
+    alt_letter(&mut h, 'f');
+    letter(&mut h, 'f');
+    for _ in 0..6 {
+        press(&mut h, Key::Tab);
+    }
+    letter(&mut h, 's');
+    press(&mut h, Key::Enter);
+    press(&mut h, Key::F1);
+    h.run_steps(3);
+    assert!(drawn(&h, "Teclas del modo INICIO"));
+}
