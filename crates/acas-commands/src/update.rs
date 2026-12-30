@@ -946,7 +946,7 @@ fn accept_edit(state: &mut AppState, id: EntryId) {
             match state.session.edit_comment(id, stored) {
                 Ok(()) => state.highlight = Some(id),
                 Err(error) => {
-                    let error = error.to_string();
+                    let error = localize::edit_error(state.lang(), &error);
                     state.error(state.trf(
                         "msg-edit-comment-failed",
                         &[("error", &error)],

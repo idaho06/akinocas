@@ -8,7 +8,7 @@ use acas_expr::lexer::LexErrorKind;
 use acas_expr::{DiagnosticKind, ProductCall};
 use acas_i18n::{Lang, format_or, prose_id, text_or};
 use acas_plot::PlotError;
-use acas_session::FileError;
+use acas_session::{EditError, FileError};
 
 /// What a parse error says, without its place.
 pub fn parse_kind(lang: Lang, kind: &ParseErrorKind) -> String {
@@ -202,6 +202,18 @@ pub fn plot_error(lang: Lang, error: &PlotError) -> String {
         }
         PlotError::NotFinite => text_or(lang, "msg-plot-not-finite", &english),
     }
+}
+
+/// Why an edit of the session's entries is refused, in `lang`.
+#[must_use]
+pub fn edit_error(lang: Lang, error: &EditError) -> String {
+    let id = match error {
+        EditError::NoSuchPosition(_) => "msg-edit-no-position",
+        EditError::NoSuchEntry(_) => "msg-edit-no-entry",
+        EditError::NotAComment(_) => "msg-edit-not-comment",
+        EditError::NoSuchCurve(_) => "msg-edit-no-curve",
+    };
+    acas_i18n::text_or(lang, id, &error.to_string())
 }
 
 /// Why a session file cannot be read or written.

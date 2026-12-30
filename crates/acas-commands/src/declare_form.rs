@@ -34,6 +34,7 @@
 //! its canonical text as input — one undo step — highlighted, and the form closes back to the
 //! mode it came from (a dimensions form opens the components form instead, keeping the mode).
 
+use crate::localize;
 use acas_expr::build::{call, declare, define, list, matrix, sym};
 use acas_expr::names::{
     CONSTANTS, DECLARATION_DOMAINS, DECLARATION_INTERVALS, DECLARATION_RANGE, capitalize_first,
@@ -674,7 +675,7 @@ pub(crate) fn checked_name_text(
 fn append(state: &mut AppState, expr: Expr) {
     let input = print_canonical(&expr);
     if let Err(error) = append_authored(state, expr, Some(input)) {
-        let error = error.to_string();
+        let error = localize::parse_kind(state.lang(), &error);
         state.error(state.trf(
             "msg-declare-failed",
             &[("error", &error)],

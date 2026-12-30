@@ -275,3 +275,7 @@ constant-infinity-43ad5579 = el infinito
 constant-undefined-9b61ad43 = indefinido
 msg-no-curves = no hay curvas
 msg-part-highlighted = el valor de una parte se aplica a la entrada resaltada
+msg-edit-no-position = no existe esa posición
+msg-edit-no-entry = esa entrada ya no existe
+msg-edit-not-comment = esa entrada no es un comentario
+msg-edit-no-curve = no existe esa curva en la gráfica

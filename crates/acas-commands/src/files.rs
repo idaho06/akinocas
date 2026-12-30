@@ -55,6 +55,7 @@
 //!   `A file dialog is already open`; the dialog's answer clears it (`chosen`), whatever the
 //!   answer, so a refused command never leaves a continuation behind.
 
+use acas_expr::parse_canonical;
 use acas_i18n::Lang;
 use std::path::{Path, PathBuf};
 
@@ -769,6 +770,15 @@ fn changes(lang: Lang, problems: &[LoadProblem], policy: Unreadable) -> Vec<Stri
     .collect()
 }
 
+/// Why `problem` could not be read, in `lang`: a text that does not parse is parsed again
+/// for its typed error; any other reason is shown as the loader words it.
+fn reason(lang: Lang, problem: &LoadProblem) -> String {
+    match parse_canonical(&problem.text) {
+        Err(error) if lang != Lang::En => localize::parse_kind(lang, &error.kind),
+        _ => problem.reason.clone(),
+    }
+}
+
 /// The question's line for one part: where it is, its text on one short line, and why it could
 /// not be read.
 fn listed(lang: Lang, problem: &LoadProblem) -> String {
@@ -802,7 +812,7 @@ fn listed(lang: Lang, problem: &LoadProblem) -> String {
     if chars.next().is_some() {
         text.push('…');
     }
-    format!("{place}  {text}  {}", problem.reason)
+    format!("{place}  {text}  {}", reason(lang, problem))
 }
 
 /// `Open: <reason>` in the interface language.
