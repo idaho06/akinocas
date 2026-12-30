@@ -3,6 +3,7 @@
 
 use acas_engine::Capability;
 use acas_expr::Expr;
+use acas_i18n::Lang;
 use serde::{Deserialize, Serialize};
 
 /// A command's stable id, such as `calculus.diff`.
@@ -118,6 +119,17 @@ impl Mode {
             Mode::Help => "HELP",
             Mode::Demo => "DEMO",
         }
+    }
+
+    /// The mode's name in `lang`: the catalog's `mode-<name>` message, named after the
+    /// lower-cased English name (`mode-home`), else the English upper-case name — the status
+    /// line's mode and the key help pages' titles and headings.
+    pub fn name_in(self, lang: Lang) -> String {
+        acas_i18n::text_or(
+            lang,
+            &format!("mode-{}", self.name().to_lowercase()),
+            self.name(),
+        )
     }
 
     /// Whether the mode is an overlay on the algebra window — a form, the menu bar, the

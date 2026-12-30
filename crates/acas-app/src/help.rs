@@ -3,8 +3,9 @@
 //! declared before the CentralPanel by the caller, so the entry list takes what is left, and
 //! taking the plot pane's place while it is open ([`crate::app::AkinoApp::show`]). It draws
 //! the page [`acas_keys::help::page`] builds from the registry and the effective key map —
-//! cached by the page's kind alone: it reads the commands' ids, English names and
-//! descriptions and the key map, none of which a language change touches. The page is the
+//! cached by the page's kind and the registry's language: the key pages read the commands'
+//! titles and summaries and the mode names in that language, so a language change rebuilds
+//! the page too. The page is the
 //! title, then per section a heading, its description if it has one, and one row per binding —
 //! the keys in monospace in a fixed-width column (wider on the functions and library pages,
 //! whose keys are signatures), then the command's name with its description under it in the
@@ -13,7 +14,7 @@
 //! `Effect::ScrollHelp` steps are collected in [`HelpPane::pending`] and applied to the scroll
 //! offset on the next draw.
 
-use acas_commands::{AppState, HelpKind, HelpPage, HelpScroll, Registry};
+use acas_commands::{AppState, HelpKind, HelpPage, HelpScroll, Lang, Registry};
 use acas_keys::KeyMap;
 use acas_session::PanePlace;
 use eframe::egui;
@@ -28,7 +29,7 @@ const DEFAULT_VISIBLE: f32 = 300.0;
 /// and the scroll offset as last drawn (for [`crate::app::AkinoApp::help_rect`] and
 /// [`crate::app::AkinoApp::help_offset`]), the scroll steps asked for since the last draw, the
 /// scroll area's measurements of the last frame (which the next frame's page step and clamp
-/// use), and the page of the kind last drawn.
+/// use), and the page of the kind and language last drawn.
 pub(crate) struct HelpPane {
     /// The panel's rect in screen points, as last drawn; `None` while the pane is closed.
     rect: Option<egui::Rect>,
@@ -43,10 +44,10 @@ pub(crate) struct HelpPane {
     content: f32,
     /// The scroll area's visible height as last drawn, for the next frame's page step.
     visible: f32,
-    /// The page of the kind last drawn, rebuilt only when the kind changes: it reads the
-    /// commands' ids, English names and descriptions and the key map — fixed at construction
-    /// ([`crate::app::AkinoApp::with_config`]) — none of which a language change touches.
-    page: Option<(HelpKind, HelpPage)>,
+    /// The page of the kind and language last drawn, rebuilt only when either changes: the key
+    /// pages read the commands' titles and summaries and the mode names in the registry's
+    /// language, so a language change must rebuild the page too.
+    page: Option<(HelpKind, Lang, HelpPage)>,
 }
 
 impl HelpPane {
@@ -143,12 +144,17 @@ fn draw(
         passed = Some(pane.offset as f32);
         ui.ctx().request_repaint();
     }
-    // The page of `kind`, rebuilt only when the kind changed: it reads the English names and
-    // descriptions and the key map, which a language change does not touch.
-    if pane.page.as_ref().is_none_or(|(cached, _)| *cached != kind) {
-        pane.page = Some((kind, acas_keys::help::page(kind, registry, keymap)));
+    // The page of `kind` in the registry's language, rebuilt only when either changed: the key
+    // pages read the commands' titles and summaries and the mode names in that language.
+    let lang = registry.lang();
+    if pane
+        .page
+        .as_ref()
+        .is_none_or(|(cached_kind, cached_lang, _)| *cached_kind != kind || *cached_lang != lang)
+    {
+        pane.page = Some((kind, lang, acas_keys::help::page(kind, registry, keymap)));
     }
-    let Some((_, page)) = pane.page.as_ref() else {
+    let Some((_, _, page)) = pane.page.as_ref() else {
         return;
     };
     // The scroll area fills the panel and does not shrink to its content, so the panel keeps

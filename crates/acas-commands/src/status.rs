@@ -4,6 +4,7 @@
 
 use acas_expr::parser::{ImplicitMul, InputMode};
 use acas_expr::radix::RADIX_TEN;
+use acas_i18n::Lang;
 use acas_session::{AngleUnit, Domain, Precision, SessionSettings};
 
 use crate::registry::Registry;
@@ -53,13 +54,15 @@ impl Message {
 }
 
 impl AppState {
-    /// The status line's contents: the mode upper case, the parse-relevant settings, and
-    /// [`AppState::status_text`], an error only when the message's kind is [`MessageKind::Error`]
-    /// and a warning only when it is [`MessageKind::Warning`].
+    /// The status line's contents: the mode and the parse-relevant settings in the state's
+    /// language ([`AppState::lang`]), and [`AppState::status_text`], an error only when the
+    /// message's kind is [`MessageKind::Error`] and a warning only when it is
+    /// [`MessageKind::Warning`].
     pub fn status_line(&self, registry: &Registry) -> StatusLine {
+        let lang = self.lang();
         StatusLine {
-            mode: self.mode.name().into(),
-            settings: settings_text(self.session.settings(), self.prefs.default_digits()),
+            mode: self.mode.name_in(lang),
+            settings: settings_text(self.session.settings(), self.prefs.default_digits(), lang),
             text: self.status_text(registry),
             error: self
                 .message
@@ -74,38 +77,33 @@ impl AppState {
 }
 
 /// The status line's settings part: the session's parse-relevant settings (see
-/// [`StatusLine::settings`]), with the precision and the bases appended when they are not the
-/// defaults: `mixed 12` / `approx 6` for a non-exact precision — its `digits`, else
+/// [`StatusLine::settings`]) in `lang`, with the precision and the bases appended when they are
+/// not the defaults: `mixed 12` / `approx 6` for a non-exact precision — its `digits`, else
 /// `default_digits`, the surface's own — and `base 16` / `base 10→2` for a base pair that is not
-/// 10/10 (input→output when they differ).
-fn settings_text(settings: &SessionSettings, default_digits: u32) -> String {
+/// 10/10 (input→output when they differ). The words follow `lang`, the numbers stay as they are.
+fn settings_text(settings: &SessionSettings, default_digits: u32, lang: Lang) -> String {
     let input_mode = match settings.input_mode {
-        InputMode::Character => "char",
-        InputMode::Word => "word",
+        InputMode::Character => status_word(lang, "char"),
+        InputMode::Word => status_word(lang, "word"),
     };
     let implicit_mul = match settings.implicit_mul {
-        ImplicitMul::Normal => "normal",
-        ImplicitMul::Tight => "tight",
+        ImplicitMul::Normal => status_word(lang, "normal"),
+        ImplicitMul::Tight => status_word(lang, "tight"),
     };
     let domain = match settings.domain {
-        Domain::Real => "real",
-        Domain::Complex => "complex",
+        Domain::Real => status_word(lang, "real"),
+        Domain::Complex => status_word(lang, "complex"),
     };
     let angle_unit = match settings.angle_unit {
-        AngleUnit::Radian => "rad",
-        AngleUnit::Degree => "deg",
+        AngleUnit::Radian => status_word(lang, "rad"),
+        AngleUnit::Degree => status_word(lang, "deg"),
     };
-    let mut parts: Vec<String> = vec![
-        input_mode.into(),
-        implicit_mul.into(),
-        domain.into(),
-        angle_unit.into(),
-    ];
+    let mut parts: Vec<String> = vec![input_mode, implicit_mul, domain, angle_unit];
     // Digits alone, in Exact, are not shown: nothing is approximated by them.
     if let Some(word) = match settings.precision {
         Precision::Exact => None,
-        Precision::Mixed => Some("mixed"),
-        Precision::Approximate => Some("approx"),
+        Precision::Mixed => Some(status_word(lang, "mixed")),
+        Precision::Approximate => Some(status_word(lang, "approx")),
     } {
         parts.push(format!(
             "{} {}",
@@ -116,21 +114,38 @@ fn settings_text(settings: &SessionSettings, default_digits: u32) -> String {
     // The decimal pair shows nothing.
     if settings.radix_in == settings.radix_out {
         if settings.radix_in != RADIX_TEN {
-            parts.push(format!("base {}", settings.radix_in));
+            parts.push(format!(
+                "{} {}",
+                status_word(lang, "base"),
+                settings.radix_in
+            ));
         }
     } else {
-        parts.push(format!("base {}→{}", settings.radix_in, settings.radix_out));
+        parts.push(format!(
+            "{} {}→{}",
+            status_word(lang, "base"),
+            settings.radix_in,
+            settings.radix_out
+        ));
     }
     parts.join(" · ")
+}
+
+/// A settings word in `lang`: the catalog's `status-<word>` message, else the English `word`.
+fn status_word(lang: Lang, word: &str) -> String {
+    acas_i18n::text_or(lang, &format!("status-{word}"), word)
 }
 
 /// What the status line shows, apart from the app's own time part.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusLine {
-    /// The mode, upper case (see [`crate::Mode::name`]): `HOME`, `AUTHOR`, `SELECT`, `PLOT`,
-    /// `FORM`, `MENU`, `PALETTE`, `HELP`, `DEMO`.
+    /// The mode's name in the state's language ([`AppState::lang`]), the English upper-case
+    /// name (see [`crate::Mode::name`]) translated by the catalog: `HOME`, `AUTHOR`, `SELECT`,
+    /// `PLOT`, `FORM`, `MENU`, `PALETTE`, `HELP`, `DEMO` in English, `INICIO`, `AUTOR`, … in
+    /// Spanish.
     pub mode: String,
-    /// The parse-relevant settings: `char · normal · real · rad`, plus ` · mixed 12` /
+    /// The parse-relevant settings in the state's language, the words translated and the
+    /// numbers as they are: `char · normal · real · rad`, plus ` · mixed 12` /
     /// ` · approx 6` when the precision is not Exact and ` · base 16` / ` · base 10→2` when
     /// the bases are not 10/10.
     pub settings: String,
