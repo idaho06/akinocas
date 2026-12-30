@@ -218,3 +218,56 @@ pub(crate) fn resolve_piecewise(
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Expr::Node(head.clone(), args))
 }
+
+/// The `piecewise` call `node` with the unreachable cases of a `piecewise` call in its default
+/// value dropped: the default is selected only when every condition of the call is false, so a
+/// case of the nested call whose condition repeats one of the call's own conditions can never
+/// be selected. The nested call dissolves into its own default value when no case of it is
+/// left. A call with no default value, a default that is no `piecewise` call, and a default
+/// whose cases repeat no condition are returned unchanged.
+pub(crate) fn collapse_repeated_default(node: Expr) -> Expr {
+    let (head, args) = match &node {
+        Expr::Node(head, args) => (head, args),
+        _ => return node,
+    };
+    let (pairs, otherwise) = args.as_chunks::<2>();
+    let [default] = otherwise else {
+        return node;
+    };
+    let Expr::Node(inner_head, inner_args) = default else {
+        return node;
+    };
+    if !is_piecewise_head(inner_head) {
+        return node;
+    }
+    let (inner_pairs, inner_otherwise) = inner_args.as_chunks::<2>();
+    let repeated = |condition: &Expr| pairs.iter().any(|[_, own]| own == condition);
+    if !inner_pairs.iter().any(|[_, condition]| repeated(condition)) {
+        return node;
+    }
+    let mut kept = Vec::with_capacity(inner_args.len());
+    for [value, condition] in inner_pairs {
+        if !repeated(condition) {
+            kept.push(value.clone());
+            kept.push(condition.clone());
+        }
+    }
+    let default = if kept.is_empty() {
+        // No case of the nested call is left: it is its default value alone. Without a
+        // default value of its own there is nothing to collapse to.
+        let [only] = inner_otherwise else {
+            return node;
+        };
+        only.clone()
+    } else {
+        kept.extend(inner_otherwise.iter().cloned());
+        Expr::Node(inner_head.clone(), kept)
+    };
+    let mut args = Vec::with_capacity(pairs.len() * 2 + 1);
+    for [value, condition] in pairs {
+        args.push(value.clone());
+        args.push(condition.clone());
+    }
+    args.push(default);
+    Expr::Node(head.clone(), args)
+}

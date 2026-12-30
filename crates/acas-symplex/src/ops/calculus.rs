@@ -1,7 +1,9 @@
 //! The calculus pass of Simplify's walk: `Diff`, `Integral`, `Limit`, `Taylor`, `Sum` and
 //! `Product` nodes. A node whose body is a vector or a matrix maps over the body's elements
-//! (a matrix through its row vectors), keeping the body's head and shape; every other node
-//! passes through unchanged.
+//! (a matrix through its row vectors), keeping the body's head and shape; a `piecewise` call
+//! drops the cases of a `piecewise` call in its default value that its own conditions leave
+//! unselected (see [`super::piecewise::collapse_repeated_default`]); every other node passes
+//! through unchanged.
 
 use std::collections::BTreeSet;
 
@@ -39,11 +41,19 @@ use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 /// was; a definite integral symplex refuses may instead get the `F(b) - F(a)` fallback answer
 /// (see [`fallback`]), which pushes [`FALLBACK_WARNING`] to `warnings`. A binder holding a
 /// `piecewise` with an undefined condition stays exactly as typed (see [`super::piecewise`]).
+/// A `piecewise` call whose default value the walk evaluated into another `piecewise` call
+/// drops the nested cases its own conditions leave unselected (see
+/// [`super::piecewise::collapse_repeated_default`]).
 pub(crate) fn eval(
     expr: Expr,
     settings: &EvalSettings,
     warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
+    // The children are already walked, so a sum or product in the default value has become
+    // the conditional piecewise of [`eval_sum_or_product`] by now.
+    if matches!(&expr, Expr::Node(head, _) if super::piecewise::is_piecewise_head(head)) {
+        return Ok(super::piecewise::collapse_repeated_default(expr));
+    }
     if matches!(&expr, Expr::Node(head, _) if head.is_binder())
         && super::piecewise::holds_undefined(&expr, settings)
     {
@@ -796,10 +806,13 @@ fn eval_taylor(
 /// `Sum [f, k, a, b]` (`is_sum`) or `Product [f, k, a, b]`: symplex's `summation` or
 /// `product_over` of `f` for `k` from `a` to `b`, either bound possibly infinite. An index that
 /// is not a symbol stays unchanged; what symplex cannot compute comes back unevaluated and the
-/// node is kept. With both limits numeric, the body converts with the index among the
-/// numeric-limit indices (see [`crate::to_tree::to_tree_in`]): a `comb` call whose only variable
-/// is the index stays unknown to symplex, which enumerates a short range term by term, and the
-/// integer pass values the small calls once the index is substituted.
+/// node is kept. A closed form that holds only under a condition the declarations do not decide
+/// comes back as `piecewise(value, condition, default)` with the sum or product itself as the
+/// default; when the value holds no binder, the answer is that piecewise with the input node as
+/// the default (see [`conditional_closed_form`]). With both limits numeric, the body converts
+/// with the index among the numeric-limit indices (see [`crate::to_tree::to_tree_in`]): a `comb`
+/// call whose only variable is the index stays unknown to symplex, which enumerates a short range
+/// term by term, and the integer pass values the small calls once the index is substituted.
 fn eval_sum_or_product(
     node: &Expr,
     children: &[Expr],
@@ -825,7 +838,44 @@ fn eval_sum_or_product(
     } else {
         body.product_over(&var, &lower, &upper)
     };
+    let converted = from_ex(&result)?;
+    if let Some(answer) = conditional_closed_form(node, &converted) {
+        return Ok(answer);
+    }
     finish(node, &result)
+}
+
+/// The conditional closed form of a sum or product, when the converted result `converted` is
+/// one: a `piecewise(value, condition, default)` call of exactly those three arguments, the
+/// value holding no binder (a real closed form) and the default a sum or product node — the
+/// input node itself as the engine reads it back, the case the closed form does not cover. The
+/// answer is that piecewise with the input `node` as the default, unchanged, so the sum or
+/// product stays exactly as it was walked. Any other result is `None` and goes through
+/// [`finish`], which keeps the input node when the result still holds a binder — the default
+/// above among them.
+fn conditional_closed_form(node: &Expr, converted: &Expr) -> Option<Expr> {
+    let Expr::Node(Head::Fn(name), args) = converted else {
+        return None;
+    };
+    if !is_piecewise_function(name.as_str()) || args.len() != 3 {
+        return None;
+    }
+    let [value, condition, default] = args.as_slice() else {
+        return None;
+    };
+    if holds_binder(value) {
+        return None;
+    }
+    let Expr::Node(head, _) = node else {
+        return None;
+    };
+    if !matches!(default, Expr::Node(default_head, _) if default_head == head) {
+        return None;
+    }
+    Some(Expr::Node(
+        Head::Fn(name.clone()),
+        vec![value.clone(), condition.clone(), node.clone()],
+    ))
 }
 
 impl IndexCall {
