@@ -6,6 +6,10 @@
 //! [`format()`] falls back to the English catalog and then to the message id, so an unknown id
 //! never panics, and a source that fails to parse loses its messages instead of aborting the
 //! catalog.
+//!
+//! Text built in code is served by [`format_or()`] and [`format_count_or()`], which keep the
+//! English their caller gave rather than falling back, and by [`prose_id()`], which derives a
+//! message id from a sentence of prose.
 
 use std::sync::LazyLock;
 
@@ -84,9 +88,81 @@ pub fn format(lang: Lang, id: &str, args: &[(&str, &str)]) -> String {
         .unwrap_or_else(|| id.to_owned())
 }
 
+/// The message `id` of `lang` formatted with `args`, else `english` unchanged: the English a
+/// caller builds stands in for the message, so the English catalog is never consulted.
+pub fn format_or(lang: Lang, id: &str, args: &[(&str, &str)], english: &str) -> String {
+    let fluent_args: FluentArgs = args.iter().copied().collect();
+    format_value(lang, id, Some(&fluent_args)).unwrap_or_else(|| english.to_owned())
+}
+
+/// The message `id` of `lang` formatted with `args` and `count` as the number `$count`, else
+/// `english` unchanged: a numeric `$count` is what plural selectors such as `[one]` match.
+pub fn format_count_or(
+    lang: Lang,
+    id: &str,
+    count: usize,
+    args: &[(&str, &str)],
+    english: &str,
+) -> String {
+    let mut fluent_args: FluentArgs = args.iter().copied().collect();
+    fluent_args.set("count", count);
+    format_value(lang, id, Some(&fluent_args)).unwrap_or_else(|| english.to_owned())
+}
+
 /// Every message id of the catalog of `lang`. Terms and comments are not messages.
 pub fn ids(lang: Lang) -> Vec<String> {
     lang.catalog().ids.clone()
+}
+
+/// The message id of a sentence of prose: `{prefix}-{slug}-{hash}`, or `{prefix}-{hash}` when
+/// the slug is empty.
+///
+/// Prose lives in code, not in a catalog, so the id is derived from the English text: the slug
+/// is its runs of ASCII alphanumerics, lowercased, joined by single `-` and cut to keep the
+/// whole id within 60 characters; the hash is the 32-bit FNV-1a of its UTF-8 bytes as 8
+/// lowercase hex digits, which tells apart sentences with the same words.
+pub fn prose_id(prefix: &str, english: &str) -> String {
+    const MAX_LEN: usize = 60;
+    const HASH_LEN: usize = 8;
+    // `{prefix}-{slug}-{hash}` always spends two `-` and the hash digits around the slug.
+    let budget = MAX_LEN.saturating_sub(prefix.len() + 2 + HASH_LEN);
+    let hash = fnv1a(english);
+    let slug = slugify(english, budget);
+    if slug.is_empty() {
+        format!("{prefix}-{hash}")
+    } else {
+        format!("{prefix}-{slug}-{hash}")
+    }
+}
+
+/// The runs of ASCII alphanumerics of `english`, lowercased and joined by single `-`, cut to
+/// `budget` bytes with any trailing `-` dropped.
+fn slugify(english: &str, budget: usize) -> String {
+    let mut slug = String::new();
+    let mut in_word = false;
+    for &byte in english.as_bytes() {
+        if byte.is_ascii_alphanumeric() {
+            if !in_word && !slug.is_empty() {
+                slug.push('-');
+            }
+            slug.push(char::from(byte.to_ascii_lowercase()));
+            in_word = true;
+        } else {
+            in_word = false;
+        }
+    }
+    slug.truncate(budget);
+    slug.trim_end_matches('-').to_owned()
+}
+
+/// The 32-bit FNV-1a of the UTF-8 bytes of `text`, as 8 lowercase hex digits.
+fn fnv1a(text: &str) -> String {
+    let mut hash = 0x811c9dc5u32;
+    for &byte in text.as_bytes() {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(0x01000193);
+    }
+    format!("{hash:08x}")
 }
 
 /// The value of the message `id` of `lang` formatted with `args`, when the catalog holds the
@@ -147,6 +223,7 @@ static ES: LazyLock<Catalog> = LazyLock::new(|| {
             include_str!("../locales/es-ES/forms.ftl"),
             include_str!("../locales/es-ES/help.ftl"),
             include_str!("../locales/es-ES/menu.ftl"),
+            include_str!("../locales/es-ES/messages.ftl"),
         ],
     )
 });
