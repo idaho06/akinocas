@@ -2,7 +2,7 @@
 //! opens a form with the current preferences, and its submit replaces them and asks the app to
 //! save and apply them; the session does not change.
 
-use acas_commands::prefs::MATH_FONTS;
+use acas_commands::prefs::{LanguagePref, MATH_FONTS};
 use acas_commands::{
     Action, AppState, ArgKind, CommandId, Effect, FieldKind, Mode, Preferences, Registry, Theme,
     update,
@@ -76,6 +76,7 @@ fn the_form_shows_the_current_preferences() {
             s("angle_unit", "Angles", "Radian"),
             s("math_font", "Math font", "STIX Two Math"),
             s("theme", "Theme", "System"),
+            s("language", "Language", "Auto"),
             s("simplify_first", "Simplify before plotting", "Yes"),
             s("evaluation_order", "Evaluation order", "Innermost first"),
             s("approximate_digits", "Digits", "9"),
@@ -126,6 +127,10 @@ fn the_choices_have_their_letters() {
         options(&state, "theme"),
         o(&[("System", 's'), ("Light", 'l'), ("Dark", 'd')])
     );
+    assert_eq!(
+        options(&state, "language"),
+        o(&[("Auto", 'a'), ("English US", 'e'), ("Spanish ES", 's')])
+    );
 }
 
 #[test]
@@ -137,6 +142,7 @@ fn submitting_replaces_the_preferences_and_asks_to_save_them() {
     edit(&mut state, "angle_unit", "d");
     edit(&mut state, "math_font", "2");
     edit(&mut state, "theme", "d");
+    edit(&mut state, "language", "s");
     edit(&mut state, "simplify_first", "y");
     edit(&mut state, "approximate_digits", "12");
     edit(&mut state, "math_size", "30");
@@ -153,6 +159,7 @@ fn submitting_replaces_the_preferences_and_asks_to_save_them() {
         math_font: "Latin Modern Math".into(),
         math_size: 30,
         theme: Theme::Dark,
+        language: LanguagePref::EsEs,
         time_limit_seconds: 5,
         evaluation_order: EvalOrder::Whole,
         simplify_first: true,
@@ -168,6 +175,24 @@ fn submitting_replaces_the_preferences_and_asks_to_save_them() {
         "the session itself does not change"
     );
     assert!(!state.dirty());
+}
+
+#[test]
+fn each_language_choice_is_kept_and_shown_again() {
+    for (letter, language, label) in [
+        ("a", LanguagePref::Auto, "Auto"),
+        ("e", LanguagePref::EnUs, "English US"),
+        ("s", LanguagePref::EsEs, "Spanish ES"),
+    ] {
+        let mut state = AppState::new();
+        run(&mut state, "app.preferences");
+        edit(&mut state, "language", letter);
+        run(&mut state, "form.submit");
+        assert_eq!(state.prefs.language, language);
+        run(&mut state, "app.preferences");
+        let index = field_index(&state, "language");
+        assert_eq!(state.form.as_ref().unwrap().fields[index].text, label);
+    }
 }
 
 #[test]

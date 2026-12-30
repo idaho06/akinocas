@@ -15,6 +15,7 @@ acas-commands = { path = "../acas-commands" }
 acas-engine = { path = "../acas-engine" }
 acas-keys = { path = "../acas-keys" }
 acas-expr = { path = "../acas-expr" }
+acas-i18n = { path = "../acas-i18n" }
 acas-mcp = { path = "../acas-mcp" }
 acas-plot = { path = "../acas-plot" }
 acas-render = { path = "../acas-render" }
@@ -38,6 +39,8 @@ rfd = "0.18.0"
 # The command line: `akinocas file.acas`, `--version`, `--help`, and the worker's hidden
 # `--engine-worker`.
 clap = { version = "4.6.10", features = ["derive"] }
+# The system's locale, for the `Auto` language.
+sys-locale = "0.3.2"
 # The platform's config directory.
 directories = "6.0.0"
 # Structured logging to stderr only (stdout is protocol in the worker and MCP modes);
