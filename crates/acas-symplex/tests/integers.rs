@@ -251,9 +251,12 @@ fn binomial_sums_have_a_closed_form() {
 }
 
 #[test]
-fn a_binomial_sum_over_an_undeclared_limit_stays_as_typed() {
+fn a_binomial_sum_over_an_undeclared_limit_carries_its_condition() {
     let text = "sum(comb(n, k), k, 0, n)";
-    assert_eq!(canonical_one(run_simplify(text)), text);
+    assert_eq!(
+        canonical_one(run_simplify(text)),
+        format!("piecewise(2^n, n >= 0, {text})")
+    );
 }
 
 #[test]

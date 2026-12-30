@@ -4,7 +4,7 @@
 mod common;
 use common::*;
 
-use acas_engine::{EngineError, EngineOp, FactorAmount, SimplifyOptions};
+use acas_engine::{EngineError, EngineOp, EvalSettings, FactorAmount, SimplifyOptions};
 use acas_expr::parse_canonical;
 
 fn simplify(text: &str) -> String {
@@ -155,4 +155,54 @@ fn a_sum_whose_index_is_not_a_name_keeps_its_place_in_a_larger_expression() {
     let got = simplify("2*sum(5^2, 5, 1, 3) + 1");
     assert!(got.contains("sum(25, 5, 1, 3)"), "{got}");
     assert!(!got.contains("75") && !got.contains("151"), "{got}");
+}
+
+// ---- A closed form that holds under a condition ----
+// The answer is the form where the condition holds, and the sum or product itself elsewhere.
+
+#[test]
+fn a_closed_form_with_a_condition_keeps_the_sum_for_the_other_case() {
+    for (input, expected) in [
+        (
+            "sum(k*k!, k, m, n)",
+            "piecewise((n + 1)! - m!, m >= 0, sum(k*k!, k, m, n))",
+        ),
+        (
+            "prod(k, k, m, n)",
+            "piecewise(n!/gamma(m), m >= 1, prod(k, k, m, n))",
+        ),
+        (
+            "sum(r^s, s, 2, inf)",
+            "piecewise(r^2/(1 - r), abs(r) < 1, sum(r^s, s, 2, inf))",
+        ),
+    ] {
+        assert_eq!(simplify(input), expected, "{input}");
+    }
+}
+
+#[test]
+fn a_declaration_that_settles_the_condition_gives_the_plain_form() {
+    let got = canonical_one(run(
+        EngineOp::Simplify {
+            expr: typed("sum(k*k!, k, m, n)"),
+            options: SimplifyOptions::default(),
+        },
+        declared(EvalSettings::default(), &["m > 0"]),
+    ));
+    assert_eq!(got, "(n + 1)! - m!");
+}
+
+#[test]
+fn a_conditional_sum_simplifies_to_itself() {
+    for input in [
+        "sum(k*k!, k, m, n)",
+        "prod(k, k, m, n)",
+        "[sum(k*k!, k, m, n), 1]",
+        "2*sum(k*k!, k, m, n) + 1",
+    ] {
+        let once = simplify(input);
+        assert!(once.contains("piecewise"), "{input}: {once}");
+        assert_eq!(once.matches("piecewise").count(), 1, "{input}: {once}");
+        assert_eq!(simplify(&once), once, "{input}");
+    }
 }
