@@ -48,7 +48,10 @@ fn the_syntax_page_reads_in_spanish() {
     let english = syntax_page();
     let spanish = page(english.clone(), Lang::Es);
     assert_eq!(spanish.title, "Sintaxis de entrada");
-    assert_eq!(untranslated(&english, &spanish, false), Vec::<String>::new());
+    assert_eq!(
+        untranslated(&english, &spanish, false),
+        Vec::<String>::new()
+    );
     assert_typed_text_stays(&english, &spanish);
 }
 
@@ -57,7 +60,10 @@ fn the_functions_page_reads_in_spanish() {
     let english = functions_page();
     let spanish = page(english.clone(), Lang::Es);
     assert_eq!(spanish.title, "Funciones");
-    assert_eq!(untranslated(&english, &spanish, false), Vec::<String>::new());
+    assert_eq!(
+        untranslated(&english, &spanish, false),
+        Vec::<String>::new()
+    );
     assert_typed_text_stays(&english, &spanish);
 }
 

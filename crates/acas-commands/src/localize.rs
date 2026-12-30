@@ -2,6 +2,7 @@
 //! language. Each value's own `Display` is the English text and stands in for a message the
 //! catalog lacks; details that come from the operating system or a parser stay as they are.
 
+use crate::HelpPage;
 use acas_expr::error::{Hint, ParseError, ParseErrorKind};
 use acas_expr::lexer::LexErrorKind;
 use acas_expr::{DiagnosticKind, ProductCall};
@@ -247,4 +248,27 @@ pub fn file_error(lang: Lang, error: &FileError) -> String {
             format_or(lang, "msg-file-serialize", &[("detail", detail)], &english)
         }
     }
+}
+
+/// A help page in `lang`: its title, headings, descriptions and each row's label and detail,
+/// found by their English. The typed text of a row, and whatever has no translation, stay.
+pub fn page(mut page: HelpPage, lang: Lang) -> HelpPage {
+    if lang == Lang::En {
+        return page;
+    }
+    let translate = |english: &mut String| {
+        if !english.is_empty() {
+            *english = text_or(lang, &prose_id("help", english), english);
+        }
+    };
+    translate(&mut page.title);
+    for section in &mut page.sections {
+        translate(&mut section.heading);
+        translate(&mut section.description);
+        for row in &mut section.rows {
+            translate(&mut row.label);
+            translate(&mut row.detail);
+        }
+    }
+    page
 }
