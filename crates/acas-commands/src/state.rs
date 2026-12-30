@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use acas_expr::{Expr, ParseErrorKind, Path};
+use acas_i18n::Lang;
 use acas_session::{ArgValue, EntryId, Provenance, Session, SessionSettings};
 
 use crate::build::as_reloaded;
@@ -77,6 +78,9 @@ pub struct AppState {
     /// engine job, the default digits of the Approximate form, the settings of a new session and
     /// whether `P` simplifies with the engine before plotting.
     pub prefs: Preferences,
+    /// The operating system's language, which the app sets at start-up (`En` by default);
+    /// the `Auto` language preference resolves against it.
+    pub system_lang: Lang,
     /// The session's file, if it was saved or opened.
     pub file: Option<PathBuf>,
     /// The session's revision when it was last saved, opened or made by New: the session is
@@ -112,6 +116,11 @@ impl AppState {
     /// An empty session in Home mode.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The interface language: the language preference resolved against the system's language.
+    pub fn lang(&self) -> Lang {
+        self.prefs.language.resolve(self.system_lang)
     }
 
     /// Whether the session has changes not saved to its file: its revision

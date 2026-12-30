@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use acas_commands::export::PlotFormat;
 use acas_commands::{
-    Action, AppState, CommandId, DemoStatus, Effect, FilePurpose, FormField, McpReply, McpRequest,
-    McpRequestKind, Menu, MessageKind, Mode, Preferences, Registry, ReplyTx, Theme,
+    Action, AppState, CommandId, DemoStatus, Effect, FilePurpose, FormField, Lang, McpReply,
+    McpRequest, McpRequestKind, Menu, MessageKind, Mode, Preferences, Registry, ReplyTx, Theme,
 };
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
@@ -284,6 +284,15 @@ impl<E: Engine + 'static> AkinoApp<E> {
             self.state.error(issues.join("; "));
         }
         self.config = config;
+        self
+    }
+
+    /// The app with the operating system's locale: the state's system language is the
+    /// locale's ([`Lang::from_locale`]), which the `Auto` language preference follows —
+    /// `None`, no locale known, is English. It sets no preference, so its order relative to
+    /// [`Self::with_config`] does not matter.
+    pub fn with_system_locale(mut self, locale: Option<&str>) -> Self {
+        self.state.system_lang = Lang::from_locale(locale);
         self
     }
 
@@ -1161,6 +1170,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// The preferences in use.
     pub fn prefs(&self) -> &acas_commands::Preferences {
         &self.state.prefs
+    }
+
+    /// The interface language: the language preference resolved against the system's language.
+    pub fn lang(&self) -> Lang {
+        self.state.lang()
     }
 
     /// The math font's name.

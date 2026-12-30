@@ -1,11 +1,12 @@
 //! The preferences: the defaults for new sessions and for command options, the math font
-//! and size, the colour theme, the engine's time limit and the plot's simplify-first flag, read
-//! from and written to the preferences file.
+//! and size, the colour theme, the interface language, the engine's time limit and the plot's
+//! simplify-first flag, read from and written to the preferences file.
 
 use std::ops::RangeInclusive;
 
 use acas_engine::EvalOrder;
 use acas_expr::parser::{ImplicitMul, InputMode};
+use acas_i18n::Lang;
 use acas_session::{
     AngleUnit, Domain, MAX_DIGITS, MIN_DIGITS, Precision, Session, SessionSettings,
 };
@@ -86,6 +87,31 @@ impl Theme {
     }
 }
 
+/// The interface language preference: the `[appearance] language` key of the preferences
+/// file. `Auto` follows the operating system's language; a named language overrides it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LanguagePref {
+    /// Follow the operating system's language.
+    #[default]
+    Auto,
+    /// English (United States).
+    EnUs,
+    /// Spanish (Spain).
+    EsEs,
+}
+
+impl LanguagePref {
+    /// The language the preference resolves to against the system language `system`: `Auto`
+    /// gives `system`, a named language gives itself.
+    pub fn resolve(self, system: Lang) -> Lang {
+        match self {
+            LanguagePref::Auto => system,
+            LanguagePref::EnUs => Lang::En,
+            LanguagePref::EsEs => Lang::Es,
+        }
+    }
+}
+
 /// The `evaluation_order` values as the preferences file spells them; the preferences form
 /// shows them as `Whole` and `Innermost first`.
 pub(crate) const EVAL_ORDERS: [(&str, EvalOrder); 2] = [
@@ -101,8 +127,18 @@ pub(crate) const THEMES: [(&str, Theme); 3] = [
     ("dark", Theme::Dark),
 ];
 
+/// The `language` values as the preferences file spells them; the preferences form shows them
+/// with the explicit labels `Auto`, `English US`, `Spanish ES`, which these spellings do not
+/// derive.
+pub(crate) const LANGUAGES: [(&str, LanguagePref); 3] = [
+    ("auto", LanguagePref::Auto),
+    ("en-US", LanguagePref::EnUs),
+    ("es-ES", LanguagePref::EsEs),
+];
+
 /// The user's preferences. [`Default`] gives the default values: the default
-/// session settings, 6 digits, STIX Two Math at 22, the system theme, 30 s, simplify-first off.
+/// session settings, 6 digits, STIX Two Math at 22, the system theme, the Auto language, 30 s,
+/// simplify-first off.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preferences {
     /// The settings of a new session (`[session_defaults]`); `assumptions` is always empty.
@@ -116,6 +152,8 @@ pub struct Preferences {
     pub math_size: i64,
     /// The colour theme.
     pub theme: Theme,
+    /// The interface language (`[appearance] language`).
+    pub language: LanguagePref,
     /// The engine's time limit in seconds (`[engine] time_limit_seconds`).
     pub time_limit_seconds: i64,
     /// How Simplify and Expand walk an expression (`[engine] evaluation_order`).
@@ -132,6 +170,7 @@ impl Default for Preferences {
             math_font: "STIX Two Math".to_string(),
             math_size: 22,
             theme: Theme::System,
+            language: LanguagePref::Auto,
             time_limit_seconds: 30,
             evaluation_order: EvalOrder::InnermostFirst,
             simplify_first: false,
@@ -182,6 +221,9 @@ impl Preferences {
             if let Some(value) = choice(table, "theme", &THEMES, &mut issues) {
                 prefs.theme = value;
             }
+            if let Some(value) = choice(table, "language", &LANGUAGES, &mut issues) {
+                prefs.language = value;
+            }
         }
         if let Some(table) = sub_table(&table, "engine", &mut issues) {
             if let Some(value) =
@@ -219,6 +261,7 @@ impl Preferences {
              math_font = {}\n\
              math_size = {}\n\
              theme = {:?}\n\
+             language = {:?}\n\
              \n\
              [engine]\n\
              time_limit_seconds = {}\n\
@@ -234,6 +277,7 @@ impl Preferences {
             toml::Value::String(self.math_font.clone()),
             self.math_size,
             name_of(&THEMES, self.theme),
+            name_of(&LANGUAGES, self.language),
             self.time_limit_seconds,
             name_of(&EVAL_ORDERS, self.evaluation_order),
             self.simplify_first,
