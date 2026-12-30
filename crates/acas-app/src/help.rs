@@ -161,6 +161,10 @@ fn draw(
     };
     // The scroll area fills the panel and does not shrink to its content, so the panel keeps
     // the width its edge is dragged to.
+    // A floating bar takes no room of its own and widens over the text on hover: reserve its
+    // full width.
+    let scroll = &mut ui.spacing_mut().scroll;
+    scroll.floating_allocated_width = scroll.bar_width;
     let mut area = egui::ScrollArea::vertical()
         .id_salt("help")
         .auto_shrink([false, false]);

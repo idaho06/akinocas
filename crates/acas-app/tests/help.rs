@@ -12,6 +12,7 @@ use std::fs;
 use acas_app::app::AkinoApp;
 use acas_app::config::{ConfigDir, KEYMAP};
 use acas_commands::Mode;
+use eframe::egui::accesskit::Role;
 use eframe::egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 
@@ -304,4 +305,31 @@ fn dragging_the_edge_resizes_the_pane() {
         description.max.x > after.min.x + 300.0,
         "{after:?} {description:?}"
     );
+}
+
+#[test]
+fn no_help_text_runs_under_the_scroll_bar() {
+    // Keys, syntax, functions and library.
+    for page in [None, Some('i'), Some('f'), Some('l')] {
+        let mut h = app();
+        match page {
+            None => f1(&mut h),
+            Some(item) => {
+                alt_letter(&mut h, 'h');
+                letter(&mut h, item);
+                h.run_steps(3);
+            }
+        }
+        let pane = h.state().help_rect().expect("the help pane is shown");
+        // The panel's margin, then the widest the bar gets.
+        let limit = pane.max.x - 8.0 - 10.0;
+        let widest = h
+            .query_all_by_role(Role::Label)
+            .map(|label| label.rect())
+            .filter(|rect| rect.min.x > pane.min.x)
+            .map(|rect| rect.max.x)
+            .fold(0.0_f32, f32::max);
+        assert!(widest > pane.min.x, "{page:?}: no text in the pane");
+        assert!(widest <= limit + 0.5, "{page:?}: {widest} past {limit}");
+    }
 }
