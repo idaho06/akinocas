@@ -12,6 +12,7 @@ use acas_expr::{Decimal, Expr, Head, Name, ParseErrorKind, parse_canonical, prin
 use num_bigint::Sign;
 use num_rational::BigRational;
 use symplex::context::Context;
+use symplex::errors::SymplexError;
 use symplex::prelude::Ex;
 
 use super::simplify::{numeric_value, rational_literal};
@@ -423,8 +424,8 @@ fn valuable_call(ctx: &Context, node: Expr) -> Expr {
 /// so `eval_decimal` fails on it: the subterm is then simplified exactly (see
 /// [`failed_simplify`]) and kept as that value (`zoo`, `nan`, `inf`, `-inf`). A definite
 /// integral Simplify leaves unevaluated with a divergence warning is handled as `divergent`
-/// decides (see [`Divergent`]); any other evaluation failure is a math error. The printed text
-/// is parsed back (see [`parse_printed`]).
+/// decides (see [`Divergent`]); any other evaluation failure is a math error (see
+/// [`evaluation_error`]). The printed text is parsed back (see [`parse_printed`]).
 fn decimal_value(
     expr: &Expr,
     divergent: Divergent,
@@ -445,10 +446,26 @@ fn decimal_value(
                     Divergent::Keep => Ok(expr.clone()),
                 };
             }
-            FailedSimplify::Other => return Err(math(e)),
+            FailedSimplify::Other => return Err(evaluation_error(&radians, e)),
         },
     };
     parse_printed(&text)
+}
+
+/// The message for an integral whose numeric value symplex cannot vouch for to any digit.
+const UNRELIABLE_INTEGRAL: &str =
+    "no reliable numeric value for this integral; try rewriting the integrand";
+
+/// The math error for a subterm `eval_decimal` refuses: symplex's own message, except that an
+/// integral that runs out of precision gets one the user can act on.
+fn evaluation_error(expr: &Expr, e: SymplexError) -> EngineError {
+    if matches!(e, SymplexError::PrecisionExhausted { .. })
+        && expr.any(|node| matches!(node, Expr::Node(Head::Integral, _)))
+    {
+        EngineError::Math(UNRELIABLE_INTEGRAL.to_owned())
+    } else {
+        math(e)
+    }
 }
 
 /// Parses the canonical text of a value symplex printed as a decimal. A result whose power of
