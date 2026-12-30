@@ -6,8 +6,16 @@
 //! topics; a submenu parent with no command of its own (Demos, the areas) carries an empty
 //! command id. `menu.open` and `menu.close` enter and leave Menu mode, back to where the bar
 //! was opened from.
+//!
+//! The table's labels are English; [`Registry::menus`] returns them in the registry's
+//! language, looked up in the catalog as `menu-title-<slug>` for a title, `menu-<command
+//! id>` (`.` written `-`) for an item with a command, `menu-area-<slug>` for a submenu parent
+//! without one, and `menu-library-<topic>`, `menu-demo-<demo>` or `menu-value-<slug>` for a
+//! value — the English label when the catalog has no message. `menu_path` keeps the English
+//! path.
 
 use acas_expr::parser::{ImplicitMul, InputMode};
+use acas_i18n::Lang;
 use acas_session::{AngleUnit, Domain, SessionSettings};
 
 use crate::action::Action;
@@ -112,8 +120,9 @@ impl MenuValue {
 pub struct Menu {
     /// The menu's title, shown in the bar: `File`.
     pub title: String,
-    /// The menu's mnemonic: its title's first letter, lowercased — `f` for
-    /// `File`, so `Alt+f` opens the menu.
+    /// The menu's mnemonic: the first ASCII letter of its lowercased title that no earlier
+    /// menu title took — `f` for `File`, so `Alt+f` opens the menu, `l` for `Álgebra` once
+    /// `Archivo` took `a`.
     pub mnemonic: char,
     /// The items, in bar order.
     pub items: Vec<MenuItem>,
@@ -346,29 +355,40 @@ const MENUS: &[(&str, &[ItemRow])] = &[
 
 impl Registry {
     /// The menu bar's data: every menu in bar order, each item with its command and, for the
-    /// submenus, the values they offer, and each menu and item with its mnemonic. The caller
-    /// greys the items whose command is not available yet ([`Registry::is_available`]).
+    /// submenus, the values they offer, and each menu and item with its mnemonic — all in the
+    /// registry's language ([`Registry::lang`]), the English labels when the catalog has no
+    /// message. The caller greys the items whose command is not available yet
+    /// ([`Registry::is_available`]).
     pub fn menus(&self) -> Vec<Menu> {
+        let lang = self.lang();
+        // The mnemonic letters the menu titles processed took, in bar order.
+        let mut taken = Vec::new();
         MENUS
             .iter()
             .map(|(title, items)| {
+                let title = acas_i18n::text_or(lang, &format!("menu-title-{}", slug(title)), title);
+                let mnemonic = title_mnemonic(&title, &mut taken);
                 // The mnemonic letters the items processed took in this menu.
                 let mut used = Vec::new();
-                Menu {
-                    title: (*title).to_string(),
-                    mnemonic: title.chars().next().map_or('_', |c| c.to_ascii_lowercase()),
-                    items: items
-                        .iter()
-                        .map(|(label, command, values)| MenuItem {
-                            label: (*label).to_string(),
-                            mnemonic: self.item_mnemonic(label, command, &mut used),
+                let items = items
+                    .iter()
+                    .map(|(label, command, values)| {
+                        let label = item_text(lang, label, command);
+                        MenuItem {
+                            mnemonic: self.item_mnemonic(&label, command, &mut used),
+                            label,
                             command: CommandId::new(*command),
                             values: values
                                 .iter()
-                                .map(|(label, value)| ((*label).to_string(), *value))
+                                .map(|(label, value)| (value_text(lang, label, value), *value))
                                 .collect(),
-                        })
-                        .collect(),
+                        }
+                    })
+                    .collect();
+                Menu {
+                    title,
+                    mnemonic,
+                    items,
                 }
             })
             .collect()
@@ -398,6 +418,52 @@ impl Registry {
         used.push(mnemonic);
         mnemonic
     }
+}
+
+/// The slug of an English label for a message id: lowercased, with spaces written `-`
+/// (`Numbers and finance` → `numbers-and-finance`).
+fn slug(label: &str) -> String {
+    label.to_lowercase().replace(' ', "-")
+}
+
+/// The label of the menu item `(label, command)` in `lang`: the message `menu-<command id>`
+/// with `.` written `-`, or `menu-area-<slug>` for a submenu parent without a command; the
+/// English `label` when the catalog has no message.
+fn item_text(lang: Lang, label: &str, command: &str) -> String {
+    let id = if command.is_empty() {
+        format!("menu-area-{}", slug(label))
+    } else {
+        format!("menu-{}", command.replace('.', "-"))
+    };
+    acas_i18n::text_or(lang, &id, label)
+}
+
+/// The label of a submenu value in `lang`: `menu-library-<topic>` for a library topic,
+/// `menu-demo-<demo>` for a demo, `menu-value-<slug>` for a setting; the English `label`
+/// when the catalog has no message.
+fn value_text(lang: Lang, label: &str, value: &MenuValue) -> String {
+    let id = match value {
+        MenuValue::Library(topic) => format!("menu-library-{topic}"),
+        MenuValue::Demo(demo) => format!("menu-demo-{demo}"),
+        MenuValue::Setting(_) => format!("menu-value-{}", slug(label)),
+    };
+    acas_i18n::text_or(lang, &id, label)
+}
+
+/// The mnemonic of a menu title: the first ASCII letter of its lowercased text that no
+/// earlier menu title took (`taken`), so the bar's letters stay unique and typable whatever
+/// the language — `Álgebra` takes `l`, `Ayuda` `y` once `Archivo` took `a`. The title's
+/// first ASCII letter when all its letters are taken, `_` for a title without one. The
+/// mnemonic is pushed onto `taken`.
+fn title_mnemonic(title: &str, taken: &mut Vec<char>) -> char {
+    let lower = title.to_lowercase();
+    let mnemonic = lower
+        .chars()
+        .find(|c| c.is_ascii_alphabetic() && !taken.contains(c))
+        .or_else(|| lower.chars().find(|c| c.is_ascii_alphabetic()))
+        .unwrap_or('_');
+    taken.push(mnemonic);
+    mnemonic
 }
 
 /// The single ASCII letter of a chord, lowercased, when the chord is one plain letter (`"S"` →

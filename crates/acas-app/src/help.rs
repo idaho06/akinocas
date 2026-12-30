@@ -4,7 +4,7 @@
 //! CentralPanel by the caller, so the entry list takes what is left, and taking the plot
 //! pane's place while it is open ([`crate::app::AkinoApp::show`]). It draws the page
 //! [`acas_keys::help::page`] builds from the registry and the effective key map — cached by the
-//! page's kind, the key map being fixed at construction, so a rebind in the key map shows: the
+//! page's kind and forgotten on a language change, which rebuilds the registry: the
 //! title, then per section a heading, its description if it has one, and one row per binding — the keys in monospace in a
 //! fixed-width column (wider on the functions and library pages, whose keys are signatures), then the command's name with its description under it in the weak text
 //! colour, wrapping at words. The scroll area fills the panel, so the panel keeps the width its
@@ -42,9 +42,9 @@ pub(crate) struct HelpPane {
     content: f32,
     /// The scroll area's visible height as last drawn, for the next frame's page step.
     visible: f32,
-    /// The page of the kind last drawn: the registry is static and the key map is fixed at
-    /// construction ([`crate::app::AkinoApp::with_config`]), so the page is rebuilt only when
-    /// the kind changes.
+    /// The page of the kind last drawn: rebuilt when the kind changes or the app forgets it
+    /// ([`Self::invalidate_page`]) — a language change rebuilds the registry the page reads,
+    /// and the key map is fixed at construction ([`crate::app::AkinoApp::with_config`]).
     page: Option<(HelpKind, HelpPage)>,
 }
 
@@ -74,6 +74,12 @@ impl HelpPane {
     /// Records a scroll step asked for through `Effect::ScrollHelp`, applied on the next draw.
     pub(crate) fn scroll(&mut self, step: HelpScroll) {
         self.pending.push(step);
+    }
+
+    /// Forgets the cached page, so the next draw rebuilds it from the registry — a language
+    /// change rebuilds the registry.
+    pub(crate) fn invalidate_page(&mut self) {
+        self.page = None;
     }
 }
 
@@ -142,8 +148,8 @@ fn draw(
         passed = Some(pane.offset as f32);
         ui.ctx().request_repaint();
     }
-    // The page of `kind`, rebuilt only when the kind changed: the registry is static and the key
-    // map is fixed at construction, so nothing else can change it.
+    // The page of `kind`, rebuilt when the kind changed or the app forgot the cached page (a
+    // language change rebuilds the registry it reads); the key map is fixed at construction.
     if pane.page.as_ref().is_none_or(|(cached, _)| *cached != kind) {
         pane.page = Some((kind, acas_keys::help::page(kind, registry, keymap)));
     }

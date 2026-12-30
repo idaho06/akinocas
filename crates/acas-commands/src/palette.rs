@@ -1,9 +1,10 @@
-//! The command palette: the matcher over the commands' display names — our own, no new
-//! dependency — and the open palette's state with its commands' handlers. The matcher is
-//! case-insensitive, ranking a prefix first, then a word start, then a subsequence; within a
-//! rank, registry order. Only the commands that can run in the palette's return mode are
-//! listed; greyed commands are listed too (the palette shows them greyed and refuses them when
-//! run).
+//! The command palette: the matcher over the commands' titles and English names — our own, no
+//! new dependency — and the open palette's state with its commands' handlers. The matcher
+//! ignores case and accents, ranking a prefix first, then a word start, then a subsequence; a
+//! match on the translated title of any rank sorts before a match on the English name alone,
+//! and within a rank ties keep registry order. Only the commands that can run in the palette's
+//! return mode are listed; greyed commands are listed too (the palette shows them greyed and
+//! refuses them when run).
 
 use crate::action::Action;
 use crate::effect::Effect;
@@ -93,11 +94,12 @@ const EXCLUDED_PREFIXES: &[&str] = &["nav.", "select.", "menu.", "palette.", "jo
 impl Registry {
     /// The commands the palette lists for `query`, best match first: an empty (or
     /// all-whitespace) query lists every candidate in registry
-    /// order; otherwise the candidates whose display name matches the trimmed query,
-    /// ranked prefix < word start < subsequence, stable within a rank. Only the commands that
-    /// can run in `mode`, the palette's return mode, are candidates.
+    /// order; otherwise the candidates whose title or English name matches the trimmed query
+    /// — case and accents ignored on both sides — ranked prefix < word start < subsequence, a
+    /// title match of any rank before an English-only match, stable within a rank. Only the
+    /// commands that can run in `mode`, the palette's return mode, are candidates.
     pub fn palette_matches(&self, query: &str, mode: Mode) -> Vec<&CommandSpec> {
-        let query = query.trim().to_lowercase();
+        let query = fold(query.trim());
         let candidates: Vec<&CommandSpec> = self
             .iter()
             .filter(|spec| is_candidate(spec, mode))
@@ -105,12 +107,12 @@ impl Registry {
         if query.is_empty() {
             return candidates;
         }
-        let mut matched: Vec<(usize, &CommandSpec)> = candidates
+        let mut matched: Vec<(usize, usize, &CommandSpec)> = candidates
             .into_iter()
-            .filter_map(|spec| rank(&query, &spec.name).map(|rank| (rank, spec)))
+            .filter_map(|spec| match_rank(&query, spec).map(|(class, rank)| (class, rank, spec)))
             .collect();
-        matched.sort_by_key(|(rank, _)| *rank);
-        matched.into_iter().map(|(_, spec)| spec).collect()
+        matched.sort_by_key(|(class, rank, _)| (*class, *rank));
+        matched.into_iter().map(|(_, _, spec)| spec).collect()
     }
 }
 
@@ -126,16 +128,44 @@ fn is_candidate(spec: &CommandSpec, mode: Mode) -> bool {
                 .any(|prefix| spec.id.as_str().starts_with(prefix)))
 }
 
-/// How well `query` (already trimmed and lowercased) matches the display name `name`:
+/// The match of the folded `query` against `spec`, as `(class, rank)`: class 0 for a match
+/// on the translated title, 1 for a match on the English name alone — a title match of any
+/// rank sorts before an English-only match — and rank 0 for a prefix, 1 for a word start,
+/// 2 for a subsequence.
+fn match_rank(query: &str, spec: &CommandSpec) -> Option<(usize, usize)> {
+    if let Some(rank) = rank(query, &fold(spec.title())) {
+        return Some((0, rank));
+    }
+    rank(query, &fold(&spec.name)).map(|rank| (1, rank))
+}
+
+/// `text` lowercased, with the Spanish accented letters folded to plain ones — `á` → `a`,
+/// `é` → `e`, `í` → `i`, `ó` → `o`, `ú` and `ü` → `u`, `ñ` → `n` — so a query matches a
+/// name whatever its case or accents (`LÍMITE` and `limite` both read `limite`).
+fn fold(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' => 'a',
+            'é' => 'e',
+            'í' => 'i',
+            'ó' => 'o',
+            'ú' | 'ü' => 'u',
+            'ñ' => 'n',
+            _ => c,
+        })
+        .collect()
+}
+
+/// How well the folded `query` matches the folded `name`:
 /// 0 = the name starts with the query, 1 = some word of the name starts with it, 2 = the
 /// query's characters appear in the name in order; `None` = no match.
 fn rank(query: &str, name: &str) -> Option<usize> {
-    let name = name.to_lowercase();
     if name.starts_with(query) {
         Some(0)
     } else if name.split_whitespace().any(|word| word.starts_with(query)) {
         Some(1)
-    } else if is_subsequence(query, &name) {
+    } else if is_subsequence(query, name) {
         Some(2)
     } else {
         None

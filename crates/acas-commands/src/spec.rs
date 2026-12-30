@@ -188,10 +188,17 @@ pub struct ArgSpec {
 pub struct CommandSpec {
     /// The stable id.
     pub id: CommandId,
-    /// The display name, also the status line's provenance name: `Simplify`.
+    /// The English display name, also the status line's provenance name and the name
+    /// `update()`'s messages use: `Simplify`.
     pub name: String,
-    /// One line for the palette and help.
+    /// The English one line for the palette and help.
     pub description: String,
+    /// The display name in the registry's language; `None` means the English `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The one line in the registry's language; `None` means the English `description`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
     /// Rewrite, Build or App.
     pub kind: CommandKind,
     /// The modes the command's keys work in.
@@ -212,6 +219,18 @@ pub struct CommandSpec {
 }
 
 impl CommandSpec {
+    /// The display name in the registry's language: the translation `title`, else the
+    /// English `name`.
+    pub fn title(&self) -> &str {
+        self.title.as_deref().unwrap_or(&self.name)
+    }
+
+    /// The one line in the registry's language: the translation `summary`, else the
+    /// English `description`.
+    pub fn summary(&self) -> &str {
+        self.summary.as_deref().unwrap_or(&self.description)
+    }
+
     /// Whether the command can run in `mode`: its registered modes include `mode`; or `mode`
     /// is Select or Demo and they include Home — a Home command run from Select leaves Select
     /// first, as any command does; the demo controls leave the Home commands available.

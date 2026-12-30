@@ -3,6 +3,7 @@
 use acas_engine::{Branch, Capabilities, Capability, FactorAmount, LogMode, TrigMode};
 use acas_expr::Expr;
 use acas_expr::build::{int, sym};
+use acas_i18n::Lang;
 
 use crate::menu::menu_path;
 use crate::spec::{
@@ -17,12 +18,37 @@ use crate::spec::{
 #[derive(Clone, Debug, PartialEq)]
 pub struct Registry {
     commands: Vec<CommandSpec>,
+    /// The language the commands' titles and summaries and the menus are in.
+    lang: Lang,
 }
 
 impl Registry {
-    /// The built-in commands.
+    /// The built-in commands, in English.
     pub fn builtin() -> Self {
-        Self { commands: specs() }
+        Self {
+            commands: specs(),
+            lang: Lang::En,
+        }
+    }
+
+    /// The language the registry's titles, summaries and menus are in.
+    pub fn lang(&self) -> Lang {
+        self.lang
+    }
+
+    /// This registry with every command's title and summary read from the catalog of `lang`
+    /// — the message `cmd-<id>` with `.` written `-`, its `description` attribute — and the
+    /// language remembered. A message the catalog does not have leaves `None`, so the English
+    /// text shows: English has no such messages, and
+    /// `builtin().localized(Es).localized(En) == builtin()`.
+    pub fn localized(mut self, lang: Lang) -> Self {
+        for spec in &mut self.commands {
+            let id = format!("cmd-{}", spec.id.as_str().replace('.', "-"));
+            spec.title = acas_i18n::text(lang, &id);
+            spec.summary = acas_i18n::attribute(lang, &id, "description");
+        }
+        self.lang = lang;
+        self
     }
 
     /// The command with this id.
@@ -35,9 +61,15 @@ impl Registry {
         self.commands.iter()
     }
 
-    /// The display name of `id` (the status line's provenance name), or `id` itself when the
-    /// registry does not know it.
+    /// The display name of `id` in the registry's language (the command's
+    /// [`CommandSpec::title`]), or `id` itself when the registry does not know it.
     pub fn display_name<'a>(&'a self, id: &'a str) -> &'a str {
+        self.get(id).map_or(id, |c| c.title())
+    }
+
+    /// The English name of `id`, or `id` itself when the registry does not know it — the
+    /// name [`update()`](crate::update())'s messages use, in every language.
+    pub fn name<'a>(&'a self, id: &'a str) -> &'a str {
         self.get(id).map_or(id, |c| c.name.as_str())
     }
 
@@ -55,8 +87,10 @@ impl Registry {
     }
 
     /// This registry with the commands `ids` not available (`UNAVAILABLE_COMMANDS`): greyed in the
-    /// menus and the palette, and refused with `<Name>: not available yet`.
+    /// menus and the palette, and refused with `<Name>: not available yet`. The language is
+    /// kept.
     pub fn with_unavailable(self, ids: &[&str]) -> Self {
+        let lang = self.lang;
         Self {
             commands: self
                 .commands
@@ -68,15 +102,17 @@ impl Registry {
                     spec
                 })
                 .collect(),
+            lang,
         }
     }
 
     /// The registry with every choice option the engine does not support left out.
     /// A default that is left out falls back to the first option still offered — or to the
-    /// empty string when no option is left.
+    /// empty string when no option is left. The language is kept.
     pub fn restricted_to(&self, caps: &Capabilities) -> Self {
         Self {
             commands: self.commands.iter().map(|c| restrict(c, caps)).collect(),
+            lang: self.lang,
         }
     }
 }
@@ -462,12 +498,15 @@ const COMMANDS: &[Row] = &[
 
 /// One row of the command table as a spec: the menu path comes from the menu table, so a
 /// command with a menu item reads `<menu title>/<item label>` and one without has none; the
-/// availability comes from [`UNAVAILABLE_COMMANDS`].
+/// availability comes from [`UNAVAILABLE_COMMANDS`]; the title and summary start unset, so
+/// the English text shows until [`Registry::localized`] sets them.
 fn spec((id, name, description, kind, keys, modes, applies_to, args): Row) -> CommandSpec {
     CommandSpec {
         id: CommandId::new(id),
         name: name.to_string(),
         description: description.to_string(),
+        title: None,
+        summary: None,
         kind,
         modes: modes.to_vec(),
         default_keys: keys.iter().map(|k| k.to_string()).collect(),

@@ -46,7 +46,8 @@ impl WhichKey {
     /// Draws the popup into `ctx` when the pending prefix has been pending for at least
     /// [`WHICH_KEY_DELAY`]: an area anchored at the bottom-left, just above the status line of
     /// height `status_height`, with one label per continuation of `prefix` in
-    /// `mode`, in key-map order — `{chord} {name}`, or `{chord} …` for a longer prefix. While
+    /// `mode`, in key-map order — `{chord} {title}`, the command's display name in the
+    /// registry's language, or `{chord} …` for a longer prefix. While
     /// the delay has not passed yet, asks for a repaint after the remaining time, so the popup
     /// appears without any input. The area is not interactable and holds labels only, so
     /// it never takes the keyboard focus.

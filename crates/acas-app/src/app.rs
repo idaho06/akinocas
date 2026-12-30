@@ -59,13 +59,13 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The egui-free app state (acas-commands): the session, the mode, the highlight, the
     /// author line's text and the status-line message.
     pub(crate) state: AppState,
-    /// The command registry: the status line's display names and the default key sequences.
+    /// The command registry, in the state's language ([`Self::apply_language`]): the default
+    /// key sequences, the English names `update()`'s messages use and the titles the views show.
     pub(crate) registry: Registry,
     /// The key map built from the registry's default key sequences.
     pub(crate) keymap: KeyMap,
-    /// The menu bar's data, built once in [`Self::build`] —
-    /// the registry never changes after it — and cloned (an `Rc`) into each frame's keyboard
-    /// layer and menu bar.
+    /// The menu bar's data in the registry's language, rebuilt with it on a language change
+    /// and cloned (an `Rc`) into each frame's keyboard layer and menu bar.
     menus: Rc<[Menu]>,
     /// The transient key state (acas-keys): the pending prefix, the text swallow, Alt alone.
     machine: KeyMachine,
@@ -217,7 +217,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// Builds the app around an engine made lazily by `factory` — called on the first engine
     /// request, on the host's thread — with the default math font, an empty session, the
     /// built-in command registry restricted to symplex's capabilities, its default key map and
-    /// the menu bar's data built from it once. Fails only if a bundled font cannot be loaded.
+    /// the menu bar's data built from it, both in English until a preference or the system
+    /// locale says otherwise ([`Self::apply_language`]). Fails only if a bundled font cannot
+    /// be loaded.
     fn build(factory: EngineFactory<E>) -> Result<Self, RenderError> {
         let registry = Registry::builtin().restricted_to(&SymplexEngine::new().capabilities());
         let keymap = KeyMap::defaults(&registry);
@@ -265,9 +267,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
 
     /// The app with its config directory: the
     /// preferences, the key map and the recent files are read from it, the session starts with
-    /// the preferred settings, the math font and size follow the preferences, and every issue
-    /// found shows in the status line, joined by `; `. `SaveRecent` writes the recent-files
-    /// file.
+    /// the preferred settings, the math font and size follow the preferences, the registry and
+    /// the menus take the preferences' language, and every issue found shows in the status
+    /// line, joined by `; `. `SaveRecent` writes the recent-files file.
     pub fn with_config(mut self, config: crate::config::ConfigDir) -> Self {
         let (prefs, mut issues) = config.load_preferences();
         let (keymap, keymap_issues) = config.load_keymap(&self.registry);
@@ -277,6 +279,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.state.saved_revision = self.state.session.revision();
         self.state.recent = config.load_recent();
         self.keymap = keymap;
+        self.apply_language();
         self.apply_font(&prefs, &mut issues);
         // At construction, before any frame: the one status message set directly, not
         // through `update()`.
@@ -293,7 +296,22 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// [`Self::with_config`] does not matter.
     pub fn with_system_locale(mut self, locale: Option<&str>) -> Self {
         self.state.system_lang = Lang::from_locale(locale);
+        self.apply_language();
         self
+    }
+
+    /// Rebuilds the registry and the cached menus in the state's language when it changed —
+    /// a loaded or saved preference and the system locale can each change it — and forgets
+    /// the help pane's cached page, which the registry's commands feed. The key map reads only
+    /// ids, modes and keys, so it stays.
+    fn apply_language(&mut self) {
+        let lang = self.state.lang();
+        if self.registry.lang() == lang {
+            return;
+        }
+        self.registry = self.registry.clone().localized(lang);
+        self.menus = self.registry.menus().into();
+        self.help.invalidate_page();
     }
 
     /// Applies the preferences' math font: the
@@ -459,8 +477,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.finish_shot(&ctx);
         self.sync_title(&ctx);
         sync_theme(&self.state.prefs, &ctx);
-        // The menu bar's data, built once in `build`, shared by the keyboard layer and the bar
-        // itself (the registry is static, so it cannot change mid-frame).
+        // The menu bar's data, shared by the keyboard layer and the bar itself — rebuilt with
+        // the registry on a language change, never mid-frame.
         let menus = self.menus.clone();
         self.keyboard(&ctx, &menus);
         // A focus request left by the menu layer (the first item of a menu opened from the
@@ -751,8 +769,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// (File ▸ Quit), [`acas_commands::Effect::ChooseFile`] starts the chooser's dialog (or is
     /// answered as cancelled when there is no chooser), and
     /// [`acas_commands::Effect::SaveRecent`] writes the recent-files file in the config
-    /// directory, and [`acas_commands::Effect::SavePreferences`] applies the math font and size
-    /// at once and writes the preferences file, and
+    /// directory, and [`acas_commands::Effect::SavePreferences`] applies the math font, size
+    /// and language at once and writes the preferences file, and
     /// [`acas_commands::Effect::ExportPlot`] / [`acas_commands::Effect::CopyPlotImage`] write the
     /// plot's picture and [`acas_commands::Effect::ExportView`] writes the window's view as a
     /// PNG: the SVG is built from the pane's curves and written at once, answered with
@@ -812,12 +830,13 @@ impl<E: Engine + 'static> AkinoApp<E> {
                         ));
                     }
                 }
-                // Apply the new math font at once, then write the preferences file; a failed
-                // write shows on the status line (`preferences: …`) but the appearance stays
-                // applied.
+                // Apply the new math font and language at once, then write the preferences
+                // file; a failed write shows on the status line (`preferences: …`) but the
+                // appearance stays applied.
                 Effect::SavePreferences(prefs) => {
                     let mut issues = Vec::new();
                     self.apply_font(&prefs, &mut issues);
+                    self.apply_language();
                     if let Err(error) = self.config.save_preferences(&prefs) {
                         issues.push(format!("preferences: {error}"));
                     }
