@@ -16,7 +16,12 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Polar plots** and tangent lines drawn from the plot cross.
 - **More functions in plots**: `erf`, `gamma`, sums and integrals, so that `normal_cdf` and
   `bessel_j` can be drawn; slope fields.
-- **Polygons and arrows from points**: a list of points draws dots only.
+- **Lines, polygons and arrows from points**: a list of points draws dots only.
+- **Removable holes**, as of `(x-1)/(x^2-1)`, marked instead of drawn through.
+- **A polar equation** `r = f(x)` says that it is drawn as a Cartesian one.
+- **Plot housekeeping**: clear the plot without resetting the session, keep a large legend inside
+  the pane and in entry order, and keep the axis labels at every zoom width. Over MCP, separate x
+  and y scales and the removal of one curve.
 - **Data plots**: a table of points as a scatter plot, with the fit of a curve through it.
 
 ## The expression view
@@ -36,7 +41,21 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Number theory and randomness**: `prime`, `next_prime`, `random`, `mods`.
 - **Expression parts and list editing**: `numerator`, `denominator`, `lhs`, `rhs`, `terms`,
   `factors`, and `append`, `select`, `insert_element`, `replace_element`, `reverse_vector`.
-- **Better solving**: more closed forms, nonlinear and parametric inequality systems.
+- **Better solving**: more closed forms, nonlinear and parametric inequality systems. Among the
+  equations that stay unsolved: radical equations, `abs(x-2) = abs(x+1)`, many exponential and
+  logarithmic ones, systems with fractions, roots or unknown exponents, `perm` and `comb`
+  equations, `re` and `im` of an expression in the unknown, trigonometric inequalities such as
+  `sin(x) > 0`, lists of vector equations and `M^-1 = -M` for a matrix `M` with unknowns.
+- **Numeric solving**: a command for equations without a closed form, such as
+  `cos(2x) = x^2 + 1`.
+- **Faster inequalities**: `2^(x^2 - 6x - 5/2) > 16 sqrt(2)` takes most of a minute.
+- **Simpler results**: surd cancellation as in `(x-1)/(sqrt(x)-1)`, logarithm identities,
+  composed trigonometry such as `sin(atan(2))`, ratios of factorials, complex square roots,
+  readable trigonometric solutions, decimal factors with their constants added, and large
+  integers rounded by `approximate`.
+- **More verdicts from `check`**: true identities in trigonometry, complex numbers and
+  inequalities that it cannot decide.
+- **Results that can be typed back**: `lambertw` with a branch and `Atan2`.
 - **Optimization with parameters**: `maximize(x+y, [x+y<=k, x>=0, y>=0])` answering `k` where
   `k >= 0`; every free name is an unknown.
 - **Complex solutions over the reals**: `solve(cos(x)^2 + 1 = 0)` lists them and points to General
@@ -49,6 +68,10 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Row operations and LU**: swap, scale and add rows to follow Gaussian elimination by hand.
 - **Solving by cases**: a parameter inside `rank`, `nullspace`, `row_reduce` or `eigenvectors`
   solved for the special values where a pivot vanishes, instead of refused.
+- **More built-ins**: a real n-th root, polynomial quotient, remainder, `coeff`, `degree` and
+  `discriminant`, sum-to-product, domain and range, greatest and least value on an interval,
+  divisors, sums over the roots of an equation and antidifferences.
+- **Unknown functions** `g(x)`, and quoted names such as `"[H2A]"`.
 - **A verdict for numeric relations**: simplifying a relation between numbers says true or false,
   as `check` does.
 - **Subscripted names** such as `x0` and `a1` read as one name in character mode.
@@ -58,6 +81,14 @@ frozen. Anything that would break either of them waits for 2.0.
 - **`i` as an ordinary name** (an index) outside the complex domain, and `?` as a list element.
   A name that shadows a definition says which entry defines it.
 - **Boolean operators** in conditions.
+
+## Messages and the window
+
+- **Clearer messages**: `and` and `or` say that they are read as letters, an inverse of a
+  non-square matrix says why it stays as typed, `normal` also points to `normal_cdf`, and a
+  parameter warning appears once.
+- **A `check` entry shows what was tested**, not only `true` or `false`.
+- **Status line**: long messages stay clear of the compute time, and `reset` clears them.
 
 ## Library
 
