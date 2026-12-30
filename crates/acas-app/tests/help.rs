@@ -333,3 +333,15 @@ fn no_help_text_runs_under_the_scroll_bar() {
         assert!(widest <= limit + 0.5, "{page:?}: {widest} past {limit}");
     }
 }
+
+#[test]
+fn the_syntax_page_shows_no_rule_ids() {
+    let mut h = app();
+    alt_letter(&mut h, 'h');
+    letter(&mut h, 'i');
+    h.run_steps(3);
+    assert!(h.query_by_label("An integer.").is_some());
+    for id in ["L2", "L2a", "N3"] {
+        assert_eq!(h.query_all_by_label(id).count(), 0, "{id}");
+    }
+}
