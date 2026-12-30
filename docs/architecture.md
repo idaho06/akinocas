@@ -25,19 +25,21 @@
                acas-expr  (AST, paths, parser, printers) ◄┘
 ```
 
-An arrow means "depends on"; `acas-app` also depends on every crate directly.
+An arrow means "depends on"; `acas-app` also depends on every crate directly. `acas-i18n`, not
+drawn, is used by `acas-commands`, `acas-keys` and `acas-app` and depends on no `acas-*` crate.
 
 | Crate | Responsibility | Depends on | Must not depend on |
 |---|---|---|---|
 | `acas-expr` | AST, `Path` (subexpression address), lexer, parser (+ `ParseContext`), canonical printer, LaTeX printer, MathML printer (structure only, no layout); optional `serde` feature that (de)serializes `Expr` **as canonical text** | `num-bigint`, `num-rational`, `thiserror`, `serde` (optional) | egui, symplex, serde_json |
+| `acas-i18n` | `Lang`, the interface's message catalogs (Fluent files in `locales/`, embedded) and their lookup; the language is an argument of every call, there is no global locale | `fluent-bundle`, `fluent-syntax`, `unic-langid` | egui, any `acas-*` crate |
 | `acas-session` | `Session`, entries, definitions environment, provenance, settings, undo/redo, JSON (de)serialization with migrations | expr, `serde`, `serde_json` | egui, symplex |
 | `acas-engine` | `Engine` trait, `EngineRequest`/`EngineResponse`, errors, job runner (child-process worker, ids, cancel, timeout, kill/respawn), a `FakeEngine` for tests | expr, `serde`, `serde_json`, `thiserror`, `tracing` | egui, symplex |
 | `acas-symplex` | `SymplexEngine: Engine`; AST ⇄ `symplex::Ex` conversion; capability table | engine, expr, `num-bigint`, `num-rational`, `symplex` (exact pin) | egui |
-| `acas-commands` | Command registry and metadata, argument schemas, applicability, the library catalog and the demos, `AppState` (egui-free), `Action`, `Effect`, `update()` | session, engine, expr, plot, `serde`, `toml` | egui, symplex |
-| `acas-keys` | Key-sequence state machine (modes, prefixes, which-key data), TOML key map load/merge | commands, `toml` | egui (uses its own `KeyChord` type) |
+| `acas-commands` | Command registry and metadata, argument schemas, applicability, the library catalog and the demos, `AppState` (egui-free), `Action`, `Effect`, `update()` | i18n, session, engine, expr, plot, `serde`, `toml` | egui, symplex |
+| `acas-keys` | Key-sequence state machine (modes, prefixes, which-key data), TOML key map load/merge | i18n, commands, `toml` | egui (uses its own `KeyChord` type) |
 | `acas-render` | AST + selection → MathML → `formulary` → `DisplayList` (glyph ids, positions, rules, highlight rects); layout only | expr, `formulary`, `thiserror` | egui |
 | `acas-plot` | `PlotSpec`, f64 evaluator over AST, adaptive sampling, discontinuity detection, implicit-curve contouring, SVG export; output = polylines | expr, `num-bigint`, `num-rational`, `num-traits`, `thiserror`, `tiny-skia` | egui, symplex |
-| `acas-app` | eframe app, painting display lists, glyph outline extraction and raster atlas (`skrifa`, `raster.rs`, `atlas.rs`), plot view (`egui_plot`), menus, forms, palette, config directory, file dialogs (`rfd`), effect runtime, glyph pixel snapping (`snap.rs`), the main-thread stack size (`stack.rs`), the welcome screen (`welcome.rs`), logging init (`logging.rs`) | everything above, `eframe`, `egui_plot`, `skrifa`, `rfd`, `directories`, `toml`, `tiny-skia`, `clap`, `winit`, `tracing`, `tracing-subscriber` | — |
+| `acas-app` | eframe app, painting display lists, glyph outline extraction and raster atlas (`skrifa`, `raster.rs`, `atlas.rs`), plot view (`egui_plot`), menus, forms, palette, config directory, file dialogs (`rfd`), effect runtime, glyph pixel snapping (`snap.rs`), the main-thread stack size (`stack.rs`), the welcome screen (`welcome.rs`), logging init (`logging.rs`) | everything above, `eframe`, `egui_plot`, `skrifa`, `rfd`, `directories`, `sys-locale`, `toml`, `tiny-skia`, `clap`, `winit`, `tracing`, `tracing-subscriber` | — |
 | `acas-mcp` | MCP server (`akinocas --mcp`, rmcp on stdio): 34 tools over one session — headless in-process via `update()`, or windowed, forwarding `McpRequest`s to the app's frame loop; `initialize` manual, `acas://syntax` resource, `start_session` prompt | commands, engine, expr, session, plot, `rmcp`, `tokio`, `tracing` | acas-app |
 
 Build-time note: symplex is ~425k lines; isolating it in `acas-symplex` means it only recompiles when
@@ -256,6 +258,12 @@ Details: `plotting.md`.
   of MCP), honours `RUST_LOG` and defaults to `warn`. The `log` records of eframe and wgpu are
   bridged. The worker inherits stderr and `RUST_LOG`. Events carry ids, kinds and durations,
   never expressions or file contents.
+- **Languages:** only the interface is translated: menus, commands, the palette, forms, the key
+  help pages, the status line's mode and settings words and the app's fixed text. The English text
+  stays in the Rust tables and is the fallback; `locales/es-ES/` holds the Spanish messages and
+  `locales/en-US/` only those that take arguments. Values that code compares (choice labels,
+  command ids) stay English and are translated when drawn. Status messages, errors and MCP are
+  English.
 - **Numbers:** `num-bigint` / `num-rational` (already in symplex's tree → no duplicate dependency).
 - **Serialization:** `serde` on session, settings and engine requests; `serde_json`, `toml`.
 - **Config paths:** `directories` crate.
