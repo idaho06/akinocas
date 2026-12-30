@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 use fluent_bundle::FluentArgs;
 use fluent_bundle::FluentResource;
 use fluent_bundle::concurrent::FluentBundle;
-use fluent_syntax::ast::Entry;
+use fluent_syntax::ast::{Entry, Pattern};
 use unic_langid::LanguageIdentifier;
 
 /// The language of the interface.
@@ -65,14 +65,9 @@ pub fn text(lang: Lang, id: &str) -> Option<String> {
 /// The attribute `name` of the message `id` in the catalog of `lang`, such as
 /// `.description`.
 pub fn attribute(lang: Lang, id: &str, name: &str) -> Option<String> {
-    let bundle = &lang.catalog().bundle;
-    let attribute = bundle.get_message(id)?.get_attribute(name)?;
-    let mut errors = Vec::new();
-    Some(
-        bundle
-            .format_pattern(attribute.value(), None, &mut errors)
-            .into_owned(),
-    )
+    let catalog = lang.catalog();
+    let attribute = catalog.bundle.get_message(id)?.get_attribute(name)?;
+    Some(catalog.format_pattern(attribute.value(), None))
 }
 
 /// The value of the message `id` in the catalog of `lang`, else `english`.
@@ -83,10 +78,7 @@ pub fn text_or(lang: Lang, id: &str, english: &str) -> String {
 /// The message `id` of `lang` formatted with `args`: the catalog of `lang`, else the English
 /// catalog, else the id itself. Argument values are strings and go in unchanged.
 pub fn format(lang: Lang, id: &str, args: &[(&str, &str)]) -> String {
-    let mut fluent_args = FluentArgs::with_capacity(args.len());
-    for &(name, value) in args {
-        fluent_args.set(name, value);
-    }
+    let fluent_args: FluentArgs = args.iter().copied().collect();
     format_value(lang, id, Some(&fluent_args))
         .or_else(|| format_value(Lang::En, id, Some(&fluent_args)))
         .unwrap_or_else(|| id.to_owned())
@@ -100,14 +92,9 @@ pub fn ids(lang: Lang) -> Vec<String> {
 /// The value of the message `id` of `lang` formatted with `args`, when the catalog holds the
 /// message with a value.
 fn format_value(lang: Lang, id: &str, args: Option<&FluentArgs>) -> Option<String> {
-    let bundle = &lang.catalog().bundle;
-    let pattern = bundle.get_message(id)?.value()?;
-    let mut errors = Vec::new();
-    Some(
-        bundle
-            .format_pattern(pattern, args, &mut errors)
-            .into_owned(),
-    )
+    let catalog = lang.catalog();
+    let pattern = catalog.bundle.get_message(id)?.value()?;
+    Some(catalog.format_pattern(pattern, args))
 }
 
 /// One language's catalog: the bundle with its messages and the ids of those messages.
@@ -133,10 +120,18 @@ impl Catalog {
                 Entry::Message(message) => Some(message.id.name.to_owned()),
                 _ => None,
             }));
-            // A repeated id keeps the first message; each catalog holds its ids once.
+            // A repeated id keeps the first message in the bundle.
             let _ = bundle.add_resource(resource);
         }
         Catalog { bundle, ids }
+    }
+
+    /// The pattern formatted with `args`, formatting errors discarded.
+    fn format_pattern(&self, pattern: &Pattern<&str>, args: Option<&FluentArgs>) -> String {
+        let mut errors = Vec::new();
+        self.bundle
+            .format_pattern(pattern, args, &mut errors)
+            .into_owned()
     }
 }
 
