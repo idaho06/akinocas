@@ -224,6 +224,7 @@ static ES: LazyLock<Catalog> = LazyLock::new(|| {
         &[
             include_str!("../locales/es-ES/app.ftl"),
             include_str!("../locales/es-ES/commands.ftl"),
+            include_str!("../locales/es-ES/demos.ftl"),
             include_str!("../locales/es-ES/engine.ftl"),
             include_str!("../locales/es-ES/forms.ftl"),
             include_str!("../locales/es-ES/help.ftl"),

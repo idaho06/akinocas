@@ -21,6 +21,7 @@
 //! one step, All loops through the synchronous steps until a job starts, a step fails — which
 //! pauses All — or the demo finishes, and Stop keeps the entries already created.
 
+use acas_i18n::Lang;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -74,6 +75,30 @@ pub struct Demo {
     pub description: String,
     /// The steps, in playback order.
     pub steps: Vec<Step>,
+}
+
+impl Demo {
+    /// The demo in `lang`: its title, description, explanations and comments, found by their
+    /// English. What a step computes stays.
+    #[must_use]
+    pub fn localized(&self, lang: Lang) -> Demo {
+        let mut demo = self.clone();
+        if lang == Lang::En {
+            return demo;
+        }
+        let translate = |english: &mut String| {
+            *english = acas_i18n::text_or(lang, &acas_i18n::prose_id("demo", english), english);
+        };
+        demo.title = acas_i18n::text_or(lang, &format!("menu-demo-{}", demo.id), &demo.title);
+        translate(&mut demo.description);
+        for step in &mut demo.steps {
+            translate(&mut step.explanation);
+            if step.action == StepAction::Comment {
+                translate(&mut step.input);
+            }
+        }
+        demo
+    }
 }
 
 /// One step: an input, the action run on it, and the explanation shown with its result.
@@ -521,6 +546,7 @@ fn refuse_start(state: &mut AppState) -> bool {
 /// Installs the initial playback and runs its first step; the caller has handled the refusals
 /// and the mode.
 fn begin(state: &mut AppState, registry: &Registry, demo: Demo) -> Vec<Effect> {
+    let demo = demo.localized(state.lang());
     state.demo = DemoStatus::Playing(DemoPlayback {
         demo,
         step: 0,

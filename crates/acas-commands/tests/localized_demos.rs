@@ -7,7 +7,11 @@ use acas_commands::{Catalog, Lang, StepAction};
 fn links(text: &str) -> Vec<&str> {
     text.split('#')
         .skip(1)
-        .map(|rest| &rest[..rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len())])
+        .map(|rest| {
+            &rest[..rest
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(rest.len())]
+        })
         .filter(|digits| !digits.is_empty())
         .collect()
 }
