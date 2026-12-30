@@ -4099,9 +4099,9 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "symplex"
-version = "0.60.1"
+version = "0.61.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dd8ccbf8c3d3b0ae41db1f7871e1e44d700b949d764df74b2bb1fd2b6e5834e0"
+checksum = "34dde5696f48e102b1148cc525a56be898c17c23425a196a3a4b2e52e862178b"
 dependencies = [
  "astro-float",
  "bitflags 2.13.3",

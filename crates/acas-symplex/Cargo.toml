@@ -14,7 +14,7 @@ acas-engine = { path = "../acas-engine" }
 acas-expr = { path = "../acas-expr" }
 num-bigint = "0.4.8"
 num-rational = "0.4.2"
-symplex = "=0.60.1"
+symplex = "=0.61.0"
 thiserror = "2.0.27"
 
 [dev-dependencies]
