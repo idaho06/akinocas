@@ -585,8 +585,8 @@ fn limit(children: &[Expr], indices: &[&str]) -> Result<ExprTree, ConvertError> 
         4 => {
             let [body, var, point, dir] = args::<4>(&Head::Limit, children, indices)?;
             let name = match dir {
-                ExprTree::Symbol { name } if name == "left" => "limit_left",
-                ExprTree::Symbol { name } if name == "right" => "limit_right",
+                ExprTree::Symbol { ref name } if name == "left" => "limit_left",
+                ExprTree::Symbol { ref name } if name == "right" => "limit_right",
                 _ => {
                     return Err(malformed(&Head::Limit, 4, "4 with a left|right direction"));
                 }
