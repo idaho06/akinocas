@@ -76,38 +76,38 @@ impl AppState {
     }
 }
 
-/// The status line's settings part: the session's parse-relevant settings (see
-/// [`StatusLine::settings`]) in `lang`, with the precision and the bases appended when they are
-/// not the defaults: `mixed 12` / `approx 6` for a non-exact precision — its `digits`, else
-/// `default_digits`, the surface's own — and `base 16` / `base 10→2` for a base pair that is not
-/// 10/10 (input→output when they differ). The words follow `lang`, the numbers stay as they are.
+/// The status line's settings part in `lang` (see [`StatusLine::settings`]). A non-exact
+/// precision's number is its `digits`, else `default_digits`, the surface's own.
 fn settings_text(settings: &SessionSettings, default_digits: u32, lang: Lang) -> String {
     let input_mode = match settings.input_mode {
-        InputMode::Character => status_word(lang, "char"),
-        InputMode::Word => status_word(lang, "word"),
+        InputMode::Character => "char",
+        InputMode::Word => "word",
     };
     let implicit_mul = match settings.implicit_mul {
-        ImplicitMul::Normal => status_word(lang, "normal"),
-        ImplicitMul::Tight => status_word(lang, "tight"),
+        ImplicitMul::Normal => "normal",
+        ImplicitMul::Tight => "tight",
     };
     let domain = match settings.domain {
-        Domain::Real => status_word(lang, "real"),
-        Domain::Complex => status_word(lang, "complex"),
+        Domain::Real => "real",
+        Domain::Complex => "complex",
     };
     let angle_unit = match settings.angle_unit {
-        AngleUnit::Radian => status_word(lang, "rad"),
-        AngleUnit::Degree => status_word(lang, "deg"),
+        AngleUnit::Radian => "rad",
+        AngleUnit::Degree => "deg",
     };
-    let mut parts: Vec<String> = vec![input_mode, implicit_mul, domain, angle_unit];
+    let mut parts: Vec<String> = [input_mode, implicit_mul, domain, angle_unit]
+        .into_iter()
+        .map(|word| status_word(lang, word))
+        .collect();
     // Digits alone, in Exact, are not shown: nothing is approximated by them.
     if let Some(word) = match settings.precision {
         Precision::Exact => None,
-        Precision::Mixed => Some(status_word(lang, "mixed")),
-        Precision::Approximate => Some(status_word(lang, "approx")),
+        Precision::Mixed => Some("mixed"),
+        Precision::Approximate => Some("approx"),
     } {
         parts.push(format!(
             "{} {}",
-            word,
+            status_word(lang, word),
             settings.digits.unwrap_or(default_digits)
         ));
     }
@@ -139,10 +139,8 @@ fn status_word(lang: Lang, word: &str) -> String {
 /// What the status line shows, apart from the app's own time part.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusLine {
-    /// The mode's name in the state's language ([`AppState::lang`]), the English upper-case
-    /// name (see [`crate::Mode::name`]) translated by the catalog: `HOME`, `AUTHOR`, `SELECT`,
-    /// `PLOT`, `FORM`, `MENU`, `PALETTE`, `HELP`, `DEMO` in English, `INICIO`, `AUTOR`, … in
-    /// Spanish.
+    /// The mode's name in the state's language ([`AppState::lang`]): the English upper-case
+    /// name (see [`crate::Mode::name`]) translated by the catalog.
     pub mode: String,
     /// The parse-relevant settings in the state's language, the words translated and the
     /// numbers as they are: `char · normal · real · rad`, plus ` · mixed 12` /

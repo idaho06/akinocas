@@ -3,10 +3,8 @@
 //! declared before the CentralPanel by the caller, so the entry list takes what is left, and
 //! taking the plot pane's place while it is open ([`crate::app::AkinoApp::show`]). It draws
 //! the page [`acas_keys::help::page`] builds from the registry and the effective key map —
-//! cached by the page's kind and the registry's language: the key pages read the commands'
-//! titles and summaries and the mode names in that language, so a language change rebuilds
-//! the page too. The page is the
-//! title, then per section a heading, its description if it has one, and one row per binding —
+//! cached by the page's kind and the registry's language. The page is the title, then per
+//! section a heading, its description if it has one, and one row per binding —
 //! the keys in monospace in a fixed-width column (wider on the functions and library pages,
 //! whose keys are signatures), then the command's name with its description under it in the
 //! weak text colour, wrapping at words. The scroll area fills the panel, so the panel keeps
@@ -46,7 +44,7 @@ pub(crate) struct HelpPane {
     visible: f32,
     /// The page of the kind and language last drawn, rebuilt only when either changes: the key
     /// pages read the commands' titles and summaries and the mode names in the registry's
-    /// language, so a language change must rebuild the page too.
+    /// language.
     page: Option<(HelpKind, Lang, HelpPage)>,
 }
 
@@ -144,8 +142,6 @@ fn draw(
         passed = Some(pane.offset as f32);
         ui.ctx().request_repaint();
     }
-    // The page of `kind` in the registry's language, rebuilt only when either changed: the key
-    // pages read the commands' titles and summaries and the mode names in that language.
     let lang = registry.lang();
     if pane
         .page

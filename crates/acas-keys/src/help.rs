@@ -1,7 +1,7 @@
 //! The help pages that list keys: built from the registry and the effective key map, so a
-//! rebind shows. The key pages read their titles, mode names and command rows in the
-//! registry's language; the syntax, functions and library pages, and the definitions part of
-//! the AUTHOR mode key page, stay English.
+//! rebind shows. The key pages read their text in the registry's language; the syntax,
+//! functions and library pages, and the definitions part of the AUTHOR mode key page, stay
+//! English.
 
 use acas_commands::{
     HelpKind, HelpPage, HelpRow, HelpSection, Mode, Registry, author_sections, functions_page,
@@ -61,8 +61,7 @@ fn mode_section(mode: Mode, registry: &Registry, keymap: &KeyMap) -> HelpSection
 
 /// The rows of one mode's key section: every available command that has at least one binding
 /// in `mode`, in registry order, one row each with every key sequence bound to the command in
-/// `mode` (in binding order, joined by `, `), its title and its summary in the registry's
-/// language.
+/// `mode` (in binding order, joined by `, `), its title and its summary.
 fn mode_rows(mode: Mode, registry: &Registry, keymap: &KeyMap) -> Vec<HelpRow> {
     let mut rows = Vec::new();
     for spec in registry.iter() {

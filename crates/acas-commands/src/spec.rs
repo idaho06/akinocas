@@ -122,8 +122,7 @@ impl Mode {
     }
 
     /// The mode's name in `lang`: the catalog's `mode-<name>` message, named after the
-    /// lower-cased English name (`mode-home`), else the English upper-case name — the status
-    /// line's mode and the key help pages' titles and headings.
+    /// lower-cased English name (`mode-home`), else the English upper-case name.
     pub fn name_in(self, lang: Lang) -> String {
         acas_i18n::text_or(
             lang,
