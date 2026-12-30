@@ -216,3 +216,9 @@ fn an_infinity_that_absorbs_an_undefined_term_keeps_the_warning() {
         }
     }
 }
+
+#[test]
+fn a_numeric_integral_counts_every_narrow_part_of_its_integrand() {
+    let text = "int(e^(-(x - 64)^2/2)/sqrt(2*pi) + e^(-x^2/2)/sqrt(2*pi), x, -inf, inf)";
+    assert_eq!(print_canonical(&approximate_expr(text, 10)), "2");
+}

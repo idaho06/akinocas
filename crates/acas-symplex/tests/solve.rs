@@ -701,3 +701,9 @@ fn an_equation_with_no_readable_roots_is_echoed() {
     let response = run_in(EvalSettings::default(), "sin(x)^3 + cos(x) = 1/3", &["x"]);
     assert_eq!(echoed(response), "sin(x)^3 + cos(x) - 1/3 = 0");
 }
+
+#[test]
+fn an_equation_of_very_high_degree_lists_its_roots() {
+    let output = run_in(EvalSettings::default(), "x^3000 + x + 1 = 0", &["x"]).expect("the roots");
+    assert_eq!(output.results.len(), 3000);
+}

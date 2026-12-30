@@ -295,3 +295,10 @@ fn a_fallback_inside_a_larger_expression_warns_once() {
     let warning = output.warning.expect("a warning");
     assert_eq!(warning.matches("F(b) - F(a)").count(), 1, "{warning}");
 }
+
+#[test]
+fn declared_signs_that_rule_out_a_zero_of_the_denominator_give_the_plain_answer() {
+    let settings = declared(EvalSettings::default(), &["a > 0", "b > 0"]);
+    let text = "int(1/(a*x + b*(1 - x))^2, x, 0, 1)";
+    assert_eq!(canonical_one(run(simplify_op(text), settings)), "1/(a*b)");
+}
