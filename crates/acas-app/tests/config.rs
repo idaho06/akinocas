@@ -329,6 +329,31 @@ fn a_language_change_redraws_the_menus_at_once() {
     assert_eq!(h.state().mode(), Mode::Menu);
 }
 
+#[test]
+fn a_spanish_form_shows_spanish_labels_and_choices() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(PREFERENCES),
+        "[appearance]\nlanguage = \"es-ES\"\n",
+    )
+    .unwrap();
+    let mut h = app_in(dir.path());
+    let menus = Registry::builtin().localized(Lang::Es).menus();
+    let file = &menus[0];
+    let preferences = file
+        .items
+        .iter()
+        .find(|item| item.command.as_str() == "app.preferences")
+        .expect("the preferences item");
+    alt_letter(&mut h, file.mnemonic);
+    letter(&mut h, preferences.mnemonic);
+    assert_eq!(h.state().mode(), Mode::Form);
+    h.run_steps(3);
+    for text in ["Idioma", "Sí", "Oscuro", "Spanish ES"] {
+        assert!(h.query_by_label(text).is_some(), "{text}");
+    }
+}
+
 // ---------------------------------------------------------------- font switch
 
 /// File ▸ Preferences…, the math font's second option, then `Enter` (the size is kept).
