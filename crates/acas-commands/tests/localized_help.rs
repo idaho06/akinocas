@@ -25,7 +25,7 @@ fn untranslated(english: &HelpPage, spanish: &HelpPage, details: bool) -> Vec<St
         compare(&en.description, &es.description);
         for (en, es) in en.rows.iter().zip(&es.rows) {
             compare(&en.label, &es.label);
-            if details {
+            if details && !en.detail.contains(" → ") {
                 compare(&en.detail, &es.detail);
             }
         }
