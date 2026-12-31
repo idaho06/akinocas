@@ -172,3 +172,23 @@ fn what_is_not_a_region_is_refused() {
         );
     }
 }
+
+#[test]
+fn an_and_condition_is_the_region_of_the_list() {
+    assert_eq!(
+        classify(&typed("x > 0 and y > 0")),
+        classify(&typed("[x > 0, y > 0]"))
+    );
+    assert_area("x >= 0 and y >= 0 and x + y <= 4", 8.0, 0.02);
+}
+
+#[test]
+fn a_region_with_or_is_refused() {
+    for text in ["x > 0 or y > 0", "[x > 0 or y > 0, x < 1]"] {
+        assert_eq!(
+            classify(&typed(text)),
+            Err(PlotError::unsupported("a region with `or`")),
+            "{text}"
+        );
+    }
+}

@@ -178,3 +178,38 @@ fn a_region_no_case_covers_is_a_gap_in_the_curve() {
     assert!(lines[0].iter().all(|p| p[0] < 0.0));
     assert!(lines[1].iter().all(|p| p[0] > 2.0));
 }
+
+#[test]
+fn an_and_condition_holds_where_all_its_relations_do() {
+    let text = "piecewise(x^2, x > 0 and x < 1, 0)";
+    assert_value(text, &["x"], &[0.5], 0.25);
+    assert_value(text, &["x"], &[2.0], 0.0);
+    assert_value(text, &["x"], &[-1.0], 0.0);
+}
+
+#[test]
+fn an_or_condition_holds_where_one_of_its_relations_does() {
+    let text = "piecewise(1, x < 0 or x > 1)";
+    assert_value(text, &["x"], &[-1.0], 1.0);
+    assert_value(text, &["x"], &[2.0], 1.0);
+    assert_gap(text, &["x"], &[0.5]);
+}
+
+#[test]
+fn a_nan_side_makes_only_its_own_relation_false() {
+    let text = "piecewise(1, sqrt(x) > 1 or x < -5, 2)";
+    assert_value(text, &["x"], &[-10.0], 1.0);
+    assert_value(text, &["x"], &[-1.0], 2.0);
+    assert_value(
+        "piecewise(1, sqrt(x) >= 0 and x < 5, 2)",
+        &["x"],
+        &[-1.0],
+        2.0,
+    );
+}
+
+#[test]
+fn a_chain_is_a_condition() {
+    assert_value("piecewise(1, 0 < x < 1)", &["x"], &[0.5], 1.0);
+    assert_gap("piecewise(1, 0 < x < 1)", &["x"], &[2.0]);
+}

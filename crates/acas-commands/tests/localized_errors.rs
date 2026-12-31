@@ -92,7 +92,8 @@ fn diagnostics() -> Vec<DiagnosticKind> {
 }
 
 /// The phrases the plot refuses with, besides the names of functions.
-const PLOT_PHRASES: [&str; 8] = [
+const PLOT_PHRASES: [&str; 9] = [
+    "a region with `or`",
     "an integer parameter",
     "three or more variables",
     "a system of equations",
