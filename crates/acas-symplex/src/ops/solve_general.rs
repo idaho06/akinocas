@@ -21,7 +21,7 @@ use acas_expr::{Expr, Head, Name};
 use symplex::assumptions::{Assumption, Props};
 use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
-use symplex::errors::SymplexError;
+use symplex::errors::{ErrorKind, SymplexError};
 use symplex::expr::Ex;
 use symplex::polysys::GeneralSolution;
 
@@ -144,7 +144,7 @@ pub(crate) fn run(
                 solution_output,
             )
         }
-        (_, Err(SymplexError::NoSolution { .. })) => {
+        (_, Err(e)) if e.kind() == ErrorKind::NoSolution => {
             findings.system = Some(prepared);
             no_solutions()
         }

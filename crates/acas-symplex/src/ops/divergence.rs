@@ -18,7 +18,7 @@ use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
-use symplex::errors::SymplexError;
+use symplex::errors::ErrorKind;
 use symplex::expr::Ex;
 
 use super::student_warnings::{MAX_POLES, print_point, singular_points};
@@ -298,7 +298,7 @@ fn attempt_form(
                 Ok(Some(DefiniteOutcome::Value(expr)))
             }
         }
-        Err(SymplexError::Divergent { .. }) => Ok(Some(DefiniteOutcome::Divergent)),
+        Err(e) if e.kind() == ErrorKind::Divergent => Ok(Some(DefiniteOutcome::Divergent)),
         Err(_) => Ok(None),
     }
 }
@@ -594,7 +594,7 @@ fn classify_end(
     // An unevaluated antiderivative or limit: the definite integral over the half decides.
     match integrand.try_integrate_definite(&var, &lo, &hi) {
         Ok(_) => Ok(CutEnd::Finite),
-        Err(SymplexError::Divergent { .. }) => {
+        Err(e) if e.kind() == ErrorKind::Divergent => {
             let limit = integrand_limit.unwrap_or_else(|| end_limit(&integrand));
             match limit_sign(&limit, infinite_end) {
                 // Here the sign is the sign of the integrand, with no negation for a lower end.

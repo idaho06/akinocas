@@ -12,7 +12,7 @@ use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{neg, sym, vector};
 use acas_expr::{Expr, Head};
 use acas_i18n::Text;
-use symplex::errors::SymplexError;
+use symplex::errors::ErrorKind;
 use symplex::expr::Ex;
 use symplex::linprog::{LpProblem, LpSolution, LpStatus, Q, qi};
 use symplex::polytope::{HalfSpace, Polytope};
@@ -127,8 +127,8 @@ fn objective_coeffs(
     let vars: Vec<Ex> = unknowns.iter().map(|name| ctx.symbol(name)).collect();
     let ex = to_ex(&ctx, objective)?;
     // One half-space read of the objective: `coeffs·x + constant >= 0` is its affine shape.
-    let polytope = Polytope::from_exprs(&[ex], &vars).map_err(|error| match error {
-        SymplexError::InvalidArgument { .. } => {
+    let polytope = Polytope::from_exprs(&[ex], &vars).map_err(|error| match error.kind() {
+        ErrorKind::InvalidArgument => {
             let name = direction.name();
             EngineError::Unsupported(text!(
                 "msg-engine-objective-linear",
@@ -136,7 +136,7 @@ fn objective_coeffs(
                 name
             ))
         }
-        other => math(other),
+        _ => math(error),
     })?;
     let Some(halfspace) = polytope.halfspaces().first() else {
         return Err(EngineError::Internal(

@@ -12,7 +12,7 @@ use acas_expr::names::PIECEWISE_FUNCTION;
 use acas_expr::{Expr, Head, has_free_variable, print_canonical, substitute};
 use symplex::assumptions::Assumption;
 use symplex::context::Context;
-use symplex::errors::SymplexError;
+use symplex::errors::ErrorKind;
 use symplex::expr::Ex;
 
 use super::calculus::fresh_name;
@@ -137,7 +137,7 @@ fn condition_breakpoints(
         }
         // No real solution: the sides are never equal, so the condition does not change
         // truth value and gives no breakpoint.
-        Err(SymplexError::NoSolution { .. }) => Ok(Some(vec![])),
+        Err(e) if e.kind() == ErrorKind::NoSolution => Ok(Some(vec![])),
         Err(_) => Ok(None),
     }
 }

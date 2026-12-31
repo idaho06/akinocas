@@ -11,7 +11,7 @@ use acas_expr::build::vector;
 use acas_expr::{Expr, Head};
 use acas_i18n::Text;
 use symplex::context::Context;
-use symplex::errors::SymplexError;
+use symplex::errors::ErrorKind;
 use symplex::expr::Ex;
 use symplex::polytope::{HalfSpace, Polytope};
 
@@ -115,11 +115,11 @@ pub(crate) fn constraints_of(
         .into_iter()
         .map(|pending| (pending.expr, (pending.strict, pending.source)))
         .unzip();
-    let polytope = Polytope::from_exprs(&exprs, &vars).map_err(|error| match error {
-        SymplexError::InvalidArgument { .. } => {
+    let polytope = Polytope::from_exprs(&exprs, &vars).map_err(|error| match error.kind() {
+        ErrorKind::InvalidArgument => {
             EngineError::Unsupported(Text::new("msg-engine-linear", LINEAR_REFUSAL))
         }
-        other => math(other),
+        _ => math(error),
     })?;
     Ok(meta
         .into_iter()

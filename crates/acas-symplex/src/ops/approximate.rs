@@ -13,7 +13,7 @@ use acas_i18n::Text;
 use num_bigint::Sign;
 use num_rational::BigRational;
 use symplex::context::Context;
-use symplex::errors::SymplexError;
+use symplex::errors::{ErrorKind, SymplexError};
 use symplex::prelude::Ex;
 
 use super::simplify::{numeric_value, rational_literal};
@@ -457,19 +457,23 @@ fn decimal_value(
 const UNRELIABLE_INTEGRAL: &str =
     "no reliable numeric value for this integral; try rewriting the integrand";
 
-/// The math error for a subterm `eval_decimal` refuses: symplex's own message, except that an
-/// integral that runs out of precision, or whose quadrature does not settle, gets one the user
-/// can act on.
+/// The math error for a subterm `eval_decimal` refuses: the kind mapping of [`math`], except
+/// that an integral that runs out of precision, or whose quadrature does not settle, gets one
+/// the user can act on, and an integral whose divergence symplex proved keeps symplex's own
+/// text, which names the points.
 fn evaluation_error(expr: &Expr, e: SymplexError) -> EngineError {
+    let holds_integral = expr.any(|node| matches!(node, Expr::Node(Head::Integral, _)));
     if matches!(
         e,
         SymplexError::PrecisionExhausted { .. } | SymplexError::ComputationFailed { .. }
-    ) && expr.any(|node| matches!(node, Expr::Node(Head::Integral, _)))
+    ) && holds_integral
     {
         EngineError::Math(Text::new(
             "msg-engine-unreliable-integral",
             UNRELIABLE_INTEGRAL,
         ))
+    } else if e.kind() == ErrorKind::Divergent && holds_integral {
+        EngineError::Math(Text::plain(e.to_string()))
     } else {
         math(e)
     }

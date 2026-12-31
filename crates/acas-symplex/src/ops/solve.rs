@@ -24,7 +24,7 @@ use acas_expr::{Expr, Head, Name};
 use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::context::Context;
-use symplex::errors::SymplexError;
+use symplex::errors::{ErrorKind, SymplexError};
 use symplex::expr::Ex;
 use symplex::polysys::{LinearSolution, linsolve, solve_system_ex};
 
@@ -657,7 +657,7 @@ fn roots_as_written(equation_ex: &Ex, var: &Ex) -> Result<Option<Vec<Ex>>, Engin
     );
     match roots {
         Ok(roots) => Ok(Some(roots)),
-        Err(EngineError::Math(_)) if none_found => Ok(None),
+        Err(EngineError::Math(_) | EngineError::TooLarge(_)) if none_found => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -672,7 +672,7 @@ fn scaled_roots(ctx: &Context, expr: &Expr, unknown: &str) -> Result<Option<Vec<
     // A scaled equation symplex cannot take leaves the answer to the one as written.
     match found_roots(&equation_ex, &ctx.symbol(unknown)) {
         Ok(Some(roots)) => Ok(Some(scale.unscale(ctx, &roots)?)),
-        Ok(None) | Err(EngineError::Math(_)) => Ok(None),
+        Ok(None) | Err(EngineError::Math(_) | EngineError::TooLarge(_)) => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -990,8 +990,8 @@ fn solve_system(
 /// Why a system has no answer, in the user's terms: the solver's own messages name its
 /// internals. `unnamed` says that no unknowns were given.
 fn system_error(error: &SymplexError, unnamed: bool) -> EngineError {
-    let message = match error {
-        SymplexError::InfiniteSolutions { .. } => {
+    let message = match error.kind() {
+        ErrorKind::InfiniteSolutions => {
             // A parameter taken for an unknown is what leaves such a system open.
             if unnamed {
                 text!(
@@ -1006,14 +1006,15 @@ fn system_error(error: &SymplexError, unnamed: bool) -> EngineError {
                 )
             }
         }
-        SymplexError::ComputationFailed { .. } => text!(
+        ErrorKind::BudgetExhausted => text!(
+            "msg-engine-system-large",
+            "this system is too large for the solver"
+        ),
+        // Undetermined also covers Unevaluable, so this arm tests the variant.
+        _ if matches!(error, SymplexError::ComputationFailed { .. }) => text!(
             "msg-engine-system-shape",
             "this system cannot be solved: it is neither linear nor a polynomial system the \
              solver handles"
-        ),
-        SymplexError::BudgetExhausted { .. } | SymplexError::ExpressionSwell { .. } => text!(
-            "msg-engine-system-large",
-            "this system is too large for the solver"
         ),
         _ => text!("msg-engine-system-unsolved", "this system cannot be solved"),
     };
@@ -1358,7 +1359,7 @@ fn or_no_solution<T>(
 ) -> Result<Vec<T>, EngineError> {
     match solve() {
         Ok(values) => Ok(values),
-        Err(SymplexError::NoSolution { .. }) => Ok(Vec::new()),
+        Err(e) if e.kind() == ErrorKind::NoSolution => Ok(Vec::new()),
         Err(e) => Err(refusal(e)),
     }
 }

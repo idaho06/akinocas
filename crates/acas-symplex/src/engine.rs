@@ -156,7 +156,11 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
         EngineOp::Factor { expr, amount, vars } => ops::factor::run(expr, *amount, vars, settings),
         EngineOp::Approximate { expr, digits } => {
             match ops::approximate::run(expr, *digits, settings) {
-                Err(error @ (EngineError::Unsupported(_) | EngineError::Math(_))) => {
+                Err(
+                    error @ (EngineError::Unsupported(_)
+                    | EngineError::Math(_)
+                    | EngineError::TooLarge(_)),
+                ) => {
                     approximate_simplified(expr, *digits, settings, &mut remarks).map_err(|_| error)
                 }
                 output => output,
