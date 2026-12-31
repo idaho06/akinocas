@@ -143,7 +143,7 @@ fn decide_joined(
     parts: &[Expr],
     settings: &EvalSettings,
 ) -> Result<Verdict, EngineError> {
-    let mut notes = Vec::new();
+    let mut first_note = None;
     let mut first_error = None;
     let combined = super::combine_verdicts(
         head,
@@ -151,7 +151,9 @@ fn decide_joined(
             Ok(Verdict::True) => Some(true),
             Ok(Verdict::False) => Some(false),
             Ok(Verdict::Undecided(note)) => {
-                notes.push(note);
+                if first_note.is_none() {
+                    first_note = Some(note);
+                }
                 None
             }
             Err(error) => {
@@ -172,20 +174,20 @@ fn decide_joined(
         return Ok(verdict);
     }
     Ok(Verdict::Undecided(
-        notes.into_iter().next().unwrap_or_else(could_not_decide),
+        first_note.unwrap_or_else(could_not_decide),
     ))
 }
 
-/// The set step of a joined condition its parts leave undecided: with exactly one free
-/// variable, the declared range (else the reals) against the solution sets of the condition and
-/// of its opposite (see [`opposite`]), solved in a fresh context where the variable is plain
-/// real — with its request declarations symplex would narrow the sets to the range itself and
-/// prove nothing (see [`by_range`]). The condition is true when the range is a proved subset of
-/// its solution set, false when of the opposite's; `None` otherwise. The sets come from
-/// [`super::inequality_system::condition_set`], which cuts each relation by its own domain, and
-/// only a proved subset concludes anything: an empty intersection proves nothing, since where a
-/// side is not real neither set holds the point.
-fn by_condition(expr: &Expr, settings: &EvalSettings) -> Option<Verdict> {
+/// The setup the range steps [`by_range`] and [`by_condition`] share: the one free variable of
+/// `expr`, a fresh context declaring it plain real, and its declared range, else the reals —
+/// `None` when `expr` has not exactly one free variable, when the declaration fails, or when the
+/// variable is declared complex. The context is fresh and the variable plain real because with
+/// its request declarations symplex would narrow the solution sets to the range itself and
+/// prove nothing.
+fn range_setup<'a>(
+    expr: &'a Expr,
+    settings: &EvalSettings,
+) -> Option<(symplex::context::Context, SetEx, &'a str)> {
     let name = single_var(&free_names(expr))?;
     let ctx = new_context();
     declare_forced(&ctx, expr, settings, name, &[Assumption::Real]).ok()?;
@@ -199,6 +201,18 @@ fn by_condition(expr: &Expr, settings: &EvalSettings) -> Option<Verdict> {
             ctx.reals()
         }
     };
+    Some((ctx, range, name))
+}
+
+/// The set step of a joined condition its parts leave undecided: the context and range of
+/// [`range_setup`] against the solution sets of the condition and of its opposite (see
+/// [`opposite`]). The condition is true when the range is a proved subset of its solution set,
+/// false when of the opposite's; `None` otherwise. The sets come from
+/// [`super::inequality_system::condition_set`], which cuts each relation by its own domain, and
+/// only a proved subset concludes anything: an empty intersection proves nothing, since where a
+/// side is not real neither set holds the point.
+fn by_condition(expr: &Expr, settings: &EvalSettings) -> Option<Verdict> {
+    let (ctx, range, name) = range_setup(expr, settings)?;
     let var = ctx.symbol(name);
     // Whether the range is a proved subset of the solution set of `condition`.
     let proves = |condition: &Expr| {
@@ -553,19 +567,7 @@ fn by_range(expr: &Expr, settings: &EvalSettings) -> Option<Verdict> {
     let [lhs, rhs] = children.as_slice() else {
         return None;
     };
-    let name = single_var(&free_names(expr))?;
-    let ctx = new_context();
-    declare_forced(&ctx, expr, settings, name, &[Assumption::Real]).ok()?;
-    let range = match Declared::of(settings, name) {
-        Some(declared) => declared.interval(&ctx)?,
-        None => {
-            // `Declared::of` returns `None` for an undeclared name and a complex one alike.
-            if complex_for(settings, name) {
-                return None;
-            }
-            ctx.reals()
-        }
-    };
+    let (ctx, range, name) = range_setup(expr, settings)?;
     let d = (to_ex(&ctx, lhs).ok()? - to_ex(&ctx, rhs).ok()?).simplify();
     let var = ctx.symbol(name);
     // Whether the range is a proved subset of the set `solve` gives.
