@@ -458,10 +458,13 @@ const UNRELIABLE_INTEGRAL: &str =
     "no reliable numeric value for this integral; try rewriting the integrand";
 
 /// The math error for a subterm `eval_decimal` refuses: symplex's own message, except that an
-/// integral that runs out of precision gets one the user can act on.
+/// integral that runs out of precision, or whose quadrature does not settle, gets one the user
+/// can act on.
 fn evaluation_error(expr: &Expr, e: SymplexError) -> EngineError {
-    if matches!(e, SymplexError::PrecisionExhausted { .. })
-        && expr.any(|node| matches!(node, Expr::Node(Head::Integral, _)))
+    if matches!(
+        e,
+        SymplexError::PrecisionExhausted { .. } | SymplexError::ComputationFailed { .. }
+    ) && expr.any(|node| matches!(node, Expr::Node(Head::Integral, _)))
     {
         EngineError::Math(Text::new(
             "msg-engine-unreliable-integral",
