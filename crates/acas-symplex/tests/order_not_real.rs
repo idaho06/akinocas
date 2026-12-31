@@ -94,3 +94,30 @@ fn a_declared_sign_proves_a_side_unreal_in_solve() {
     let out = run_in(&["a > 0"], op, "x + sqrt(-a) > sqrt(-a)");
     assert!(out.results.is_empty(), "{:?}", out.results);
 }
+
+#[test]
+fn a_chain_with_a_side_that_is_not_real_has_no_solutions() {
+    assert_eq!(solve(&[], "i < x + i < 3 + i"), "(none)");
+    assert_eq!(solve(&[], "[i < x + i < 3 + i, x < 2]"), "(none)");
+    assert_eq!(solve(&[], "i < x + i < 3 + i or x < -1"), "x < -1");
+}
+
+#[test]
+fn a_region_with_a_side_that_is_not_real_is_empty() {
+    let op = |expr| EngineOp::Solve {
+        expr,
+        vars: Vec::new(),
+    };
+    let out = run_in(&[], op, "[x + i > i, y > 0]");
+    assert!(out.results.is_empty(), "{:?}", out.results);
+}
+
+#[test]
+fn an_optimum_under_a_constraint_that_is_not_real_does_not_exist() {
+    let op = |expr| EngineOp::Simplify {
+        expr,
+        options: acas_engine::SimplifyOptions::default(),
+    };
+    let out = run_in(&[], op, "maximize(x, [x + i > i, x < 3])");
+    assert_eq!(print_canonical(&out.results[0]), "[]");
+}
