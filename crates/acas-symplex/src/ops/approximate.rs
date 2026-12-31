@@ -458,14 +458,16 @@ const UNRELIABLE_INTEGRAL: &str =
     "no reliable numeric value for this integral; try rewriting the integrand";
 
 /// The math error for a subterm `eval_decimal` refuses: the kind mapping of [`math`], except
-/// that an integral that runs out of precision, or whose quadrature does not settle, gets one
-/// the user can act on, and an integral whose divergence symplex proved keeps symplex's own
-/// text, which names the points.
+/// that an integral that runs out of precision or budget, or whose quadrature does not settle,
+/// gets one the user can act on, and an integral whose divergence symplex proved keeps
+/// symplex's own text, which names the points.
 fn evaluation_error(expr: &Expr, e: SymplexError) -> EngineError {
     let holds_integral = expr.any(|node| matches!(node, Expr::Node(Head::Integral, _)));
     if matches!(
         e,
-        SymplexError::PrecisionExhausted { .. } | SymplexError::ComputationFailed { .. }
+        SymplexError::PrecisionExhausted { .. }
+            | SymplexError::ComputationFailed { .. }
+            | SymplexError::BudgetExhausted { .. }
     ) && holds_integral
     {
         EngineError::Math(Text::new(

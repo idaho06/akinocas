@@ -236,3 +236,16 @@ fn an_integral_with_no_certain_numeric_value_says_so() {
         );
     }
 }
+
+#[test]
+#[ignore = "the quadrature spends its whole budget"]
+fn an_integral_that_spends_the_whole_budget_has_no_reliable_value() {
+    let result = run("int(sin(x^3), x, 0, 100)", 10);
+    let Err(EngineError::Math(message)) = result else {
+        panic!("{result:?}");
+    };
+    assert_eq!(
+        message,
+        "no reliable numeric value for this integral; try rewriting the integrand"
+    );
+}
