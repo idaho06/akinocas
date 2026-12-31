@@ -117,3 +117,8 @@ fn an_equation_with_no_solution_in_the_range_is_false() {
     assert_eq!(check("x = 5", &[]), "undecided");
     assert_eq!(check("x^2 + 1 = 0", &["x complex"]), "undecided");
 }
+
+#[test]
+fn a_declared_range_decides_a_condition() {
+    assert_eq!(check("x > 0 and x < 5", &["x > 1", "x < 2"]), "true");
+}
