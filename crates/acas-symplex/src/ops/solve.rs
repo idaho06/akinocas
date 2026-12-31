@@ -501,12 +501,10 @@ pub(crate) fn single_analysis(
 /// [`poly_roots::symbolic_poly_roots`] finds no roots either — no formula gives them (degree
 /// above 4 once reduced, Abel–Ruffini) or the equation is not a polynomial — the equation is
 /// solved in a scaled unknown where that applies (see [`scaled_roots`]). When neither gives
-/// roots, the set `solve_as_set` gives is read for roots that hold only under a condition on
-/// the other letters, answered as `unknown = piecewise(root, condition)` entries through
-/// [`declared_answer`] like plain roots (see [`super::conditional_roots`]); a set with no
-/// accepted shape, a condition that mentions the unknown or one that cannot be read echo the
-/// equation as one result entry instead of an error (see [`echo_entry`]), the unreadable
-/// condition with the advice to declare signs.
+/// roots, roots that hold only under a condition on the other letters are answered through
+/// [`declared_answer`] as `unknown = piecewise(root, condition)` entries like plain roots, an
+/// unreadable condition echoing with the advice to declare signs and any other set echoing the
+/// equation (see [`super::conditional_roots`], [`echo_entry`]).
 /// Solutions of an equation that is periodic in the unknown (see [`periodic_kind`]) are only
 /// the principal ones, and carry the warning `periodic_warning` gives their kind — Solve's own
 /// text, or General solve's own when it falls back here. A nested periodic equation (see
@@ -549,28 +547,24 @@ pub(crate) fn solve_equation(
         let holds_where = &mut findings.holds_where;
         return with_parameter_conditions(values, expr, &[unknown], settings, holds_where);
     }
-    let roots = match found_roots(equation_ex, var)? {
-        Some(roots) => roots,
-        None => match scaled_roots(ctx, expr, unknown)? {
-            Some(roots) => roots,
-            None => {
-                // Roots that hold only for some values of the other letters, with their
-                // conditions (see [`super::conditional_roots`]); a set with no accepted
-                // shape echoes instead.
-                if let Some(response) = super::conditional_roots::answer(
-                    equation_ex,
-                    var,
-                    unknown,
-                    &equation_ast,
-                    expr,
-                    settings,
-                    findings,
-                )? {
-                    return response;
-                }
-                return echo_response(&equation_ast, equation_ex, var);
-            }
-        },
+    // Roots that hold only for some values of the other letters, with their conditions (see
+    // [`super::conditional_roots`]); a set with no accepted shape echoes instead.
+    let roots = if let Some(roots) = found_roots(equation_ex, var)? {
+        roots
+    } else if let Some(roots) = scaled_roots(ctx, expr, unknown)? {
+        roots
+    } else if let Some(response) = super::conditional_roots::answer(
+        equation_ex,
+        var,
+        unknown,
+        &equation_ast,
+        expr,
+        settings,
+        findings,
+    )? {
+        return response;
+    } else {
+        return echo_response(&equation_ast, equation_ex, var);
     };
     // The roots against the request's own declaration of the unknown and the equation's
     // conditions (see [`super::declared`], [`super::conditions`]).
@@ -1269,13 +1263,18 @@ pub(crate) fn echo_entry(
 const UNSOLVED_WARNING: &str =
     "could not solve this; it is shown unsolved, which does not mean there are no solutions";
 
-/// What Solve could not solve, shown back as the one result with [`UNSOLVED_WARNING`].
-pub(crate) fn echo(expr: &Expr) -> EngineResponse {
+/// What Solve could not solve, shown back as the one result with `warning`.
+pub(crate) fn echo_with(expr: &Expr, warning: Text) -> EngineResponse {
     Ok(EngineOutput {
         results: vec![expr.clone()],
         note: None,
-        warning: Some(Text::new("msg-engine-unsolved", UNSOLVED_WARNING)),
+        warning: Some(warning),
     })
+}
+
+/// What Solve could not solve, shown back as the one result with [`UNSOLVED_WARNING`].
+pub(crate) fn echo(expr: &Expr) -> EngineResponse {
+    echo_with(expr, Text::new("msg-engine-unsolved", UNSOLVED_WARNING))
 }
 
 /// The echo of an unsolvable equation as the only result, not an error (see [`echo_entry`]).
