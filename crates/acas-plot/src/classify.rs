@@ -164,7 +164,7 @@ fn first_variable(vars: &BTreeSet<Name>) -> Name {
 /// Whether `expr` is an inequality (`<`, `<=`, `>` or `>=`), a chain or an `and` — the
 /// conditions that make a lone expression or a list a region. `/=` is not one: classify
 /// refuses it.
-pub(crate) fn is_inequality_or_chain(expr: &Expr) -> bool {
+pub(crate) fn is_region_condition(expr: &Expr) -> bool {
     matches!(
         expr,
         Expr::Node(
@@ -174,7 +174,7 @@ pub(crate) fn is_inequality_or_chain(expr: &Expr) -> bool {
     )
 }
 
-/// The items of a region — a lone inequality or chain, or the elements of a list holding one —
+/// The items of a region — a lone inequality, chain or `and`, or the elements of a list holding one —
 /// as the curve they plot. With no equation among them the items are the conditions that must
 /// all hold; with exactly one equation among inequalities the curve is the implicit curve of
 /// that equation, restricted to the inequalities; more than one equation is refused. Three or
@@ -338,11 +338,11 @@ fn row_times_vector(row: &Expr, items: &[Expr]) -> Option<Expr> {
     }
 }
 
-/// A vector: a list holding an inequality or a chain is a region (see [`classify_region`]); a
+/// A vector: a list holding an inequality, a chain or an `and` is a region (see [`classify_region`]); a
 /// list of constant pairs is a point set, a 2-vector in one variable is parametric, a constant
 /// 2-vector a single point, anything else a vector.
 fn classify_vector(children: &[Expr], vars: &BTreeSet<Name>) -> Result<CurveKind, PlotError> {
-    if children.iter().any(is_inequality_or_chain) {
+    if children.iter().any(is_region_condition) {
         return classify_region(children, vars);
     }
     if let Some(points) = point_set(children) {
