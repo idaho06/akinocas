@@ -14,7 +14,7 @@ use acas_expr::build::sym;
 use acas_expr::{Expr, Head};
 use num_bigint::Sign;
 
-use crate::context::{declared_context, free_names, from_ex, to_ex};
+use crate::context::{declared_context, free_names, to_ex};
 use crate::present::is_zero;
 
 use super::check::{self, Verdict};
@@ -88,9 +88,12 @@ fn tidy_piecewise(head: &Head, args: &[Expr], input: &Expr, settings: &EvalSetti
     let (pairs, otherwise) = args.as_chunks::<2>();
     let mut rebuilt = Vec::with_capacity(args.len());
     let mut conditions = Vec::with_capacity(pairs.len());
+    let mut own = !pairs.is_empty();
     for [value, condition] in pairs {
         rebuilt.push(tidy_answer(value, input, settings));
-        let condition = if typed(condition) {
+        let is_typed = typed(condition);
+        own &= !is_typed;
+        let condition = if is_typed {
             condition.clone()
         } else {
             tidy(condition, settings)
@@ -98,7 +101,6 @@ fn tidy_piecewise(head: &Head, args: &[Expr], input: &Expr, settings: &EvalSetti
         conditions.push(condition.clone());
         rebuilt.push(condition);
     }
-    let own = !pairs.is_empty() && !pairs.iter().any(|[_, condition]| typed(condition));
     if own
         && conditions
             .iter()
@@ -177,8 +179,8 @@ fn solve_linear(relation: &Expr, settings: &EvalSettings) -> Option<Expr> {
     let [constant, linear] = coeffs.as_slice() else {
         return None;
     };
-    let constant = numeric_value(&from_ex(constant).ok()?)?;
-    let linear = numeric_value(&from_ex(linear).ok()?)?;
+    let constant = constant.as_rational()?;
+    let linear = linear.as_rational()?;
     if linear.numer().sign() == Sign::NoSign {
         return None;
     }
@@ -202,17 +204,14 @@ fn merge_or(parts: &[Expr]) -> Vec<Expr> {
         if let Expr::Node(head @ (Head::Gt | Head::Lt), sides) = part
             && let [a, b] = sides.as_slice()
         {
-            let equations: Vec<usize> = parts
-                .iter()
-                .enumerate()
-                .skip(index + 1)
-                .filter(|(other, candidate)| !consumed[*other] && same_sides(candidate, a, b))
-                .map(|(other, _)| other)
-                .collect();
-            if !equations.is_empty() {
-                for other in equations {
+            let mut found = false;
+            for (other, candidate) in parts.iter().enumerate().skip(index + 1) {
+                if !consumed[other] && same_sides(candidate, a, b) {
                     consumed[other] = true;
+                    found = true;
                 }
+            }
+            if found {
                 let closed = if *head == Head::Gt {
                     Head::Ge
                 } else {
