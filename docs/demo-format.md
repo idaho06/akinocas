@@ -60,6 +60,9 @@ trig = "Expand"
   step runs**, so a link to an entry the demo made assumes a clean session; in a session that
   already holds entries the numbers shift, and a link to a missing entry stops the step with the
   ordinary error.
+- **Languages:** a demo plays in the window's language: its title, description, explanations and
+  comment lines are translated (`locales/<lang>/demos.ftl` in `acas-i18n`, keyed by the English),
+  and a translated comment keeps the links of the English one.
 - `action`: `"append"` enters the input and runs nothing; any other value must be the id of a
   **math** command (Rewrite or Build) in the registry — App commands are rejected. Absent means
   `algebra.simplify`.

@@ -16,11 +16,12 @@
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::{Expr, Name, substitute};
+use acas_i18n::Text;
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
 use super::lists::{
-    EvalMode, MAX_ELEMENTS, capped_count, evaluate_inner_binders, list_node, reduce_number,
+    EvalMode, MAX_ELEMENTS, Unit, capped_count, evaluate_inner_binders, list_node, reduce_number,
     simplify_one,
 };
 use super::simplify::numeric_value;
@@ -32,7 +33,7 @@ use super::simplify::numeric_value;
 pub(crate) fn eval_iterate(
     children: &[Expr],
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Option<Expr>, EngineError> {
     let Some((body, var, start, Some(count))) = iter_args(children) else {
         return Ok(None);
@@ -60,7 +61,7 @@ pub(crate) fn eval_iterates(
     children: &[Expr],
     settings: &EvalSettings,
     mode: EvalMode,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Option<Expr>, EngineError> {
     let Some((body, var, start, count)) = iter_args(children) else {
         return Ok(None);
@@ -105,7 +106,7 @@ fn eval_iterates_open(
     start: &Expr,
     settings: &EvalSettings,
     mode: EvalMode,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Option<Expr>, EngineError> {
     let Some(body) = evaluate_inner_binders(body, var, settings, warnings) else {
         return Ok(None);
@@ -128,8 +129,11 @@ fn eval_iterates_open(
             return Ok(Some(list_node(terms)));
         }
     }
-    Err(EngineError::Unsupported(format!(
-        "iterates: no term repeats within {MAX_ELEMENTS} terms; give a count, as in iterates(f, x, x0, n)"
+    let max = MAX_ELEMENTS;
+    Err(EngineError::Unsupported(text!(
+        "msg-engine-iterates-no-repeat",
+        "iterates: no term repeats within {max} terms; give a count, as in iterates(f, x, x0, n)",
+        max
     )))
 }
 
@@ -147,7 +151,7 @@ fn step_count(
     if !n.is_integer() || n.numer().sign() == Sign::Minus {
         return Ok(None);
     }
-    Ok(Some(capped_count(n.numer(), name, "step")?))
+    Ok(Some(capped_count(n.numer(), name, Unit::Step)?))
 }
 
 /// The `steps + 1` terms of the iteration that starts at `start`: the simplified `start`, then
@@ -160,7 +164,7 @@ fn iterate_terms(
     start: &Expr,
     steps: usize,
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Option<Vec<Expr>>, EngineError> {
     let Some(body) = evaluate_inner_binders(body, var, settings, warnings) else {
         return Ok(None);
@@ -181,7 +185,7 @@ fn next_term(
     var: &Name,
     term: &Expr,
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     let substituted = substitute(body, &[(Expr::Sym(var.clone()), term.clone())]);
     simplify_one(&substituted, settings, warnings)

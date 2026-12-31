@@ -1,6 +1,6 @@
 ### Spanish (Spain): command names and descriptions.
 
-cmd-author-start = Escribir
+cmd-author-start = Modo Autor
     .description = Empezar a escribir una entrada nueva.
 
 cmd-author-accept = Aceptar

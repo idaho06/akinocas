@@ -5,6 +5,7 @@ use acas_plot::{Compiled, CompiledCurve};
 use acas_session::PlotView;
 
 use crate::effect::Effect;
+use crate::localize;
 use crate::spec::Mode;
 use crate::state::AppState;
 
@@ -158,17 +159,27 @@ pub(crate) fn trace(state: &mut AppState) {
         return;
     }
     if state.session.curves().is_empty() {
-        state.error("Trace: no curves");
+        state.error(state.tr("msg-trace-no-curves", "Trace: no curves"));
         return;
     }
     clamp_current(state);
     match traced(state) {
-        Err(error) => state.error(format!("Trace: {error}")),
-        Ok(CompiledCurve::Implicit(..) | CompiledCurve::Region(..)) => {
-            state.error("Trace: not for implicit curves")
+        Err(error) => {
+            state.error(state.trf(
+                "msg-trace-failed",
+                &[("error", &error)],
+                &format!("Trace: {error}"),
+            ));
         }
-        Ok(CompiledCurve::Points(_)) => state.error("Trace: not for point sets"),
-        Ok(CompiledCurve::ParametricDots(..)) => state.error("Trace: not for discrete curves"),
+        Ok(CompiledCurve::Implicit(..) | CompiledCurve::Region(..)) => {
+            state.error(state.tr("msg-trace-implicit", "Trace: not for implicit curves"))
+        }
+        Ok(CompiledCurve::Points(_)) => {
+            state.error(state.tr("msg-trace-points", "Trace: not for point sets"))
+        }
+        Ok(CompiledCurve::ParametricDots(..)) => {
+            state.error(state.tr("msg-trace-discrete", "Trace: not for discrete curves"))
+        }
         Ok(CompiledCurve::Explicit(f)) => {
             state.plot.trace = true;
             follow_explicit(state, &f);
@@ -286,9 +297,10 @@ fn centre_on(range: (f64, f64), c: f64) -> (f64, f64) {
 /// its dots — or the classification/compile error's message.
 fn traced(state: &AppState) -> Result<CompiledCurve, String> {
     let Some(curve) = state.session.curves().get(state.plot.current) else {
-        return Err("no curves".to_string());
+        return Err(state.tr("msg-no-curves", "no curves"));
     };
     compile_session_curve(curve, angle(state))
+        .map_err(|error| localize::plot_error(state.lang(), &error))
 }
 
 /// The current curve's parameter range `(min, max)`: `Curve.range` evaluated as

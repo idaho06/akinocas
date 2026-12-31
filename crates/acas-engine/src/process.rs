@@ -4,6 +4,7 @@ use crate::{
     CancelToken, Capabilities, Engine, EngineError, EngineRequest, EngineResponse,
     MAX_REQUEST_CHARS, PROTOCOL_VERSION, Ready, WorkerReply,
 };
+use acas_i18n::Text;
 use serde::Serialize;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -178,9 +179,13 @@ impl Engine for ProcessRunner {
             .map_err(|e| EngineError::Internal(format!("cannot serialize request: {e}")))?;
         if line.len() > MAX_REQUEST_CHARS {
             let chars = line.chars().count();
-            return Err(EngineError::TooLarge(format!(
-                "request has {chars} characters"
-            )));
+            return Err(EngineError::TooLarge(
+                Text::new(
+                    "msg-engine-request-chars",
+                    format!("request has {chars} characters"),
+                )
+                .count(chars),
+            ));
         }
         let start = Instant::now();
         let sent = self

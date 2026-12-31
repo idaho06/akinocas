@@ -70,7 +70,7 @@ fn output(warning: Option<&str>) -> EngineResponse {
     Ok(EngineOutput {
         results: vec![int(1)],
         note: None,
-        warning: warning.map(str::to_owned),
+        warning: warning.map(str::to_owned).map(Into::into),
     })
 }
 
@@ -79,7 +79,7 @@ fn engine_warning(reply: McpReply) -> Option<String> {
         McpReply::Engine {
             response: Ok(output),
             ..
-        } => output.warning,
+        } => output.warning.map(String::from),
         other => panic!("{other:?}"),
     }
 }
@@ -162,7 +162,7 @@ fn an_engine_reply_carries_the_warning_before_the_engines() {
 fn an_engine_error_stays_an_error() {
     let reply = answered(
         simplify("x0+1"),
-        Err(EngineError::Math("no answer".to_owned())),
+        Err(EngineError::Math("no answer".to_owned().into())),
     );
     assert!(
         matches!(

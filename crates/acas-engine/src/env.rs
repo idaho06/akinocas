@@ -1,5 +1,6 @@
 //! The definitions an engine request carries.
 
+use acas_i18n::Text;
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 
@@ -803,10 +804,14 @@ fn rename_free(expr: &mut Expr, from: &Name, to: &Name) {
 fn charge(steps: &mut usize) -> Result<(), EngineError> {
     *steps += 1;
     if *steps > Env::MAX_EXPAND_STEPS {
-        return Err(EngineError::TooLarge(format!(
-            "expansion visited more than {} nodes",
-            Env::MAX_EXPAND_STEPS
-        )));
+        let max = Env::MAX_EXPAND_STEPS;
+        return Err(EngineError::TooLarge(
+            Text::new(
+                "msg-engine-expansion",
+                format!("expansion visited more than {max} nodes"),
+            )
+            .arg("max", max.to_string()),
+        ));
     }
     Ok(())
 }
@@ -815,10 +820,14 @@ fn charge(steps: &mut usize) -> Result<(), EngineError> {
 /// expansions.
 fn enter(stack: &mut Vec<Name>, name: &Name) -> Result<(), EngineError> {
     if stack.contains(name) || stack.len() >= Env::MAX_DEPTH {
-        return Err(EngineError::Math(format!(
-            "recursive definition of {}",
-            name.as_str()
-        )));
+        let name = name.as_str();
+        return Err(EngineError::Math(
+            Text::new(
+                "msg-engine-recursive",
+                format!("recursive definition of {name}"),
+            )
+            .arg("name", name),
+        ));
     }
     stack.push(name.clone());
     Ok(())

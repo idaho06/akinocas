@@ -8,6 +8,7 @@
 //! tree has changed returns the partially evaluated tree with a partial-result note —
 //! `Cancelled` always propagates as an error.
 
+use acas_i18n::Text;
 use std::time::Instant;
 
 use acas_expr::ast::BinderRole;
@@ -27,9 +28,11 @@ pub const UNBOUNDED_WARNING: &str = "`±∞` (`zoo`) is unbounded with no sign, 
 pub const UNDEFINED_WARNING: &str = "`?` (`nan`) is undefined, as in 0/0";
 
 /// The special constants and the warning an answer holding one calls for, when the
-/// expression as asked holds neither.
-pub const SPECIAL_VALUE_WARNINGS: [(&str, &str); 2] =
-    [("zoo", UNBOUNDED_WARNING), ("nan", UNDEFINED_WARNING)];
+/// expression as asked holds neither: the constant, the warning's message and its English.
+pub const SPECIAL_VALUE_WARNINGS: [(&str, &str, &str); 2] = [
+    ("zoo", "msg-engine-unbounded", UNBOUNDED_WARNING),
+    ("nan", "msg-engine-undefined", UNDEFINED_WARNING),
+];
 
 /// Runs `req` on `engine` in the order the request asks for. [`EvalOrder::Whole`] sends the
 /// request unchanged. [`EvalOrder::InnermostFirst`] applies to Simplify and Expand on a
@@ -75,7 +78,10 @@ pub fn run_ordered(
             let reason = failure.reason();
             walker.merge_warnings(Ok(EngineOutput {
                 results: vec![tree],
-                note: Some(format!("{reason}; partial result")),
+                note: Text::join(
+                    [reason, Text::new("msg-engine-partial", "partial result")],
+                    "; ",
+                ),
                 warning: None,
             }))
         }
@@ -127,7 +133,7 @@ struct Walker<'a, E: Engine> {
     start: Instant,
     expand_with: Option<Vec<Name>>,
     cancel: &'a CancelToken,
-    warnings: Vec<String>,
+    warnings: Vec<Text>,
 }
 
 impl<E: Engine> Walker<'_, E> {
@@ -219,23 +225,22 @@ impl<E: Engine> Walker<'_, E> {
         match response {
             Ok(mut output) => {
                 let mut all = self.warnings.clone();
-                for (name, special) in SPECIAL_VALUE_WARNINGS {
+                for (name, _, special) in SPECIAL_VALUE_WARNINGS {
                     let held = output.results.iter().any(|result| {
                         result.any(|node| matches!(node, Expr::Sym(n) if n.as_str() == name))
                     });
                     if !held {
-                        all.retain(|warning| warning != special);
+                        all.retain(|warning| *warning != special);
                     }
                 }
                 if let Some(warning) = output.warning.take() {
                     all.push(warning);
                 }
                 let mut seen = std::collections::BTreeSet::new();
-                let all: Vec<String> = all
+                let all = all
                     .into_iter()
-                    .filter(|warning| seen.insert(warning.clone()))
-                    .collect();
-                output.warning = (!all.is_empty()).then(|| all.join("; "));
+                    .filter(|warning| seen.insert(warning.to_string()));
+                output.warning = Text::join(all, "; ");
                 Ok(output)
             }
             Err(error) => Err(error),
@@ -287,13 +292,17 @@ impl WalkError {
     }
 
     /// The reason a partial-result note names.
-    fn reason(&self) -> String {
+    fn reason(&self) -> Text {
         match self {
-            WalkError::Error(EngineError::Timeout) => "time limit reached".to_string(),
-            WalkError::Error(error) => error.to_string(),
-            WalkError::Count(count) => {
-                format!("the engine gave {count} results for a sub-expression")
+            WalkError::Error(EngineError::Timeout) => {
+                Text::new("msg-engine-time-limit", "time limit reached")
             }
+            WalkError::Error(error) => error.text(),
+            WalkError::Count(count) => Text::new(
+                "msg-engine-count",
+                format!("the engine gave {count} results for a sub-expression"),
+            )
+            .count(*count),
         }
     }
 }

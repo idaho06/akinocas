@@ -9,6 +9,7 @@
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::vector;
 use acas_expr::{Expr, Head};
+use acas_i18n::Text;
 use symplex::context::Context;
 use symplex::errors::SymplexError;
 use symplex::expr::Ex;
@@ -17,7 +18,7 @@ use symplex::polytope::{HalfSpace, Polytope};
 use crate::context::{declare, math, new_context, to_ex};
 
 use super::declared::Declared;
-use super::solve::{NE_REFUSAL, vector_pairs};
+use super::solve::{Shape, ne_refusal, vector_pairs};
 
 /// The refusal of a system that is not linear with rational coefficients in the unknowns.
 pub(crate) const LINEAR_REFUSAL: &str = "only linear inequalities with rational coefficients \
@@ -79,8 +80,10 @@ pub(crate) fn constraints_of(
             continue;
         };
         if declaration.integer() {
-            return Err(EngineError::Unsupported(format!(
-                "cannot solve in several unknowns with {name} declared integer"
+            return Err(EngineError::Unsupported(text!(
+                "msg-engine-several-integer",
+                "cannot solve in several unknowns with {name} declared integer",
+                name
             )));
         }
         if let Some((value, closed)) = declaration.lower() {
@@ -111,7 +114,9 @@ pub(crate) fn constraints_of(
         .map(|pending| (pending.expr, (pending.strict, pending.source)))
         .unzip();
     let polytope = Polytope::from_exprs(&exprs, &vars).map_err(|error| match error {
-        SymplexError::InvalidArgument { .. } => EngineError::Unsupported(LINEAR_REFUSAL.into()),
+        SymplexError::InvalidArgument { .. } => {
+            EngineError::Unsupported(Text::new("msg-engine-linear", LINEAR_REFUSAL))
+        }
         other => math(other),
     })?;
     Ok(meta
@@ -189,7 +194,7 @@ fn relation_constraints(
     pending: &mut Vec<Pending>,
 ) -> Result<(), EngineError> {
     if matches!(l, Expr::Node(Head::Vector, _)) || matches!(r, Expr::Node(Head::Vector, _)) {
-        for (l, r) in vector_pairs(l, r, "relation")? {
+        for (l, r) in vector_pairs(l, r, Shape::Relation)? {
             relation_constraints(ctx, l, r, head, source, pending)?;
         }
         return Ok(());
@@ -204,7 +209,7 @@ fn relation_constraints(
             push_equation(pending, f, source);
             return Ok(());
         }
-        Head::Ne => return Err(EngineError::Unsupported(NE_REFUSAL.into())),
+        Head::Ne => return Err(ne_refusal()),
         _ => {
             return Err(EngineError::Internal("solve: not a relation head".into()));
         }

@@ -123,6 +123,16 @@ impl AppState {
         self.prefs.language.resolve(self.system_lang)
     }
 
+    /// `english` in the interface language: the catalog's message `id`, else `english`.
+    pub(crate) fn tr(&self, id: &str, english: &str) -> String {
+        acas_i18n::text_or(self.lang(), id, english)
+    }
+
+    /// [`Self::tr`] for a message that takes arguments.
+    pub(crate) fn trf(&self, id: &str, args: &[(&str, &str)], english: &str) -> String {
+        acas_i18n::format_or(self.lang(), id, args, english)
+    }
+
     /// Whether the session has changes not saved to its file: its revision
     /// differs from [`Self::saved_revision`].
     pub fn dirty(&self) -> bool {
@@ -214,7 +224,9 @@ impl AppState {
         self.highlight
             .and_then(|id| {
                 self.session
-                    .origin_text(id, |c| registry.display_name(c).to_string())
+                    .origin_text_in(id, &self.tr("msg-typed", "typed"), |c| {
+                        registry.display_name(c).to_string()
+                    })
             })
             .unwrap_or_default()
     }

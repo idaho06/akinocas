@@ -64,7 +64,7 @@ fn note(texts: &[&str], note: &str) -> EngineResponse {
             .iter()
             .map(|t| parse_canonical(t).expect("parses"))
             .collect(),
-        note: Some(note.to_string()),
+        note: Some(note.to_string().into()),
         warning: None,
     })
 }
@@ -161,7 +161,7 @@ fn warned(texts: &[&str], warning: &str) -> EngineResponse {
             .map(|t| parse_canonical(t).expect("parses"))
             .collect(),
         note: None,
-        warning: Some(warning.to_string()),
+        warning: Some(warning.to_string().into()),
     })
 }
 

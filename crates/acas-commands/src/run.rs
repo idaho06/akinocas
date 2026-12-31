@@ -12,7 +12,7 @@ use std::sync::mpsc::Sender;
 
 use acas_engine::{
     Branch, EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse, Env, EvalOrder,
-    FactorAmount, LogMode, SimplifyOptions, TrigMode,
+    FactorAmount, LogMode, SimplifyOptions, Text, TrigMode,
 };
 use acas_expr::build::eq;
 use acas_expr::radix::working_digits;
@@ -23,6 +23,7 @@ use crate::args::{default_args, expr as arg_expr, int, text, vars};
 use crate::display::display_style;
 use crate::effect::{Effect, JobId};
 use crate::env::env_from;
+use crate::localize;
 use crate::mcp::{McpReply, entry_line, send, with_warning};
 use crate::plot;
 use crate::registry::Registry;
@@ -455,7 +456,8 @@ pub(crate) fn start_plot_simplify(
             None,
         ),
         Err(error) => {
-            state.error(format!("Plot: {error}"));
+            let reason = error.render(state.lang());
+            state.error(plot_message(state, &reason));
             Vec::new()
         }
     }
@@ -538,7 +540,8 @@ pub(crate) fn start_mcp(
             )
         }
         Err(error) => {
-            state.error(error_message(state, command, None, None, &error));
+            let reason = error.render(state.lang());
+            state.error(error_message(state, command, None, None, &reason));
             let _ = reply.send(McpReply::Text(Err(error.to_string())));
             Vec::new()
         }
@@ -576,7 +579,8 @@ pub(crate) fn engine_done(
     let guess = matches!(&pending.kind, PendingKind::Guess { .. });
     match response {
         Ok(output) if !has_answer(&output) => {
-            fail(state, registry, &pending, "the engine gave no result");
+            let reason = state.tr("msg-no-result", "the engine gave no result");
+            fail(state, registry, &pending, reason.as_str());
             send_done_reply(state, &mcp, guess, &Ok(output), None);
             Vec::new()
         }
@@ -600,12 +604,14 @@ pub(crate) fn engine_done(
             effects
         }
         Err(EngineError::Cancelled) => {
-            fail(state, registry, &pending, "aborted");
+            let reason = state.tr("msg-aborted", "aborted");
+            fail(state, registry, &pending, reason.as_str());
             send_done_reply(state, &mcp, guess, &Err(EngineError::Cancelled), None);
             Vec::new()
         }
         Err(error) => {
-            fail(state, registry, &pending, &error);
+            let reason = error.render(state.lang());
+            fail(state, registry, &pending, &reason);
             send_done_reply(state, &mcp, guess, &Err(error), None);
             Vec::new()
         }
@@ -650,9 +656,9 @@ fn send_done_reply(
         let response = match response {
             Ok(output) => {
                 let mut output = output.clone();
-                let warning = output.warning.take();
+                let warning = output.warning.take().map(|text| text.to_string());
                 output.warning = answer_message(plan.parse_warning.clone(), None, warning)
-                    .map(|message| message.text);
+                    .map(|message| message.text.into());
                 Ok(output)
             }
             Err(error) => Err(error.clone()),
@@ -682,7 +688,8 @@ pub(crate) fn engine_unavailable(
         if let Some(plan) = &pending.mcp {
             send(&plan.reply, McpReply::Text(Err(error.clone())));
         }
-        fail(state, registry, &pending, &error);
+        let shown = state.trf("msg-engine-unavailable", &[("reason", reason)], &error);
+        fail(state, registry, &pending, shown.as_str());
     }
     Vec::new()
 }
@@ -705,10 +712,10 @@ fn fail(
     error: &(impl Display + ?Sized),
 ) {
     if let PendingKind::Plot = &pending.kind {
-        state.error(format!("Plot: {error}"));
+        state.error(plot_message(state, &error.to_string()));
         return;
     }
-    let name = registry.name(pending.command.as_str());
+    let name = registry.display_name(pending.command.as_str());
     state.error(error_message(
         state,
         name,
@@ -754,12 +761,13 @@ fn start(
     match request(state, op, default_digits, &target.scope) {
         Ok(request) => start_job(state, &spec.id, target, kind, request, mcp),
         Err(error) => {
+            let reason = error.render(state.lang());
             state.error(error_message(
                 state,
                 &spec.name,
                 target.source,
                 target.selection.as_ref(),
-                &error,
+                &reason,
             ));
             if let Some(plan) = &mcp {
                 send(&plan.reply, McpReply::Text(Err(error.to_string())));
@@ -961,11 +969,13 @@ fn finish_ok(
                 .next()
                 .map(|result| append_authored(state, eq(expr, result), Some(input)));
             if let Some(Err(error)) = &first {
-                let name = registry.name(command.as_str());
+                let name = registry.display_name(command.as_str());
                 refused(state, name, &target, error);
-            } else if let Some(message) =
-                answer_message(target.parse_warning, output.note, output.warning)
-            {
+            } else if let Some(message) = answer_message(
+                target.parse_warning,
+                rendered(state, output.note),
+                rendered(state, output.warning),
+            ) {
                 state.set_message(message.kind, message.text);
             }
             (Vec::new(), first)
@@ -989,7 +999,10 @@ fn finish_plot(state: &mut AppState, target: &JobTarget, output: EngineOutput) -
             output.note,
             output.warning,
         ),
-        None => state.error("Plot: the engine gave no result"),
+        None => {
+            let reason = state.tr("msg-no-result", "the engine gave no result");
+            state.error(plot_message(state, &reason));
+        }
     }
     Vec::new()
 }
@@ -1018,13 +1031,21 @@ fn finish_command(
                 match put_back_and_append(state, command, &target, rewrite, result) {
                     Ok(id) => first = first.or(Some(id)),
                     Err(error) => {
-                        refused(state, registry.name(command.as_str()), &target, &error);
+                        refused(
+                            state,
+                            registry.display_name(command.as_str()),
+                            &target,
+                            &error,
+                        );
                         return (Vec::new(), first);
                     }
                 }
             }
-            if let Some(message) = answer_message(target.parse_warning, output.note, output.warning)
-            {
+            if let Some(message) = answer_message(
+                target.parse_warning,
+                rendered(state, output.note),
+                rendered(state, output.warning),
+            ) {
                 state.set_message(message.kind, message.text);
             }
             (Vec::new(), first)
@@ -1038,7 +1059,11 @@ fn finish_command(
                 note,
                 warning,
             } = output;
-            let message = answer_message(target.parse_warning.clone(), note, warning);
+            let message = answer_message(
+                target.parse_warning.clone(),
+                rendered(state, note),
+                rendered(state, warning),
+            );
             let raw: VecDeque<Expr> = results.into();
             (
                 simplify_next(state, registry, command, target, rewrite, raw, message),
@@ -1049,7 +1074,7 @@ fn finish_command(
             // A Simplify job of the chain answered: its first result is put back (a Rewrite on
             // a part) and appended with the original command and arguments; then the next raw
             // result is simplified, or the chain ends.
-            let message = carried_message(message, &output);
+            let message = carried_message(message, rendered(state, output.warning.clone()));
             let first = match output
                 .results
                 .into_iter()
@@ -1059,7 +1084,12 @@ fn finish_command(
             {
                 Ok(first) => first,
                 Err(error) => {
-                    refused(state, registry.name(command.as_str()), &target, &error);
+                    refused(
+                        state,
+                        registry.display_name(command.as_str()),
+                        &target,
+                        &error,
+                    );
                     return (Vec::new(), None);
                 }
             };
@@ -1069,6 +1099,15 @@ fn finish_command(
     }
 }
 
+/// `Plot: <reason>` in the interface language.
+pub(crate) fn plot_message(state: &AppState, reason: &str) -> String {
+    state.trf(
+        "msg-plot-failed",
+        &[("reason", reason)],
+        &format!("Plot: {reason}"),
+    )
+}
+
 /// Shows why the result of the command `name` run on `target` is not appended.
 pub(crate) fn refused(
     state: &mut AppState,
@@ -1076,12 +1115,13 @@ pub(crate) fn refused(
     target: &JobTarget,
     error: &ParseErrorKind,
 ) {
+    let error = localize::parse_kind(state.lang(), error);
     state.error(error_message(
         state,
         name,
         target.source,
         target.selection.as_ref(),
-        error,
+        &error,
     ));
 }
 
@@ -1106,16 +1146,19 @@ fn put_back_and_append(
     append_result(state, command, target, expr)
 }
 
-/// The message a "run and simplify" chain carries on from the answering job's `output`: the
+/// An engine text in the window's language.
+pub(crate) fn rendered(state: &AppState, text: Option<Text>) -> Option<String> {
+    text.map(|text| text.render(state.lang()))
+}
+
+/// The message a "run and simplify" chain carries on from the answering job's `warning`: the
 /// carried one stays when it is a warning (the first warning wins) or when the job warns about
 /// nothing (the first job's note stays); otherwise the job's warning becomes the carried
 /// warning.
-fn carried_message(carried: Option<Message>, output: &EngineOutput) -> Option<Message> {
+fn carried_message(carried: Option<Message>, warning: Option<String>) -> Option<Message> {
     match carried {
         Some(message) if message.kind == MessageKind::Warning => Some(message),
-        _ => output
-            .warning
-            .clone()
+        _ => warning
             .map(|text| Message {
                 kind: MessageKind::Warning,
                 text,

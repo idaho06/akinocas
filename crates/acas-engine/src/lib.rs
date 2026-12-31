@@ -20,6 +20,7 @@ mod runner;
 mod settings;
 mod worker;
 
+pub use acas_i18n::Text;
 pub use cancel::CancelToken;
 pub use capabilities::{Capabilities, Capability, OpKind};
 pub use engine::Engine;

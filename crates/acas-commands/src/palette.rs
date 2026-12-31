@@ -80,7 +80,7 @@ pub(crate) fn run(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
         return Vec::new();
     };
     if !spec.available {
-        not_available(state, &spec.name);
+        not_available(state, spec.title());
         return Vec::new();
     }
     let id = spec.id.clone();

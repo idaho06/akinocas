@@ -1,11 +1,16 @@
 //! The translations of the interface: Fluent message catalogs, looked up with the language
 //! as an argument.
 //!
-//! Each language owns one catalog, built once on first use from its embedded sources. The
-//! language is an argument everywhere; no global or thread-local current locale exists.
-//! [`format()`] falls back to the English catalog and then to the message id, so an unknown id
-//! never panics, and a source that fails to parse loses its messages instead of aborting the
-//! catalog.
+//! English is written in the code; every other language owns one catalog, built once on first
+//! use from its embedded sources. The language is an argument everywhere; no global or
+//! thread-local current locale exists. A lookup that finds no message keeps the English its
+//! caller gave, so an unknown id never panics, and a source that fails to parse loses its
+//! messages instead of aborting the catalog.
+//!
+//! [`text_or()`], [`format_or()`] and [`format_count_or()`] serve text built in code, and
+//! [`prose()`] looks a sentence up by the id [`prose_id()`] derives from it.
+
+mod text;
 
 use std::sync::LazyLock;
 
@@ -15,10 +20,12 @@ use fluent_bundle::concurrent::FluentBundle;
 use fluent_syntax::ast::{Entry, Pattern};
 use unic_langid::LanguageIdentifier;
 
+pub use text::{Arg, Text};
+
 /// The language of the interface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Lang {
-    /// English, the fallback language of [`format()`].
+    /// English, the language the code is written in.
     #[default]
     En,
     /// Spanish.
@@ -43,18 +50,19 @@ impl Lang {
         }
     }
 
-    /// The catalog of the language.
-    fn catalog(self) -> &'static Catalog {
+    /// The catalog of the language; English has none.
+    fn catalog(self) -> Option<&'static Catalog> {
         match self {
-            Lang::En => &EN,
-            Lang::Es => &ES,
+            Lang::En => None,
+            Lang::Es => Some(&ES),
         }
     }
 }
 
 /// Whether the catalog of `lang` has the message `id`.
 pub fn has(lang: Lang, id: &str) -> bool {
-    lang.catalog().bundle.has_message(id)
+    lang.catalog()
+        .is_some_and(|catalog| catalog.bundle.has_message(id))
 }
 
 /// The value of the message `id` in the catalog of `lang`, formatted without arguments.
@@ -65,7 +73,7 @@ pub fn text(lang: Lang, id: &str) -> Option<String> {
 /// The attribute `name` of the message `id` in the catalog of `lang`, such as
 /// `.description`.
 pub fn attribute(lang: Lang, id: &str, name: &str) -> Option<String> {
-    let catalog = lang.catalog();
+    let catalog = lang.catalog()?;
     let attribute = catalog.bundle.get_message(id)?.get_attribute(name)?;
     Some(catalog.format_pattern(attribute.value(), None))
 }
@@ -75,24 +83,91 @@ pub fn text_or(lang: Lang, id: &str, english: &str) -> String {
     text(lang, id).unwrap_or_else(|| english.to_owned())
 }
 
-/// The message `id` of `lang` formatted with `args`: the catalog of `lang`, else the English
-/// catalog, else the id itself. Argument values are strings and go in unchanged.
-pub fn format(lang: Lang, id: &str, args: &[(&str, &str)]) -> String {
+/// The message `id` of `lang` formatted with `args`, else `english` unchanged. Argument values
+/// are strings and go in as given.
+pub fn format_or(lang: Lang, id: &str, args: &[(&str, &str)], english: &str) -> String {
     let fluent_args: FluentArgs = args.iter().copied().collect();
-    format_value(lang, id, Some(&fluent_args))
-        .or_else(|| format_value(Lang::En, id, Some(&fluent_args)))
-        .unwrap_or_else(|| id.to_owned())
+    format_value(lang, id, Some(&fluent_args)).unwrap_or_else(|| english.to_owned())
+}
+
+/// The message `id` of `lang` formatted with `args` and `count` as the number `$count`, else
+/// `english` unchanged: a numeric `$count` is what plural selectors such as `[one]` match.
+pub fn format_count_or(
+    lang: Lang,
+    id: &str,
+    count: usize,
+    args: &[(&str, &str)],
+    english: &str,
+) -> String {
+    let mut fluent_args: FluentArgs = args.iter().copied().collect();
+    fluent_args.set("count", count);
+    format_value(lang, id, Some(&fluent_args)).unwrap_or_else(|| english.to_owned())
 }
 
 /// Every message id of the catalog of `lang`. Terms and comments are not messages.
 pub fn ids(lang: Lang) -> Vec<String> {
-    lang.catalog().ids.clone()
+    lang.catalog()
+        .map(|catalog| catalog.ids.clone())
+        .unwrap_or_default()
+}
+
+/// The sentence `english` of prose in `lang`: the message [`prose_id()`] names, else
+/// `english`.
+pub fn prose(lang: Lang, prefix: &str, english: &str) -> String {
+    // English has no catalog, so its id is not worth deriving.
+    if lang == Lang::En {
+        return english.to_owned();
+    }
+    text_or(lang, &prose_id(prefix, english), english)
+}
+
+/// The runs of ASCII alphanumerics of `text`, lowercased and joined by single `-`, as message
+/// ids spell words: `Time limit (s)` is `time-limit-s`.
+pub fn slug(text: &str) -> String {
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+        .to_ascii_lowercase()
+}
+
+/// The message id of a sentence of prose: `{prefix}-{slug}-{hash}`, or `{prefix}-{hash}` when
+/// the slug is empty.
+///
+/// Prose lives in code, not in a catalog, so the id is derived from the English text: the slug
+/// is its runs of ASCII alphanumerics, lowercased, joined by single `-` and cut to keep the
+/// whole id within 60 characters; the hash is the 32-bit FNV-1a of its UTF-8 bytes as 8
+/// lowercase hex digits, which tells apart sentences with the same words.
+pub fn prose_id(prefix: &str, english: &str) -> String {
+    const MAX_LEN: usize = 60;
+    const HASH_LEN: usize = 8;
+    // `{prefix}-{slug}-{hash}` always spends two `-` and the hash digits around the slug.
+    let budget = MAX_LEN.saturating_sub(prefix.len() + 2 + HASH_LEN);
+    let hash = fnv1a(english);
+    let mut slug = slug(english);
+    slug.truncate(budget);
+    let slug = slug.trim_end_matches('-');
+    if slug.is_empty() {
+        format!("{prefix}-{hash}")
+    } else {
+        format!("{prefix}-{slug}-{hash}")
+    }
+}
+
+/// The 32-bit FNV-1a of the UTF-8 bytes of `text`, as 8 lowercase hex digits.
+fn fnv1a(text: &str) -> String {
+    let mut hash = 0x811c9dc5u32;
+    for &byte in text.as_bytes() {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(0x01000193);
+    }
+    format!("{hash:08x}")
 }
 
 /// The value of the message `id` of `lang` formatted with `args`, when the catalog holds the
 /// message with a value.
 fn format_value(lang: Lang, id: &str, args: Option<&FluentArgs>) -> Option<String> {
-    let catalog = lang.catalog();
+    let catalog = lang.catalog()?;
     let pattern = catalog.bundle.get_message(id)?.value()?;
     Some(catalog.format_pattern(pattern, args))
 }
@@ -135,18 +210,20 @@ impl Catalog {
     }
 }
 
-static EN: LazyLock<Catalog> =
-    LazyLock::new(|| Catalog::new("en-US", &[include_str!("../locales/en-US/app.ftl")]));
-
 static ES: LazyLock<Catalog> = LazyLock::new(|| {
     Catalog::new(
         "es-ES",
         &[
             include_str!("../locales/es-ES/app.ftl"),
             include_str!("../locales/es-ES/commands.ftl"),
+            include_str!("../locales/es-ES/demos.ftl"),
+            include_str!("../locales/es-ES/engine.ftl"),
             include_str!("../locales/es-ES/forms.ftl"),
             include_str!("../locales/es-ES/help.ftl"),
+            include_str!("../locales/es-ES/library.ftl"),
             include_str!("../locales/es-ES/menu.ftl"),
+            include_str!("../locales/es-ES/messages.ftl"),
+            include_str!("../locales/es-ES/pages.ftl"),
         ],
     )
 });

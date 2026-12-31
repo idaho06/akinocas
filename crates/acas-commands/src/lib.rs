@@ -17,6 +17,7 @@ pub mod form;
 pub mod help;
 pub mod library;
 mod link;
+pub mod localize;
 pub mod mcp;
 pub mod menu;
 pub mod palette;
@@ -45,14 +46,14 @@ pub use files::{FilePurpose, FileRequest, RECENT_LIMIT, remember};
 pub use form::{FieldKind, FormField, FormState};
 pub use help::{
     HelpKind, HelpPage, HelpRow, HelpScroll, HelpSection, author_sections, functions_page,
-    library_page, syntax_page,
+    library_page, library_page_in, syntax_page,
 };
 pub use library::{Item, Library, Topic};
 pub use mcp::{McpOp, McpReply, McpRequest, McpRequestKind, ParsedForms, ReplyTx};
 pub use menu::{Menu, MenuItem, MenuValue, Setting};
 pub use palette::PaletteState;
 pub use plot::PlotState;
-pub use prefs::{Preferences, Theme};
+pub use prefs::{Preferences, Theme, key_issue, preferences_issue};
 pub use registry::Registry;
 pub use settings::{eval_settings, plot_angle};
 pub use spec::{

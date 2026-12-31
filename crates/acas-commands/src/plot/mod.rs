@@ -10,14 +10,17 @@ mod mode;
 pub(crate) use forms::*;
 pub(crate) use mode::*;
 
+use acas_engine::Text;
 use acas_engine::{Assumption, Env};
 use acas_expr::{Expr, Name, free_variables, parse_canonical, print_canonical};
-use acas_plot::{Angle, CompiledCurve, CurveKind, compile_curve, restrict};
+use acas_i18n::Lang;
+use acas_plot::{Angle, CompiledCurve, CurveKind, PlotError, compile_curve, restrict};
 use acas_session::{Curve, EntryId, PanePlace};
 
 use crate::effect::Effect;
 use crate::form;
-use crate::run::Scope;
+use crate::localize;
+use crate::run::{self, Scope};
 use crate::select;
 use crate::spec::Mode;
 use crate::state::AppState;
@@ -122,10 +125,10 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     let source = state.highlight;
     let (target, _) = select::command_target(expr, state.selection.as_ref());
     let scope = Scope::of(&state.session, source);
-    let expanded = match expand(&scope.env, &target) {
+    let expanded = match expand(state.lang(), &scope.env, &target) {
         Ok(expanded) => expanded,
         Err(error) => {
-            state.error(format!("Plot: {error}"));
+            state.error(run::plot_message(state, &error));
             return Vec::new();
         }
     };
@@ -155,15 +158,17 @@ pub(crate) fn add_simplified(
     expr: Expr,
     scope: &Scope,
     source: Option<EntryId>,
-    note: Option<String>,
-    warning: Option<String>,
+    note: Option<Text>,
+    warning: Option<Text>,
 ) {
-    match expand(&scope.env, &expr).and_then(|expanded| plot_targets_of(state, &expanded)) {
+    match expand(state.lang(), &scope.env, &expr)
+        .and_then(|expanded| plot_targets_of(state, &expanded))
+    {
         Ok(targets) => {
             let _ = add_targets(state, targets, source, scope);
-            state.show_engine_note(note, warning);
+            state.show_engine_note(run::rendered(state, note), run::rendered(state, warning));
         }
-        Err(error) => state.error(format!("Plot: {error}")),
+        Err(error) => state.error(run::plot_message(state, &error)),
     }
 }
 
@@ -247,7 +252,10 @@ fn add_targets(
     if let Some(param) = first_param {
         if state.form.is_some() {
             state.plot.queued = Some((curves, param));
-            state.info("Plot: the range form opens when this form closes");
+            state.info(state.tr(
+                "msg-plot-range-queued",
+                "Plot: the range form opens when this form closes",
+            ));
         } else {
             state.plot.pending = curves;
             open_range_form(state, &param);
@@ -315,8 +323,8 @@ pub fn with_domain(mut name: String, domain: &[Expr]) -> String {
 }
 
 /// `target` with the definitions of `env` expanded, or why it cannot be.
-fn expand(env: &Env, target: &Expr) -> Result<Expr, String> {
-    env.expand(target).map_err(|error| error.to_string())
+fn expand(lang: Lang, env: &Env, target: &Expr) -> Result<Expr, String> {
+    env.expand(target).map_err(|error| error.render(lang))
 }
 
 /// The expanded expression split into every expression to plot by [`acas_plot::plot_targets`] —
@@ -325,11 +333,12 @@ fn expand(env: &Env, target: &Expr) -> Result<Expr, String> {
 /// in the session's angle unit: the `(expression, kind)` targets, or the first failure's
 /// message, for `Plot: <reason>` on the status line.
 fn plot_targets_of(state: &AppState, expanded: &Expr) -> Result<Vec<(Expr, CurveKind)>, String> {
-    let targets = acas_plot::plot_targets(expanded).map_err(|error| error.to_string())?;
+    let translated = |error: PlotError| localize::plot_error(state.lang(), &error);
+    let targets = acas_plot::plot_targets(expanded).map_err(translated)?;
     let mut classified = Vec::with_capacity(targets.len());
     for target in targets {
-        let kind = acas_plot::classify(&target).map_err(|error| error.to_string())?;
-        compile_curve(&kind, angle(state)).map_err(|error| error.to_string())?;
+        let kind = acas_plot::classify(&target).map_err(translated)?;
+        compile_curve(&kind, angle(state)).map_err(translated)?;
         classified.push((target, kind));
     }
     Ok(classified)
@@ -388,10 +397,10 @@ pub(crate) fn enter_plot(state: &mut AppState) -> Vec<Effect> {
 /// [`Curve::discrete`] — turned into that many dots. The classification or compile error's
 /// message on failure. A region compiles to its conditions: the pane and the pictures draw its
 /// filled polygons and its solid and dashed boundaries from the compiled curve.
-pub fn compile_session_curve(curve: &Curve, angle: Angle) -> Result<CompiledCurve, String> {
-    let kind = acas_plot::classify(&curve.expr).map_err(|error| error.to_string())?;
+pub fn compile_session_curve(curve: &Curve, angle: Angle) -> Result<CompiledCurve, PlotError> {
+    let kind = acas_plot::classify(&curve.expr)?;
     let kind = restrict(kind, &curve.domain);
-    let compiled = compile_curve(&kind, angle).map_err(|error| error.to_string())?;
+    let compiled = compile_curve(&kind, angle)?;
     Ok(match curve.discrete {
         Some(n) => compiled.discrete(n),
         None => compiled,

@@ -46,7 +46,7 @@ fn warnings(op: &EngineOp, settings: &EvalSettings) -> [String; 2] {
         req.order = order;
         let response = run_ordered(&mut SymplexEngine::new(), &req, &CancelToken::new());
         let EngineOutput { warning, .. } = response.unwrap_or_else(|e| panic!("{op:?}: {e:?}"));
-        warning.unwrap_or_default()
+        warning.unwrap_or_default().into()
     })
 }
 

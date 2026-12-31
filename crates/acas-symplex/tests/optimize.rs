@@ -21,7 +21,10 @@ fn answer(text: &str) -> (String, String) {
     let EngineOutput { results, note, .. } =
         simplify(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
     assert_eq!(results.len(), 1, "{text}: {results:?}");
-    (print_canonical(&results[0]), note.unwrap_or_default())
+    (
+        print_canonical(&results[0]),
+        note.unwrap_or_default().to_string(),
+    )
 }
 
 fn plain(text: &str) -> String {

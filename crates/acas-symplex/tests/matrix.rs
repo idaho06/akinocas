@@ -243,7 +243,10 @@ fn factor_of(text: &str) -> EngineResponse {
 /// The verdict of a Check as canonical text, with its note when it has one.
 fn check_of(text: &str) -> (String, Option<String>) {
     let output = run_default(EngineOp::Check(typed(text))).expect(text);
-    (print_canonical(&output.results[0]), output.note)
+    (
+        print_canonical(&output.results[0]),
+        output.note.map(String::from),
+    )
 }
 
 fn solve_of(text: &str) -> EngineResponse {

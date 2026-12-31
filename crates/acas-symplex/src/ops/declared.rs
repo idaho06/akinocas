@@ -7,6 +7,7 @@
 //! decide stays, with a warning that says so. Values are checked in the context they were
 //! computed in, so a parameter's own declaration decides a symbolic value.
 
+use acas_i18n::Text;
 use std::collections::{BTreeMap, BTreeSet};
 
 use acas_engine::{Domain, EngineOutput, EngineResponse, EvalSettings, VarDomain};
@@ -155,7 +156,7 @@ impl Declared {
 
     /// The warning of an answer not checked against this declaration, when it narrows the
     /// unknown; `None` when it does not, so there is nothing to warn about.
-    pub(crate) fn could_not_check_warning(&self) -> Option<String> {
+    pub(crate) fn could_not_check_warning(&self) -> Option<Text> {
         self.narrows().then(|| self.words().could_not_check())
     }
 
@@ -247,20 +248,24 @@ impl Declared {
     fn words(&self) -> Words {
         match (self.integer, self.range_text()) {
             (true, Some(range)) => Words {
-                preposition: "in",
-                outside: format!("the integers with {range}"),
+                preposition: Preposition::In,
+                outside: text!(
+                    "msg-engine-integers-with",
+                    "the integers with {range}",
+                    range
+                ),
             },
             (true, None) => Words {
-                preposition: "in",
-                outside: "the integers".into(),
+                preposition: Preposition::In,
+                outside: text!("msg-engine-integers", "the integers"),
             },
             (false, Some(range)) => Words {
-                preposition: "with",
-                outside: range,
+                preposition: Preposition::With,
+                outside: Text::plain(range),
             },
             (false, None) => Words {
-                preposition: "in",
-                outside: "the real numbers".into(),
+                preposition: Preposition::In,
+                outside: text!("msg-engine-reals", "the real numbers"),
             },
         }
     }
@@ -277,30 +282,60 @@ pub(crate) fn complex_for(settings: &EvalSettings, name: &str) -> bool {
             .any(|a| a.var.as_str() == name && matches!(a.domain, VarDomain::Complex))
 }
 
+/// The preposition of the "No solutions" note.
+#[derive(Clone, Copy)]
+enum Preposition {
+    /// Before a bare range.
+    With,
+    /// Before a named domain.
+    In,
+}
+
+/// Why the equation rules a solution out.
+#[derive(Clone, Copy)]
+enum Reason {
+    Undefined,
+    NotReal,
+}
+
+impl Reason {
+    /// The English words of the reason.
+    fn word(self) -> &'static str {
+        match self {
+            Reason::Undefined => "undefined",
+            Reason::NotReal => "not real",
+        }
+    }
+}
+
 /// The words of the messages: the phrase after "outside" and "against", and the preposition
-/// of the "No solutions" note — "with" for a bare range, "in" for a named domain.
+/// of the "No solutions" note.
 struct Words {
-    /// `with` for a bare range, `in` otherwise.
-    preposition: &'static str,
+    /// [`Preposition::With`] for a bare range.
+    preposition: Preposition,
     /// `x > 0`, `the real numbers`, `the integers with n > 0`, `the declared domains`.
-    outside: String,
+    outside: Text,
 }
 
 /// The warning that not every solution could be checked against `outside` — a declaration's
 /// words or the equation's domain.
-pub(crate) fn could_not_check_against(outside: &str) -> String {
-    format!("could not check every solution against {outside}")
+pub(crate) fn could_not_check_against(outside: Text) -> Text {
+    let english = format!("could not check every solution against {outside}");
+    Text::new("msg-engine-unchecked", english).arg("outside", outside)
 }
 
 /// The warning that not every solution could be checked against the domain of the equation.
-pub(crate) fn could_not_check_domain() -> String {
-    could_not_check_against("the domain of the equation")
+pub(crate) fn could_not_check_domain() -> Text {
+    could_not_check_against(text!(
+        "msg-engine-equation-domain",
+        "the domain of the equation"
+    ))
 }
 
 impl Words {
     /// The warning that not every solution could be checked against the declaration.
-    fn could_not_check(&self) -> String {
-        could_not_check_against(&self.outside)
+    fn could_not_check(&self) -> Text {
+        could_not_check_against(self.outside.clone())
     }
 }
 
@@ -367,7 +402,7 @@ pub(crate) struct Checked {
     /// conditions, with the declaration's words for the messages.
     left_out: Option<LeftOut>,
     /// The warning texts: the counts left out and the values the checks could not decide.
-    warnings: Vec<String>,
+    warnings: Vec<Text>,
     /// The values that must not vanish for the answer to hold, on arbitrary constants and
     /// parameters.
     held: Vec<Ex>,
@@ -395,8 +430,11 @@ impl LeftOut {
     }
 
     /// The counts of the condition classes with their reasons, in check order.
-    fn by_class(&self) -> [(usize, &'static str); 2] {
-        [(self.undefined, "undefined"), (self.not_real, "not real")]
+    fn by_class(&self) -> [(usize, Reason); 2] {
+        [
+            (self.undefined, Reason::Undefined),
+            (self.not_real, Reason::NotReal),
+        ]
     }
 }
 
@@ -405,19 +443,65 @@ fn plural(count: usize) -> &'static str {
     if count == 1 { "" } else { "s" }
 }
 
-/// The phrase of the condition classes' messages — "left out where the equation is" followed
-/// by the reason, `undefined` or `not real`.
-fn left_out_where(reason: &str) -> String {
-    format!("left out where the equation is {reason}")
+/// `count` solutions left out where the equation is `reason`.
+fn left_out_text(count: usize, reason: Reason) -> Text {
+    let id = match reason {
+        Reason::Undefined => "msg-engine-left-out-undefined",
+        Reason::NotReal => "msg-engine-left-out-not-real",
+    };
+    let english = format!(
+        "{count} solution{} left out where the equation is {}",
+        plural(count),
+        reason.word()
+    );
+    Text::new(id, english).count(count)
 }
 
-/// The warning text of `count` solutions left out where the equation is `reason`.
-fn left_out_text(count: usize, reason: &str) -> String {
-    format!(
-        "{count} solution{} {}",
-        plural(count),
-        left_out_where(reason)
-    )
+/// `count` solutions left out for being outside what is declared.
+fn outside_left_out(count: usize, outside: &Text) -> Text {
+    let english = format!(
+        "{count} solution{} outside {outside} left out",
+        plural(count)
+    );
+    Text::new("msg-engine-left-out-outside", english)
+        .arg("outside", outside.clone())
+        .count(count)
+}
+
+/// The note of a declaration that leaves out every solution; `principal` when only the
+/// principal solutions were looked at.
+fn none_declared(words: &Words, principal: bool, count: usize) -> Text {
+    let (preposition, plain_id, principal_id) = match words.preposition {
+        Preposition::With => (
+            "with",
+            "msg-engine-none-with",
+            "msg-engine-none-principal-with",
+        ),
+        Preposition::In => ("in", "msg-engine-none-in", "msg-engine-none-principal-in"),
+    };
+    let (head, id) = if principal {
+        ("No principal solutions", principal_id)
+    } else {
+        ("No solutions", plain_id)
+    };
+    let outside = &words.outside;
+    let english = format!("{head} {preposition} {outside} ({count} left out)");
+    Text::new(id, english)
+        .arg("outside", outside.clone())
+        .count(count)
+}
+
+/// The note that every solution was left out where the equation is `reason`.
+fn none_found(count: usize, reason: Reason) -> Text {
+    let id = match reason {
+        Reason::Undefined => "msg-engine-none-undefined",
+        Reason::NotReal => "msg-engine-none-not-real",
+    };
+    let english = format!(
+        "No solutions found ({count} left out where the equation is {})",
+        reason.word()
+    );
+    Text::new(id, english).count(count)
 }
 
 impl Checked {
@@ -426,7 +510,7 @@ impl Checked {
     /// the answer holds is added to `holds_where`.
     pub(crate) fn answer(
         self,
-        periodic: Option<&str>,
+        periodic: Option<&Text>,
         settings: &EvalSettings,
         holds_where: &mut Vec<Expr>,
         output: impl FnOnce(&[bool]) -> EngineResponse,
@@ -445,7 +529,7 @@ impl Checked {
             settings,
         ));
         let mut warnings = self.warnings;
-        warnings.extend(periodic.map(str::to_owned));
+        warnings.extend(periodic.cloned());
         answer.warning = joined_warnings(&warnings);
         Ok(answer)
     }
@@ -454,22 +538,17 @@ impl Checked {
     /// note where it left candidates out, then each condition class's count in check order —
     /// "No solutions found" with the count where no earlier check left any out — and the
     /// periodic text last.
-    fn note(&self, periodic: Option<&str>) -> Option<String> {
+    fn note(&self, periodic: Option<&Text>) -> Option<Text> {
         let left_out = self.left_out.as_ref()?;
         if self.keep.iter().any(|stays| *stays) {
             return None;
         }
         let mut parts = Vec::new();
         if left_out.declared > 0 {
-            let words = left_out.declared_words();
-            let head = if periodic.is_some() {
-                "No principal solutions"
-            } else {
-                "No solutions"
-            };
-            parts.push(format!(
-                "{head} {} {} ({} left out)",
-                words.preposition, words.outside, left_out.declared
+            parts.push(none_declared(
+                left_out.declared_words(),
+                periodic.is_some(),
+                left_out.declared,
             ));
         }
         // A class opens the note with its count when no earlier part did.
@@ -478,13 +557,13 @@ impl Checked {
                 continue;
             }
             parts.push(if parts.is_empty() {
-                format!("No solutions found ({count} {})", left_out_where(reason))
+                none_found(count, reason)
             } else {
                 left_out_text(count, reason)
             });
         }
-        parts.extend(periodic.map(str::to_owned));
-        Some(parts.join("; "))
+        parts.extend(periodic.cloned());
+        Text::join(parts, "; ")
     }
 }
 
@@ -521,8 +600,8 @@ pub(crate) fn check_solutions(
     // The messages name no single unknown when two or more are declared.
     let words = if declared.len() >= 2 {
         Some(Words {
-            preposition: "in",
-            outside: "the declared domains".into(),
+            preposition: Preposition::In,
+            outside: text!("msg-engine-declared-domains", "the declared domains"),
         })
     } else {
         declared.first_key_value().map(|(_, first)| first.words())
@@ -639,12 +718,9 @@ pub(crate) fn check_solutions(
     let kept = keep.iter().any(|stays| *stays);
     let mut warnings = Vec::new();
     if left_out.declared > 0 && kept {
-        let outside = &left_out.declared_words().outside;
-        warnings.push(format!(
-            "{} solution{} outside {} left out",
+        warnings.push(outside_left_out(
             left_out.declared,
-            plural(left_out.declared),
-            outside
+            &left_out.declared_words().outside,
         ));
     }
     if kept {
@@ -676,7 +752,7 @@ pub(crate) fn declared_answer(
     settings: &EvalSettings,
     unknown: &str,
     values: Vec<Ex>,
-    periodic: Option<&str>,
+    periodic: Option<&Text>,
     expr: &Expr,
     holds_where: &mut Vec<Expr>,
     output: impl FnOnce(&str, &[Ex]) -> EngineResponse,

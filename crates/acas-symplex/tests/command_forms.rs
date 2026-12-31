@@ -325,7 +325,7 @@ fn warning(text: &str, settings: EvalSettings) -> Option<String> {
         options: SimplifyOptions::default(),
     };
     match run(op, settings) {
-        Ok(output) => output.warning,
+        Ok(output) => output.warning.map(String::from),
         Err(error) => panic!("{text}: {error:?}"),
     }
 }
@@ -337,7 +337,7 @@ fn solve_command_warning(text: &str, vars: &[&str], settings: EvalSettings) -> O
         vars: vars.iter().map(|var| Name::new(*var)).collect(),
     };
     match run(op, settings) {
-        Ok(output) => output.warning,
+        Ok(output) => output.warning.map(String::from),
         Err(error) => panic!("{text}: {error:?}"),
     }
 }

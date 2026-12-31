@@ -28,7 +28,7 @@ pub trait FileChooser {
 /// The native dialog (`rfd`), run on its own thread. Open and Save dialogs filter `*.acas`;
 /// Export LaTeX filters `*.tex`; Export plot filters `*.svg` and `*.png`. The suggested file
 /// sets the starting folder and name. The filter names are the `app-filter-` messages of
-/// [`crate::text`] in the language the dialog starts with; `LaTeX` stays as it is.
+/// [`acas_i18n`] in the language the dialog starts with; `LaTeX` stays as it is.
 #[derive(Debug, Default)]
 pub struct RfdChooser {
     answer: Option<std::sync::mpsc::Receiver<Option<PathBuf>>>,

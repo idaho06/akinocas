@@ -10,7 +10,9 @@
 
 use acas_expr::names::CONSTANTS;
 
-use crate::library::{Item, Library};
+use acas_i18n::Lang;
+
+use crate::library::{Item, Library, area_in};
 use crate::spec::Mode;
 use crate::update::{enter_mode, leave_mode};
 
@@ -349,21 +351,29 @@ pub fn functions_page() -> HelpPage {
 /// definition: its signature, its sentence and, when it has one, its `example → result`. An
 /// embedded catalog that does not decode gives a page without sections.
 pub fn library_page() -> HelpPage {
+    library_page_in(Lang::En)
+}
+
+/// [`library_page`] in `lang`.
+pub fn library_page_in(lang: Lang) -> HelpPage {
     let sections = Library::embedded()
         .map(|library| {
             library
                 .topics()
                 .iter()
-                .map(|topic| HelpSection {
-                    heading: format!("{} ▸ {}", topic.area, topic.title),
-                    description: topic.description.clone(),
-                    rows: topic.items.iter().filter_map(library_row).collect(),
+                .map(|topic| {
+                    let topic = topic.localized(lang);
+                    HelpSection {
+                        heading: format!("{} ▸ {}", area_in(lang, &topic.area), topic.title),
+                        rows: topic.items.iter().filter_map(library_row).collect(),
+                        description: topic.description,
+                    }
                 })
                 .collect()
         })
         .unwrap_or_default();
     HelpPage {
-        title: "Library".to_string(),
+        title: acas_i18n::text_or(lang, "menu-title-library", "Library"),
         sections,
     }
 }

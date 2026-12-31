@@ -57,15 +57,21 @@ impl JobClock {
     pub(crate) fn text(&self, lang: Lang) -> Option<String> {
         if let Some(start) = self.started {
             let seconds = format!("{:.1}", start.elapsed().as_secs_f64());
-            Some(acas_i18n::format(
+            Some(acas_i18n::format_or(
                 lang,
                 "app-computing",
                 &[("seconds", &seconds)],
+                &format!("computing… {seconds} seconds"),
             ))
         } else {
             self.last.map(|d| {
                 let seconds = format!("{:.1}", d.as_secs_f64());
-                acas_i18n::format(lang, "app-compute-time", &[("seconds", &seconds)])
+                acas_i18n::format_or(
+                    lang,
+                    "app-compute-time",
+                    &[("seconds", &seconds)],
+                    &format!("Compute time: {seconds} seconds"),
+                )
             })
         }
     }
@@ -101,4 +107,22 @@ fn part(ui: &mut egui::Ui, text: &str, color: Option<egui::Color32>) {
         rich = rich.color(color);
     }
     ui.label(rich);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_running_job_counts_its_seconds_in_each_language() {
+        let mut clock = JobClock::new();
+        clock.job_sent();
+        for (lang, start, end) in [
+            (Lang::En, "computing… 0.", " seconds"),
+            (Lang::Es, "calculando… 0.", " segundos"),
+        ] {
+            let text = clock.text(lang).expect("a running job");
+            assert!(text.starts_with(start) && text.ends_with(end), "{text}");
+        }
+    }
 }

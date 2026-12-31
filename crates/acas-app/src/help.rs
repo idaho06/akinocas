@@ -5,14 +5,15 @@
 //! the page [`acas_keys::help::page`] builds from the registry and the effective key map —
 //! cached by the page's kind and the registry's language. The page is the title, then per
 //! section a heading, its description if it has one, and one row per binding —
-//! the keys in monospace in a fixed-width column (wider on the functions and library pages,
-//! whose keys are signatures), then the command's name with its description under it in the
+//! the keys in monospace in a fixed-width column (wider on the syntax, functions and library
+//! pages, whose keys are typed examples and signatures), then the command's name with its description under it in the
 //! weak text colour, wrapping at words. The scroll area fills the panel, so the panel keeps
 //! the width its edge is dragged to. The arrows and PgUp/PgDn scroll it: the
 //! `Effect::ScrollHelp` steps are collected in [`HelpPane::pending`] and applied to the scroll
 //! offset on the next draw.
 
 use acas_commands::{AppState, HelpKind, HelpPage, HelpScroll, Lang, Registry};
+use acas_commands::{library_page_in, localize};
 use acas_keys::KeyMap;
 use acas_session::PanePlace;
 use eframe::egui;
@@ -148,13 +149,31 @@ fn draw(
         .as_ref()
         .is_none_or(|(cached_kind, cached_lang, _)| *cached_kind != kind || *cached_lang != lang)
     {
-        pane.page = Some((kind, lang, acas_keys::help::page(kind, registry, keymap)));
+        // The library page is built in the language; the others are translated once built.
+        let built = match kind {
+            HelpKind::Library => library_page_in(lang),
+            _ => {
+                let mut page = acas_keys::help::page(kind, registry, keymap);
+                // The syntax page's details are rule ids, which mean nothing in the window.
+                if kind == HelpKind::Syntax {
+                    for row in page.sections.iter_mut().flat_map(|s| &mut s.rows) {
+                        row.detail.clear();
+                    }
+                }
+                localize::page(page, lang)
+            }
+        };
+        pane.page = Some((kind, lang, built));
     }
     let Some((_, _, page)) = pane.page.as_ref() else {
         return;
     };
     // The scroll area fills the panel and does not shrink to its content, so the panel keeps
     // the width its edge is dragged to.
+    // A floating bar takes no room of its own and widens over the text on hover: reserve its
+    // full width.
+    let scroll = &mut ui.spacing_mut().scroll;
+    scroll.floating_allocated_width = scroll.bar_width;
     let mut area = egui::ScrollArea::vertical()
         .id_salt("help")
         .auto_shrink([false, false]);
@@ -162,7 +181,7 @@ fn draw(
         area = area.vertical_scroll_offset(offset);
     }
     let keys_width = match kind {
-        HelpKind::Functions | HelpKind::Library => SIGNATURE_WIDTH,
+        HelpKind::Syntax | HelpKind::Functions | HelpKind::Library => SIGNATURE_WIDTH,
         _ => KEYS_WIDTH,
     };
     let output = area.show(ui, |ui| {
@@ -194,8 +213,9 @@ fn draw(
 /// monospace font; a longer key sequence wraps inside it.
 const KEYS_WIDTH: f32 = 110.0;
 
-/// The width of the keys column on the functions and library pages, in points: room for a
-/// signature such as `distance_line(p, a, b, c)` in the monospace font; a longer one wraps inside it.
+/// The width of the keys column on the syntax, functions and library pages, in points: room for
+/// a signature such as `distance_line(p, a, b, c)` in the monospace font; a longer one, or a
+/// longer typed example, wraps inside it.
 const SIGNATURE_WIDTH: f32 = 210.0;
 
 /// One row of a help page: the keys in monospace in a fixed-width column, then the command's

@@ -1,5 +1,6 @@
 //! The symplex engine.
 
+use acas_i18n::Text;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
@@ -8,7 +9,7 @@ use acas_engine::{
     EngineRequest, EngineResponse, Env, EvalSettings, Precision, SimplifyOptions,
 };
 use acas_expr::build::sym;
-use acas_expr::names::{reserved_bound_variable, reserved_variable_message};
+use acas_expr::names::{constant_meaning, reserved_bound_variable, reserved_variable_message};
 use acas_expr::{Expr, Head, Name, print_canonical};
 
 use crate::bound_names::BoundNames;
@@ -58,7 +59,7 @@ impl Engine for SymplexEngine {
         // form) is refused here, for every operation and anywhere in the tree.
         for expr in op.exprs_mut() {
             if let Some(name) = reserved_bound_variable(expr) {
-                return Err(EngineError::Unsupported(reserved_variable_message(name)));
+                return Err(EngineError::Unsupported(reserved_variable(name)));
             }
         }
         // A ranged binder's variable runs over the limits its node gives it, so a declared
@@ -176,8 +177,11 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
         ),
         EngineOp::Check(expr) => {
             let verdict = match &generic_call {
-                Some((parameter, call)) => ops::check::Verdict::Undecided(format!(
-                    "could not decide: the value of {call} is the one for general {parameter}"
+                Some((parameter, call)) => ops::check::Verdict::Undecided(text!(
+                    "msg-engine-undecided-general",
+                    "could not decide: the value of {call} is the one for general {parameter}",
+                    call,
+                    parameter
                 )),
                 None => ops::check::decide(expr, settings)?,
             };
@@ -201,10 +205,7 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
     // The notes the command walks collected: a solve or optimization call's answer carries
     // one, and the expression form has no channel of its own.
     if let Some(collected) = ops::simplify::joined_warnings(&remarks.notes) {
-        output.note = Some(match output.note.take() {
-            Some(existing) => format!("{existing}; {collected}"),
-            None => collected,
-        });
+        output.note = Text::join(output.note.take().into_iter().chain([collected]), "; ");
     }
     // The warnings the command walks collected join the operation's own.
     warnings.append(&mut remarks.warnings);
@@ -304,7 +305,7 @@ fn format_holds_where(
     values: Vec<Expr>,
     rescaled: &BTreeSet<String>,
     radian: Option<&EvalSettings>,
-) -> Option<String> {
+) -> Option<Text> {
     let mut printed: Vec<String> = Vec::new();
     for value in values {
         let value = match radian {
@@ -319,7 +320,14 @@ fn format_holds_where(
             printed.push(condition);
         }
     }
-    (!printed.is_empty()).then(|| format!("holds only where {}", printed.join(", ")))
+    let conditions = printed.join(", ");
+    (!printed.is_empty()).then(|| {
+        text!(
+            "msg-engine-holds-where",
+            "holds only where {conditions}",
+            conditions
+        )
+    })
 }
 
 /// The text of one special-values warning: the call, its parameters, and what to check. Values
@@ -332,17 +340,19 @@ fn format_special_warning(
     rescaled: &BTreeSet<String>,
     radian: Option<&EvalSettings>,
     silent_over_cap: bool,
-) -> Option<String> {
+) -> Option<Text> {
     let back = |expr: &Expr| match radian {
         Some(radian) => result_to_degrees(expr, rescaled, radian),
         None => expr.clone(),
     };
-    let head = format!(
-        "{} holds for general {}",
-        warning.call,
-        warning.parameters.join(", ")
+    let call = warning.call.clone();
+    let parameters = warning.parameters.join(", ");
+    let general = text!(
+        "msg-engine-general",
+        "{call} holds for general {parameters}; special values can differ",
+        call,
+        parameters
     );
-    let general = format!("{head}; special values can differ");
     match warning.kind {
         ops::special_values::Kind::Values(values) => {
             // Values come only from the one-parameter path, so there is one parameter name.
@@ -352,18 +362,37 @@ fn format_special_warning(
                 .map(|value| format!("{name} = {}", print_canonical(&present(back(value)))))
                 .collect::<Vec<_>>()
                 .join(", ");
-            Some(format!("{head}; check {checks} separately"))
+            Some(text!(
+                "msg-engine-general-check",
+                "{call} holds for general {parameters}; check {checks} separately",
+                call,
+                parameters,
+                checks
+            ))
         }
         ops::special_values::Kind::Condition(conditions) => {
             let printed = conditions
                 .iter()
                 .map(|condition| format!("{} = 0", print_canonical(&present(back(condition)))))
-                .collect::<Vec<_>>()
-                .join(" or ");
+                .map(Text::plain)
+                .reduce(|first, second| {
+                    Text::new("msg-or", format!("{first} or {second}"))
+                        .arg("first", first)
+                        .arg("second", second)
+                })
+                .unwrap_or_else(|| Text::plain(""));
             if printed.len() > CONDITION_CAP {
                 (!silent_over_cap).then_some(general)
             } else {
-                Some(format!("{head}; it can differ only where {printed}"))
+                let english = format!(
+                    "{call} holds for general {parameters}; it can differ only where {printed}"
+                );
+                Some(
+                    Text::new("msg-engine-general-where", english)
+                        .arg("call", call)
+                        .arg("parameters", parameters)
+                        .arg("conditions", printed),
+                )
             }
         }
         ops::special_values::Kind::General => Some(general),
@@ -593,7 +622,7 @@ fn evaluate_operands(
     mut op: EngineOp,
     plan: &OpPlan,
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<EngineOp, EngineError> {
     match plan.operand_pass {
         OperandPass::None => {}
@@ -652,9 +681,10 @@ fn expand_op(op: &EngineOp, env: &Env) -> Result<EngineOp, EngineError> {
 /// `expr` expanded with `env`'s definitions; a definition at the top is not a command target.
 fn expand_expr(env: &Env, expr: &Expr) -> Result<Expr, EngineError> {
     if matches!(expr, Expr::Node(Head::Define, _)) {
-        return Err(EngineError::Unsupported(
-            "a definition is not a command target".into(),
-        ));
+        return Err(EngineError::Unsupported(text!(
+            "msg-engine-definition-target",
+            "a definition is not a command target"
+        )));
     }
     env.expand(expr)
 }
@@ -746,4 +776,16 @@ fn expand_results(mut output: EngineOutput, env: &Env, settings: &EvalSettings) 
     }
     output.results = expanded;
     Ok(output)
+}
+
+/// [`reserved_variable_message`] as a text, its constant named in the reader's language.
+fn reserved_variable(name: &Name) -> Text {
+    let meaning = constant_meaning(name.as_str());
+    let meaning = Text::new(&acas_i18n::prose_id("constant", meaning), meaning);
+    Text::new(
+        "msg-engine-reserved-variable",
+        reserved_variable_message(name),
+    )
+    .arg("name", name.as_str())
+    .arg("meaning", meaning)
 }

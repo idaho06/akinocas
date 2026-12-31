@@ -1,5 +1,6 @@
 //! The one place every operation gets its symplex context.
 
+use acas_i18n::Text;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
@@ -55,7 +56,7 @@ pub(crate) fn from_ex(ex: &Ex) -> Result<Expr, EngineError> {
 
 /// A symplex error as an engine math error.
 pub(crate) fn math(e: SymplexError) -> EngineError {
-    EngineError::Math(e.to_string())
+    EngineError::Math(Text::plain(e.to_string()))
 }
 
 /// Declares every free variable of `expr` in `ctx`: each

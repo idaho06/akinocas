@@ -31,6 +31,7 @@
 //! - Write constants as `5.670*10^-8`, not `5.670e-8`, which is shown with all its zeros.
 //! - A definition cannot call itself.
 
+use acas_i18n::Lang;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
@@ -43,6 +44,7 @@ use acas_expr::{
 use acas_session::{Body, EntryId, Session};
 use serde::Deserialize;
 
+use crate::localize;
 use crate::state::AppState;
 use crate::{files, select};
 
@@ -175,6 +177,30 @@ impl Library {
     }
 }
 
+impl Topic {
+    /// The topic in `lang`: its title, description, comments and each definition's sentence.
+    /// The area, which names the topic's menu, and what runs stay.
+    #[must_use]
+    pub fn localized(&self, lang: Lang) -> Topic {
+        let mut topic = self.clone();
+        if lang == Lang::En {
+            return topic;
+        }
+        let translate = |english: &mut String| {
+            *english = acas_i18n::prose(lang, "library", english);
+        };
+        topic.title = title_in(lang, self);
+        translate(&mut topic.description);
+        for item in &mut topic.items {
+            match item {
+                Item::Comment(text) => translate(text),
+                Item::Entry { doc, .. } => translate(doc),
+            }
+        }
+        topic
+    }
+}
+
 impl Item {
     /// The name a definition or declaration introduces; `None` for a comment.
     pub(crate) fn name(&self) -> Option<&str> {
@@ -214,6 +240,11 @@ pub struct Loaded<'t> {
 /// session defines or declares differently adds nothing and is the error, citing the entry.
 /// Loading is allowed while an engine job runs, as typing is.
 pub fn load<'t>(state: &mut AppState, topic: &'t Topic) -> Result<Loaded<'t>, String> {
+    load_in(state, topic, Lang::En)
+}
+
+/// [`load`] with its error in `lang`.
+fn load_in<'t>(state: &mut AppState, topic: &'t Topic, lang: Lang) -> Result<Loaded<'t>, String> {
     let mut bodies = vec![Body::Comment(format!("## {}", topic.title))];
     let mut fresh = Vec::new();
     let mut present = Vec::new();
@@ -221,9 +252,7 @@ pub fn load<'t>(state: &mut AppState, topic: &'t Topic) -> Result<Loaded<'t>, St
         match item {
             Item::Comment(text) => bodies.push(Body::Comment(text.clone())),
             Item::Entry { expr, .. } => {
-                if holds(&state.session, expr)
-                    .map_err(|clash| format!("{}: {clash}; delete that entry first", topic.title))?
-                {
+                if holds(&state.session, expr).map_err(|clash| clash.message(lang, &topic.title))? {
                     present.push(item);
                 } else {
                     fresh.push((bodies.len(), item));
@@ -252,15 +281,14 @@ pub fn load<'t>(state: &mut AppState, topic: &'t Topic) -> Result<Loaded<'t>, St
 }
 
 /// Whether the session already holds the definition or declaration `expr` — `false` when its
-/// name is free. A name that means something else is the error: `heron is already defined in
-/// #4`.
-fn holds(session: &Session, expr: &Expr) -> Result<bool, String> {
+/// name is free. A name that means something else is the error.
+fn holds(session: &Session, expr: &Expr) -> Result<bool, Clash> {
     let Some(entry) = classification(expr) else {
         return Ok(false);
     };
     let name = entry.name.as_str();
     let entries = session.entries();
-    let (verb, position) = if let Some(definition) = session.definitions().get(name) {
+    let (declared, position) = if let Some(definition) = session.definitions().get(name) {
         if matches!(
             expr,
             Expr::Node(Head::Define, sides)
@@ -268,19 +296,69 @@ fn holds(session: &Session, expr: &Expr) -> Result<bool, String> {
         ) {
             return Ok(true);
         }
-        ("defined", session.position_of(definition.id))
+        (false, session.position_of(definition.id))
     } else {
         match session.declaration_expr(name) {
             None => return Ok(false),
             Some(declared) if declared == expr => return Ok(true),
             Some(declared) => {
                 let index = entries.iter().rposition(|e| e.expr() == Some(declared));
-                ("declared", index.map(|index| index + 1))
+                (true, index.map(|index| index + 1))
             }
         }
     };
-    let at = position.map_or_else(String::new, |n| format!(" in #{n}"));
-    Err(format!("{name} is already {verb}{at}"))
+    Err(Clash {
+        name: name.to_owned(),
+        declared,
+        position,
+    })
+}
+
+/// A name the session already uses for something else.
+struct Clash {
+    name: String,
+    /// Whether the session declares the name, and does not define it.
+    declared: bool,
+    /// The position of the entry that does, when the session holds one.
+    position: Option<usize>,
+}
+
+impl Clash {
+    /// `Geometry: heron is already defined in #4; delete that entry first`.
+    fn message(&self, lang: Lang, title: &str) -> String {
+        let (verb, id) = if self.declared {
+            ("declared", "msg-already-declared")
+        } else {
+            ("defined", "msg-already-defined")
+        };
+        let at = self.position.map_or_else(String::new, |n| {
+            let entry = format!("#{n}");
+            acas_i18n::format_or(
+                lang,
+                "msg-in-entry",
+                &[("entry", &entry)],
+                &format!(" in {entry}"),
+            )
+        });
+        let name = &self.name;
+        acas_i18n::format_or(
+            lang,
+            id,
+            &[("title", title), ("name", name), ("at", &at)],
+            &format!("{title}: {name} is already {verb}{at}; delete that entry first"),
+        )
+    }
+}
+
+/// The area's name in `lang`: the one its menu shows.
+pub(crate) fn area_in(lang: Lang, area: &str) -> String {
+    let id = format!("menu-area-{}", acas_i18n::slug(area));
+    acas_i18n::text_or(lang, &id, area)
+}
+
+/// The topic's title in `lang`: the one its menu row shows.
+fn title_in(lang: Lang, topic: &Topic) -> String {
+    acas_i18n::text_or(lang, &format!("menu-library-{}", topic.id), &topic.title)
 }
 
 /// A pick in the Library menu: [`load`]s the embedded topic `id` and says what happened.
@@ -290,24 +368,49 @@ pub(crate) fn pick(state: &mut AppState, id: &str) {
         Err(error) => return state.error(error),
     };
     let Some(topic) = library.topic(id) else {
-        return state.error(format!("unknown library topic {id}"));
+        return state.error(state.trf(
+            "msg-unknown-topic",
+            &[("id", id)],
+            &format!("unknown library topic {id}"),
+        ));
     };
-    match load(state, topic) {
-        Ok(loaded) => state.info(summary(&topic.title, &loaded)),
+    let lang = state.lang();
+    let topic = topic.localized(lang);
+    match load_in(state, &topic, lang) {
+        Ok(loaded) => state.info(summary(lang, &topic.title, &loaded)),
         Err(error) => state.error(error),
     }
 }
 
 /// The status message of a load: `Mechanics: 15 definitions added, 1 already in the session`.
-fn summary(title: &str, loaded: &Loaded) -> String {
+fn summary(lang: Lang, title: &str, loaded: &Loaded) -> String {
     let added = loaded.added.len();
+    let args = [("title", title)];
     if added == 0 {
-        return format!("{title}: already in the session");
+        return acas_i18n::format_or(
+            lang,
+            "msg-library-present",
+            &args,
+            &format!("{title}: already in the session"),
+        );
     }
     let plural = if added == 1 { "" } else { "s" };
-    let mut text = format!("{title}: {added} definition{plural} added");
-    if !loaded.present.is_empty() {
-        text += &format!(", {} already in the session", loaded.present.len());
+    let mut text = acas_i18n::format_count_or(
+        lang,
+        "msg-library-added",
+        added,
+        &args,
+        &format!("{title}: {added} definition{plural} added"),
+    );
+    let present = loaded.present.len();
+    if present > 0 {
+        text += &acas_i18n::format_count_or(
+            lang,
+            "msg-library-also-present",
+            present,
+            &[],
+            &format!(", {present} already in the session"),
+        );
     }
     text
 }
@@ -740,14 +843,29 @@ fn alias(name: &str) -> Option<&'static [&'static str]> {
         .map(|&(_, functions)| functions)
 }
 
-/// The menu paths of `topics`, each `Library ▸ area ▸ title`, joined by ` or ` as the hint
-/// sentences read them.
-fn topic_paths(topics: &[&Topic]) -> String {
-    topics
-        .iter()
-        .map(|topic| format!("Library ▸ {} ▸ {}", topic.area, topic.title))
-        .collect::<Vec<_>>()
-        .join(" or ")
+/// The menu paths of `topics` in `lang`, each `Library ▸ area ▸ title`, joined by `or` as the
+/// hint sentences read them.
+fn topic_paths(lang: Lang, topics: &[&Topic]) -> String {
+    let library = acas_i18n::text_or(lang, "menu-title-library", "Library");
+    let paths = topics.iter().map(|topic| {
+        let area = area_in(lang, &topic.area);
+        format!("{library} ▸ {area} ▸ {}", title_in(lang, topic))
+    });
+    or_list(lang, paths)
+}
+
+/// The items joined by `or`.
+fn or_list(lang: Lang, items: impl Iterator<Item = String>) -> String {
+    items
+        .reduce(|first, second| {
+            acas_i18n::format_or(
+                lang,
+                "msg-or",
+                &[("first", &first), ("second", &second)],
+                &format!("{first} or {second}"),
+            )
+        })
+        .unwrap_or_default()
 }
 
 /// The hint for the calls of `text` whose names a library topic defines as a function, or
@@ -756,7 +874,7 @@ fn topic_paths(topics: &[&Topic]) -> String {
 /// every topic that defines the function, in catalog order, as its path in the Library menu;
 /// an alias's sentence names the functions it stands for and the topics that define them,
 /// naming a shared topic once. `None` when no call names a library function or an alias.
-fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
+fn hint(lang: Lang, ctx: &ParseContext, text: &str) -> Option<String> {
     let calls = unknown_calls(text, ctx);
     if calls.is_empty() {
         return None;
@@ -776,24 +894,29 @@ fn hint(ctx: &ParseContext, text: &str) -> Option<String> {
                     }
                 }
             }
-            let names = functions
-                .iter()
-                .map(|function| format!("`{function}`"))
-                .collect::<Vec<_>>()
-                .join(" or ");
-            sentences.push(format!(
-                "did you mean the function {names}? Load them from {}",
-                topic_paths(&alias_topics)
+            let names = or_list(
+                lang,
+                functions.iter().map(|function| format!("`{function}`")),
+            );
+            let paths = topic_paths(lang, &alias_topics);
+            sentences.push(acas_i18n::format_or(
+                lang,
+                "msg-warn-library-alias",
+                &[("names", &names), ("paths", &paths)],
+                &format!("did you mean the function {names}? Load them from {paths}"),
             ));
             continue;
         }
         let Some(topics) = topics.get(&call.name) else {
             continue;
         };
-        sentences.push(format!(
-            "did you mean the function `{}`? Load it from {}",
-            call.name,
-            topic_paths(topics)
+        let paths = topic_paths(lang, topics);
+        let name = &call.name;
+        sentences.push(acas_i18n::format_or(
+            lang,
+            "msg-warn-library-one",
+            &[("name", name), ("paths", &paths)],
+            &format!("did you mean the function `{name}`? Load it from {paths}"),
         ));
     }
     (!sentences.is_empty()).then(|| sentences.join("; "))
@@ -815,16 +938,29 @@ pub struct CallWarnings {
 /// name a library topic defines as a function, or that aliases such functions, is only told
 /// where to load from.
 pub fn call_warnings(ctx: &ParseContext, text: &str, bound: Option<&str>) -> CallWarnings {
+    call_warnings_in(Lang::En, ctx, text, bound)
+}
+
+/// [`call_warnings`] with its sentences in `lang`.
+pub fn call_warnings_in(
+    lang: Lang,
+    ctx: &ParseContext,
+    text: &str,
+    bound: Option<&str>,
+) -> CallWarnings {
     let topics = function_topics();
     let (definitions, products): (Vec<_>, Vec<_>) = product_calls(text, ctx, bound)
         .into_iter()
         .filter(|call| !topics.contains_key(&call.name) && alias(&call.name).is_none())
         .partition(|call| call.several);
     CallWarnings {
-        product: products.iter().map(ToString::to_string).collect(),
-        hint: hint(ctx, text)
+        product: products
+            .iter()
+            .map(|call| localize::product(lang, call))
+            .collect(),
+        hint: hint(lang, ctx, text)
             .into_iter()
-            .chain(definitions.iter().map(ToString::to_string))
+            .chain(definitions.iter().map(|call| localize::product(lang, call)))
             .collect(),
     }
 }

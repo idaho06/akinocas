@@ -168,7 +168,10 @@ fn submitting_replaces_the_preferences_and_asks_to_save_them() {
     assert_eq!(state.prefs, want);
     assert_eq!(state.form, None);
     assert_eq!(state.mode, Mode::Home);
-    assert_eq!(state.status_text(&Registry::builtin()), "Preferences saved");
+    assert_eq!(
+        state.status_text(&Registry::builtin()),
+        "Preferencias guardadas"
+    );
     assert_eq!(
         state.session.settings(),
         &settings_before,

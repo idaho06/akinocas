@@ -26,7 +26,9 @@ fn expand(defs: &[(Expr, Expr)], expr: &Expr) -> Result<Expr, EngineError> {
 }
 
 fn recursive(name: &str) -> Result<Expr, EngineError> {
-    Err(EngineError::Math(format!("recursive definition of {name}")))
+    Err(EngineError::Math(
+        format!("recursive definition of {name}").into(),
+    ))
 }
 
 // ---------------------------------------------------------------- variables

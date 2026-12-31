@@ -21,6 +21,7 @@
 //! one step, All loops through the synchronous steps until a job starts, a step fails — which
 //! pauses All — or the demo finishes, and Stop keeps the entries already created.
 
+use acas_i18n::Lang;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -32,13 +33,14 @@ use serde::Deserialize;
 use crate::args::default_args;
 use crate::effect::{Effect, JobId, run_engine_job};
 use crate::files;
+use crate::localize;
 use crate::registry::Registry;
 use crate::run::{self, SIMPLIFY_ID};
 use crate::spec::{ArgKind, CommandId, CommandKind, CommandSpec, Mode};
 use crate::state::AppState;
 use crate::update::{
     append_authored, apply_command, enter_mode, leave_mode, not_available, refusal_message,
-    refuse_if_busy,
+    refuse_if_busy, unknown_command,
 };
 
 /// The embedded demo sources, one per demo, in catalog order; each file is named after its
@@ -73,6 +75,30 @@ pub struct Demo {
     pub description: String,
     /// The steps, in playback order.
     pub steps: Vec<Step>,
+}
+
+impl Demo {
+    /// The demo in `lang`: its title, description, explanations and comments, found by their
+    /// English. What a step computes stays.
+    #[must_use]
+    pub fn localized(&self, lang: Lang) -> Demo {
+        let mut demo = self.clone();
+        if lang == Lang::En {
+            return demo;
+        }
+        let translate = |english: &mut String| {
+            *english = acas_i18n::prose(lang, "demo", english);
+        };
+        demo.title = acas_i18n::text_or(lang, &format!("menu-demo-{}", demo.id), &demo.title);
+        translate(&mut demo.description);
+        for step in &mut demo.steps {
+            translate(&mut step.explanation);
+            if step.action == StepAction::Comment {
+                translate(&mut step.input);
+            }
+        }
+        demo
+    }
 }
 
 /// One step: an input, the action run on it, and the explanation shown with its result.
@@ -490,7 +516,11 @@ pub fn start_by_id(state: &mut AppState, registry: &Registry, id: &str) -> Vec<E
         }
     };
     let Some(demo) = demo else {
-        state.error(format!("unknown demo {id}"));
+        state.error(state.trf(
+            "msg-unknown-demo",
+            &[("id", id)],
+            &format!("unknown demo {id}"),
+        ));
         return Vec::new();
     };
     // A demo builds on the open session, which an answer to the question would replace.
@@ -506,7 +536,7 @@ fn refuse_start(state: &mut AppState) -> bool {
         return true;
     }
     if matches!(state.demo, DemoStatus::Playing(_)) {
-        state.error("a demo is already playing");
+        state.error(state.tr("msg-demo-playing", "a demo is already playing"));
         true
     } else {
         false
@@ -516,6 +546,7 @@ fn refuse_start(state: &mut AppState) -> bool {
 /// Installs the initial playback and runs its first step; the caller has handled the refusals
 /// and the mode.
 fn begin(state: &mut AppState, registry: &Registry, demo: Demo) -> Vec<Effect> {
+    let demo = demo.localized(state.lang());
     state.demo = DemoStatus::Playing(DemoPlayback {
         demo,
         step: 0,
@@ -567,7 +598,7 @@ pub fn stop(state: &mut AppState) -> Vec<Effect> {
     };
     let running = playback.phase == DemoPhase::Running;
     state.demo = DemoStatus::Inactive;
-    state.info("Demo stopped");
+    state.info(state.tr("msg-demo-stopped", "Demo stopped"));
     leave_demo_mode(state);
     if running {
         run::cancel(state)
@@ -665,11 +696,11 @@ fn run_comment_step(state: &mut AppState, input: &str) {
             step_succeeded(state);
         }
         Some(Err(error)) => {
-            state.error(error.to_string());
+            state.error(localize::parse_error(state.lang(), &error));
             step_failed(state);
         }
         None => {
-            state.error("not a comment");
+            state.error(state.tr("msg-demo-not-comment", "not a comment"));
             step_failed(state);
         }
     }
@@ -682,12 +713,12 @@ fn step_expression(state: &mut AppState, input: &str) -> Option<Expr> {
         Ok(Input::Expr(expr)) => Some(expr),
         Ok(Input::Guess(_)) => {
             // The catalog rejects guesses; the check stays as a defense.
-            state.error("input must be an expression");
+            state.error(state.tr("msg-demo-not-expression", "input must be an expression"));
             step_failed(state);
             None
         }
         Err(error) => {
-            state.error(error.to_string());
+            state.error(localize::parse_error(state.lang(), &error));
             step_failed(state);
             None
         }
@@ -698,7 +729,7 @@ fn step_expression(state: &mut AppState, input: &str) -> Option<Expr> {
 fn append_step(state: &mut AppState, expr: Expr, input: String) -> Option<EntryId> {
     append_authored(state, expr, Some(input))
         .map_err(|error| {
-            state.error(error.to_string());
+            state.error(localize::parse_kind(state.lang(), &error));
             step_failed(state);
         })
         .ok()
@@ -742,11 +773,11 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     };
     let Some(spec) = registry.get(id.as_str()) else {
         // The catalog validates the id; the check stays as a defense.
-        state.error(format!("unknown command {id}"));
+        state.error(unknown_command(state, id.as_str()));
         step_failed(state);
         return Vec::new();
     };
-    if let Some(refusal) = refusal_message(&spec.name, spec.applies_to, true, Some(&expr)) {
+    if let Some(refusal) = refusal_message(state.lang(), spec, true, Some(&expr)) {
         state.error(refusal);
         step_failed(state);
         return Vec::new();
@@ -762,7 +793,7 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let mut args = default_args(spec, &expr);
     args.extend(explicit);
     let Some(effects) = apply_command(state, spec, expr, Some(entry), None, args, None) else {
-        not_available(state, &spec.name);
+        not_available(state, spec.title());
         step_failed(state);
         return Vec::new();
     };
@@ -814,7 +845,7 @@ fn advance(state: &mut AppState, registry: &Registry, automatic: bool) -> Vec<Ef
 /// (`leave_demo_mode`); the entries remain.
 fn finish(state: &mut AppState) {
     state.demo = DemoStatus::Inactive;
-    state.info("Demo finished");
+    state.info(state.tr("msg-demo-finished", "Demo finished"));
     leave_demo_mode(state);
 }
 

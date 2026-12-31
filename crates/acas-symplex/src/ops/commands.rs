@@ -62,7 +62,7 @@ pub(crate) fn eval_solve(
         remarks.warnings.push(warning);
     }
     // The empty list already says that there is no solution.
-    if let Some(note) = output.note.filter(|note| note != NO_SOLUTIONS_NOTE) {
+    if let Some(note) = output.note.filter(|note| *note != NO_SOLUTIONS_NOTE) {
         remarks.notes.push(note);
     }
     Ok(Some(solutions_node(output.results)))

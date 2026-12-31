@@ -104,8 +104,9 @@ fn the_catalog_has_no_command_or_menu_message_left_over() {
 }
 
 #[test]
-fn messages_from_update_stay_english() {
+fn messages_from_update_are_translated() {
     let mut state = AppState::new();
+    state.system_lang = Lang::Es;
     update(
         &mut state,
         &spanish(),
@@ -117,7 +118,7 @@ fn messages_from_update_stay_english() {
         Action::Run(CommandId::new("form.submit")),
     );
     let text = state.status_text(&spanish());
-    assert!(text.starts_with("Simplify:"), "{text}");
+    assert!(text.starts_with("Simplificar:"), "{text}");
 }
 
 #[test]

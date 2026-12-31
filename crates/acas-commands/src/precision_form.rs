@@ -78,6 +78,7 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
         Some(None)
     } else {
         form::whole_field(
+            state.lang(),
             &mut form,
             "digits",
             i64::from(MIN_DIGITS),
@@ -96,11 +97,22 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
         .iter()
         .find(|(_, value, _)| *value == precision)
         .map_or("Exact", |(label, _, _)| *label);
+    let shown = state.tr(&form::choice_id(label), label);
     let digits_text = match digits {
-        Some(n) => format!("{n} digits"),
-        None => "default digits".to_string(),
+        Some(n) => acas_i18n::format_count_or(
+            state.lang(),
+            "msg-digits",
+            usize::try_from(n).unwrap_or(usize::MAX),
+            &[],
+            &format!("{n} digits"),
+        ),
+        None => state.tr("msg-default-digits", "default digits"),
     };
     form::close(state);
-    state.info(format!("Precision: {label}, {digits_text}"));
+    state.info(state.trf(
+        "msg-precision",
+        &[("precision", &shown), ("digits", &digits_text)],
+        &format!("Precision: {label}, {digits_text}"),
+    ));
     Vec::new()
 }

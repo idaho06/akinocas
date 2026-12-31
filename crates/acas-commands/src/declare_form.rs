@@ -34,6 +34,7 @@
 //! its canonical text as input — one undo step — highlighted, and the form closes back to the
 //! mode it came from (a dimensions form opens the components form instead, keeping the mode).
 
+use crate::localize;
 use acas_expr::build::{call, declare, define, list, matrix, sym};
 use acas_expr::names::{
     CONSTANTS, DECLARATION_DOMAINS, DECLARATION_INTERVALS, DECLARATION_RANGE, capitalize_first,
@@ -42,6 +43,7 @@ use acas_expr::names::{
 use acas_expr::parser::{InputMode, ParseContext, parse};
 use acas_expr::relation::is_relation_or_chain;
 use acas_expr::{Expr, print_canonical};
+use acas_i18n::Lang;
 
 use crate::defaults::preferred_variable;
 use crate::effect::Effect;
@@ -238,7 +240,13 @@ fn edit_variable_name(state: &mut AppState, index: usize) {
 /// interval)` is appended.
 fn submit_variable(state: &mut AppState, spec: &CommandSpec, mut form: FormState) -> Vec<Effect> {
     let ctx = state.session.parse_context();
-    let Some(name) = checked_name(state, &mut form, "name", false, "a variable name") else {
+    let Some(name) = checked_name(
+        state,
+        &mut form,
+        "name",
+        false,
+        &state.tr("msg-variable-name", "a variable name"),
+    ) else {
         return form::refuse_submit(state, spec, form);
     };
     let domain = form::field_text(&form, "domain");
@@ -246,14 +254,22 @@ fn submit_variable(state: &mut AppState, spec: &CommandSpec, mut form: FormState
         match parse(&form::field_text(&form, "value"), &ctx) {
             Ok(value) => define(sym(&name), value),
             Err(_) => {
-                set_error(&mut form, "value", "an expression");
+                set_error(
+                    &mut form,
+                    "value",
+                    &state.tr("msg-an-expression", "an expression"),
+                );
                 return form::refuse_submit(state, spec, form);
             }
         }
     } else {
         let interval = form::field_text(&form, "interval");
         if domain == "Complex" && interval != "All" {
-            set_error(&mut form, "interval", "Complex takes no interval");
+            set_error(
+                &mut form,
+                "interval",
+                &state.tr("msg-complex-no-interval", "Complex takes no interval"),
+            );
             return form::refuse_submit(state, spec, form);
         }
         if interval == "Range" {
@@ -262,7 +278,11 @@ fn submit_variable(state: &mut AppState, spec: &CommandSpec, mut form: FormState
             match parse_declaration(&name, &domain, &bounds, &ctx) {
                 Some(expr) => expr,
                 None => {
-                    set_error(&mut form, "bounds", "an interval like (1, inf)");
+                    set_error(
+                        &mut form,
+                        "bounds",
+                        &state.tr("msg-interval-example", "an interval like (1, inf)"),
+                    );
                     return form::refuse_submit(state, spec, form);
                 }
             }
@@ -298,19 +318,33 @@ fn open_function(state: &mut AppState) {
 /// expression`); the definition `f(x, y) := body` is appended as one undo step, highlighted, and
 /// the form closes.
 fn submit_function(state: &mut AppState, spec: &CommandSpec, mut form: FormState) -> Vec<Effect> {
-    let Some(name) = checked_name(state, &mut form, "name", true, "a function name") else {
+    let Some(name) = checked_name(
+        state,
+        &mut form,
+        "name",
+        true,
+        &state.tr("msg-function-name", "a function name"),
+    ) else {
         return form::refuse_submit(state, spec, form);
     };
     let params_text = form::field_text(&form, "params");
     let Some(params) = form::parse_syms(&params_text, &word_ctx(state)) else {
-        set_error(&mut form, "params", "variable names separated by commas");
+        set_error(
+            &mut form,
+            "params",
+            &state.tr("msg-variable-names", "variable names separated by commas"),
+        );
         return form::refuse_submit(state, spec, form);
     };
     let mut sorted = params.clone();
     sorted.sort();
     sorted.dedup();
     if params.is_empty() {
-        set_error(&mut form, "params", "at least one parameter");
+        set_error(
+            &mut form,
+            "params",
+            &state.tr("msg-one-parameter", "at least one parameter"),
+        );
         return form::refuse_submit(state, spec, form);
     }
     if sorted.len() != params.len()
@@ -321,7 +355,10 @@ fn submit_function(state: &mut AppState, spec: &CommandSpec, mut form: FormState
         set_error(
             &mut form,
             "params",
-            "distinct variable names separated by commas",
+            &state.tr(
+                "msg-distinct-variables",
+                "distinct variable names separated by commas",
+            ),
         );
         return form::refuse_submit(state, spec, form);
     }
@@ -329,7 +366,11 @@ fn submit_function(state: &mut AppState, spec: &CommandSpec, mut form: FormState
     let body = match parse(&form::field_text(&form, "body"), &ctx) {
         Ok(body) => body,
         Err(_) => {
-            set_error(&mut form, "body", "an expression");
+            set_error(
+                &mut form,
+                "body",
+                &state.tr("msg-an-expression", "an expression"),
+            );
             return form::refuse_submit(state, spec, form);
         }
     };
@@ -373,7 +414,13 @@ fn submit_size(
     if is_components_form(&form) {
         return submit_components(state, spec, form, grid);
     }
-    let Some(name) = checked_name(state, &mut form, "name", false, "a variable name") else {
+    let Some(name) = checked_name(
+        state,
+        &mut form,
+        "name",
+        false,
+        &state.tr("msg-variable-name", "a variable name"),
+    ) else {
         return form::refuse_submit(state, spec, form);
     };
     let (_, min, max) = grid.dim_range();
@@ -381,11 +428,11 @@ fn submit_size(
         Grid::Vector => ("size", None),
         Grid::Matrix => ("rows", Some("cols")),
     };
-    let Some(rows) = checked_int(&mut form, rows_field, min, max) else {
+    let Some(rows) = checked_int(state.lang(), &mut form, rows_field, min, max) else {
         return form::refuse_submit(state, spec, form);
     };
     let cols = match cols_field {
-        Some(field) => match checked_int(&mut form, field, min, max) {
+        Some(field) => match checked_int(state.lang(), &mut form, field, min, max) {
             Some(cols) => Some(cols),
             None => return form::refuse_submit(state, spec, form),
         },
@@ -409,7 +456,13 @@ fn submit_components(
     mut form: FormState,
     grid: Grid,
 ) -> Vec<Effect> {
-    let Some(name) = checked_name(state, &mut form, "name", false, "a variable name") else {
+    let Some(name) = checked_name(
+        state,
+        &mut form,
+        "name",
+        false,
+        &state.tr("msg-variable-name", "a variable name"),
+    ) else {
         return form::refuse_submit(state, spec, form);
     };
     let ctx = state.session.parse_context();
@@ -427,7 +480,14 @@ fn submit_components(
         match parse(text.trim(), &ctx) {
             Ok(expr) if matches!(grid, Grid::Matrix) && is_relation_or_chain(&expr) => {
                 let field_name = form.fields[index].name.clone();
-                set_error(&mut form, &field_name, "an expression, not a relation");
+                set_error(
+                    &mut form,
+                    &field_name,
+                    &state.tr(
+                        "msg-expression-not-relation",
+                        "an expression, not a relation",
+                    ),
+                );
                 return form::refuse_submit(state, spec, form);
             }
             Ok(expr) => match grid {
@@ -441,7 +501,11 @@ fn submit_components(
             },
             Err(_) => {
                 let field_name = form.fields[index].name.clone();
-                set_error(&mut form, &field_name, "an expression");
+                set_error(
+                    &mut form,
+                    &field_name,
+                    &state.tr("msg-an-expression", "an expression"),
+                );
                 return form::refuse_submit(state, spec, form);
             }
         }
@@ -546,8 +610,8 @@ fn preferred_name(state: &AppState) -> String {
 
 /// The integer field `name`'s value within `min..=max`, as `usize`; on a bad text its error is
 /// set (see [`form::parse_int`]) and `None` is returned.
-fn checked_int(form: &mut FormState, name: &str, min: i64, max: i64) -> Option<usize> {
-    match form::parse_int(&form::field_text(form, name), min, max) {
+fn checked_int(lang: Lang, form: &mut FormState, name: &str, min: i64, max: i64) -> Option<usize> {
+    match form::parse_int(lang, &form::field_text(form, name), min, max) {
         Ok(value) => usize::try_from(value).ok(),
         Err(message) => {
             set_error(form, name, &message);
@@ -563,7 +627,7 @@ fn checked_name(
     form: &mut FormState,
     field: &str,
     reject_builtin: bool,
-    error: &'static str,
+    error: &str,
 ) -> Option<String> {
     match checked_name_text(state, &form::field_text(form, field), reject_builtin) {
         Ok(name) => Some(name),
@@ -611,7 +675,12 @@ pub(crate) fn checked_name_text(
 fn append(state: &mut AppState, expr: Expr) {
     let input = print_canonical(&expr);
     if let Err(error) = append_authored(state, expr, Some(input)) {
-        state.error(format!("Declare: {error}"));
+        let error = localize::parse_kind(state.lang(), &error);
+        state.error(state.trf(
+            "msg-declare-failed",
+            &[("error", &error)],
+            &format!("Declare: {error}"),
+        ));
     }
 }
 

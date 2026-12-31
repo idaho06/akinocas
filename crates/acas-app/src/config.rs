@@ -12,11 +12,12 @@
 //!   `acas_session::write_atomic`; an error is returned as its message.
 //! - Tests use [`ConfigDir::at`] with a temporary directory; no test touches the real one.
 
+use acas_i18n::{Lang, Text};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use acas_commands::{Preferences, Registry};
-use acas_keys::KeyMap;
+use acas_commands::{CommandId, Mode, Preferences, Registry, key_issue, preferences_issue};
+use acas_keys::{ChordError, KeyMap, KeymapIssue};
 use acas_render::MathFont;
 
 /// The preferences file's name.
@@ -84,22 +85,38 @@ impl ConfigDir {
 
     /// Reads the preferences file (see the module docs).
     pub fn load_preferences(&self) -> (Preferences, Vec<String>) {
+        let (prefs, issues) = self.read_preferences();
+        (prefs, issues.into_iter().map(String::from).collect())
+    }
+
+    /// [`Self::load_preferences`] with the issues in the language the preferences ask for,
+    /// `system` standing for the `auto` one.
+    pub(crate) fn load_preferences_for(&self, system: Lang) -> (Preferences, Vec<String>) {
+        let (prefs, issues) = self.read_preferences();
+        let lang = prefs.language.resolve(system);
+        (
+            prefs,
+            issues.iter().map(|issue| issue.render(lang)).collect(),
+        )
+    }
+
+    fn read_preferences(&self) -> (Preferences, Vec<Text>) {
         let text = match self.read(PREFERENCES) {
             Some(Ok(text)) => text,
             None => return (Preferences::default(), Vec::new()),
             Some(Err(error)) => {
                 return (
                     Preferences::default(),
-                    vec![format!("preferences: {error}")],
+                    vec![preferences_issue(error.to_string())],
                 );
             }
         };
-        let (mut prefs, mut issues) = Preferences::from_toml(&text);
+        let (mut prefs, mut issues) = Preferences::read_toml(&text);
         if MathFont::by_name(&prefs.math_font).is_none() {
-            issues.push(format!(
-                "preferences: math_font: unknown font {:?}",
-                prefs.math_font
-            ));
+            let font = format!("{:?}", prefs.math_font);
+            let unknown = Text::new("msg-pref-unknown-font", format!("unknown font {font}"))
+                .arg("value", font);
+            issues.push(key_issue("math_font", unknown));
             prefs.math_font = Preferences::default().math_font;
         }
         (prefs, issues)
@@ -112,6 +129,11 @@ impl ConfigDir {
 
     /// Reads the key map file over `registry`'s default keys (see the module docs).
     pub fn load_keymap(&self, registry: &Registry) -> (KeyMap, Vec<String>) {
+        self.load_keymap_in(registry, Lang::En)
+    }
+
+    /// [`Self::load_keymap`] with the issues in `lang`.
+    pub(crate) fn load_keymap_in(&self, registry: &Registry, lang: Lang) -> (KeyMap, Vec<String>) {
         let Some(Ok(text)) = self.read(KEYMAP) else {
             return (KeyMap::defaults(registry), Vec::new());
         };
@@ -120,7 +142,7 @@ impl ConfigDir {
             keymap,
             issues
                 .iter()
-                .map(|issue| format!("keymap: {issue}"))
+                .map(|issue| keymap_issue(lang, issue))
                 .collect(),
         )
     }
@@ -152,5 +174,106 @@ impl ConfigDir {
         table.insert("files".to_owned(), toml::Value::Array(files));
         let text = toml::to_string(&table).map_err(|error| error.to_string())?;
         self.write(RECENT, &text)
+    }
+}
+
+/// `keymap: <issue>` in `lang`.
+fn keymap_issue(lang: Lang, issue: &KeymapIssue) -> String {
+    let english = issue.to_string();
+    let reason = match issue {
+        KeymapIssue::NotToml(detail) => {
+            acas_i18n::format_or(lang, "msg-keymap-not-toml", &[("detail", detail)], &english)
+        }
+        KeymapIssue::UnknownCommand(id) => {
+            acas_i18n::format_or(lang, "msg-keymap-unknown-command", &[("id", id)], &english)
+        }
+        KeymapIssue::BadValue(id) => {
+            acas_i18n::format_or(lang, "msg-keymap-bad-value", &[("id", id)], &english)
+        }
+        KeymapIssue::BadChord {
+            command,
+            keys,
+            error,
+        } => {
+            let error = chord_error(lang, error);
+            acas_i18n::format_or(
+                lang,
+                "msg-keymap-bad-chord",
+                &[("command", command), ("keys", keys), ("error", &error)],
+                &english,
+            )
+        }
+        KeymapIssue::Conflict {
+            mode,
+            keys,
+            kept,
+            dropped,
+        } => conflict(
+            lang,
+            "msg-keymap-conflict",
+            *mode,
+            keys,
+            kept,
+            dropped,
+            &english,
+        ),
+        KeymapIssue::PrefixConflict {
+            mode,
+            keys,
+            kept,
+            dropped,
+        } => conflict(
+            lang,
+            "msg-keymap-prefix-conflict",
+            *mode,
+            keys,
+            kept,
+            dropped,
+            &english,
+        ),
+    };
+    acas_i18n::format_or(
+        lang,
+        "msg-keymap-issue",
+        &[("reason", &reason)],
+        &format!("keymap: {reason}"),
+    )
+}
+
+/// The message `id` about two commands that want the keys `keys` in `mode`.
+fn conflict(
+    lang: Lang,
+    id: &str,
+    mode: Mode,
+    keys: &str,
+    kept: &CommandId,
+    dropped: &CommandId,
+    english: &str,
+) -> String {
+    let mode = mode.name_in(lang);
+    acas_i18n::format_or(
+        lang,
+        id,
+        &[
+            ("mode", &mode),
+            ("keys", keys),
+            ("kept", kept.as_str()),
+            ("dropped", dropped.as_str()),
+        ],
+        english,
+    )
+}
+
+/// Why a key's text does not parse, in `lang`.
+fn chord_error(lang: Lang, error: &ChordError) -> String {
+    let english = error.to_string();
+    match error {
+        ChordError::Empty => acas_i18n::text_or(lang, "msg-chord-empty", &english),
+        ChordError::UnknownModifier(name) => {
+            acas_i18n::format_or(lang, "msg-chord-modifier", &[("name", name)], &english)
+        }
+        ChordError::UnknownKey(name) => {
+            acas_i18n::format_or(lang, "msg-chord-key", &[("name", name)], &english)
+        }
     }
 }

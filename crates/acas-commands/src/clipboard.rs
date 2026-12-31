@@ -19,7 +19,10 @@ use crate::state::AppState;
 /// `session.copy_text`.
 pub(crate) fn copy_session(state: &mut AppState) -> Vec<Effect> {
     if state.session.entries().is_empty() {
-        state.error("Copy session: the session is empty");
+        state.error(state.tr(
+            "msg-copy-session-empty",
+            "Copy session: the session is empty",
+        ));
         return Vec::new();
     }
     let lines: Vec<String> = state
@@ -37,11 +40,14 @@ pub(crate) fn copy_session(state: &mut AppState) -> Vec<Effect> {
 /// `plot.copy_image`.
 pub(crate) fn copy_plot(state: &mut AppState) -> Vec<Effect> {
     if state.session.curves().is_empty() {
-        state.error("Copy plot: nothing to copy");
+        state.error(state.tr("msg-copy-plot-nothing", "Copy plot: nothing to copy"));
         return Vec::new();
     }
     if state.session.pane() == PanePlace::Hidden {
-        state.error("Copy plot: show the plot pane first");
+        state.error(state.tr(
+            "msg-copy-plot-hidden",
+            "Copy plot: show the plot pane first",
+        ));
         return Vec::new();
     }
     vec![Effect::CopyPlotImage]

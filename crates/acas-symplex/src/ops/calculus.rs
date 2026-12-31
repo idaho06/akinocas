@@ -4,6 +4,7 @@
 //! drops the unreachable cases of a `piecewise` call in its default value (see
 //! [`super::piecewise::collapse_repeated_default`]); every other node passes through unchanged.
 
+use acas_i18n::Text;
 use std::collections::BTreeSet;
 
 use acas_engine::{EngineError, EvalSettings, VarDomain};
@@ -45,7 +46,7 @@ use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 pub(crate) fn eval(
     expr: Expr,
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     // The children are already walked, so a sum or product in the default value has become
     // the conditional piecewise of [`eval_sum_or_product`] by now.
@@ -92,7 +93,7 @@ fn eval_elementwise(
     head: &Head,
     children: &[Expr],
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     let Some(Expr::Node(body_head, elements)) = children.first() else {
         return Ok(node.clone());
@@ -137,10 +138,16 @@ fn command_name(head: &Head) -> &'static str {
 /// `diff: element 1: <m>`. Only a plain element's error reaches this — a nested list's error
 /// already names the innermost element — and every other error kind passes through unchanged.
 fn element_error(name: &str, index: usize, error: EngineError) -> EngineError {
-    let prefix = format!("{name}: element {index}: ");
+    let named = |detail: Text| {
+        let english = format!("{name}: element {index}: {detail}");
+        Text::new("msg-engine-element", english)
+            .arg("name", name)
+            .arg("index", index.to_string())
+            .arg("detail", detail)
+    };
     match error {
-        EngineError::Unsupported(m) => EngineError::Unsupported(format!("{prefix}{m}")),
-        EngineError::Math(m) => EngineError::Math(format!("{prefix}{m}")),
+        EngineError::Unsupported(m) => EngineError::Unsupported(named(m)),
+        EngineError::Math(m) => EngineError::Math(named(m)),
         other => other,
     }
 }
@@ -155,7 +162,7 @@ fn eval_diff(
     node: &Expr,
     children: &[Expr],
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     let [body, var, order] = children else {
         return Ok(node.clone());
@@ -220,7 +227,7 @@ fn order_above_cap() -> EngineError {
 fn eval_integral(
     node: &Expr,
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     let Expr::Node(Head::Integral, children) = node else {
         return Ok(node.clone());
@@ -277,7 +284,7 @@ fn eval_integral(
                     return Ok(expr);
                 }
                 if let Some(answer) = fallback(body, var, lo, hi, settings)? {
-                    warnings.push(FALLBACK_WARNING.to_owned());
+                    warnings.push(Text::new("msg-engine-fallback", FALLBACK_WARNING));
                     return Ok(answer);
                 }
                 if let Some(answer) = shifted_answer(node, body, var, settings)? {
@@ -1028,7 +1035,7 @@ pub(crate) fn waiting_binder(
     asked: &Expr,
     walked: &Expr,
     settings: &EvalSettings,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Text>,
 ) -> Result<Option<IndexCall>, EngineError> {
     let Expr::Node(head, children) = walked else {
         return Ok(None);

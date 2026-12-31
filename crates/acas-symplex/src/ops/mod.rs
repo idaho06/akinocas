@@ -59,6 +59,7 @@ pub(crate) mod trig;
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::{Expr, Head};
+use acas_i18n::Text;
 
 /// `expr` with the value of every node the engine's tree cannot hold, children first: the matrix
 /// pass on each node and, with `calculus`, the calculus pass before it, which collects its
@@ -69,12 +70,12 @@ use acas_expr::{Expr, Head};
 pub(crate) fn evaluate_operands(
     expr: &Expr,
     settings: &EvalSettings,
-    mut calculus: Option<&mut Vec<String>>,
+    mut calculus: Option<&mut Vec<Text>>,
 ) -> Result<Expr, EngineError> {
     fn go(
         expr: &Expr,
         settings: &EvalSettings,
-        calculus: &mut Option<&mut Vec<String>>,
+        calculus: &mut Option<&mut Vec<Text>>,
     ) -> Result<Expr, EngineError> {
         if let Some(decided) = calculus::index_call(expr, settings) {
             return decide(expr, decided, settings, calculus);
@@ -99,7 +100,7 @@ pub(crate) fn evaluate_operands(
         expr: &Expr,
         decided: calculus::IndexCall,
         settings: &EvalSettings,
-        calculus: &mut Option<&mut Vec<String>>,
+        calculus: &mut Option<&mut Vec<Text>>,
     ) -> Result<Expr, EngineError> {
         match decided.combine(|term| go(term, settings, calculus))? {
             Some(combined) => passes(combined, settings, calculus),
@@ -110,7 +111,7 @@ pub(crate) fn evaluate_operands(
     fn passes(
         node: Expr,
         settings: &EvalSettings,
-        calculus: &mut Option<&mut Vec<String>>,
+        calculus: &mut Option<&mut Vec<Text>>,
     ) -> Result<Expr, EngineError> {
         // A leaf keeps its form: the passes run on nodes only.
         let Expr::Node(..) = &node else {

@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use acas_commands::export::PlotFormat;
+use acas_commands::localize;
 use acas_commands::{
     Action, AppState, CommandId, DemoStatus, Effect, FilePurpose, FormField, Lang, McpReply,
     McpRequest, McpRequestKind, Menu, MessageKind, Mode, Preferences, Registry, ReplyTx, Theme,
@@ -271,8 +272,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// the menus take the preferences' language, and every issue found shows in the status
     /// line, joined by `; `. `SaveRecent` writes the recent-files file.
     pub fn with_config(mut self, config: crate::config::ConfigDir) -> Self {
-        let (prefs, mut issues) = config.load_preferences();
-        let (keymap, keymap_issues) = config.load_keymap(&self.registry);
+        let (prefs, mut issues) = config.load_preferences_for(self.state.system_lang);
+        let lang = prefs.language.resolve(self.state.system_lang);
+        let (keymap, keymap_issues) = config.load_keymap_in(&self.registry, lang);
         issues.extend(keymap_issues);
         self.state.prefs = prefs.clone();
         self.state.session = prefs.new_session();
@@ -292,8 +294,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
 
     /// The app with the operating system's locale: the state's system language is the
     /// locale's ([`Lang::from_locale`]), which the `Auto` language preference follows —
-    /// `None`, no locale known, is English. It sets no preference, so its order relative to
-    /// [`Self::with_config`] does not matter.
+    /// `None`, no locale known, is English. Call it before [`Self::with_config`], whose issues
+    /// are written in the language it resolves to.
     pub fn with_system_locale(mut self, locale: Option<&str>) -> Self {
         self.state.system_lang = Lang::from_locale(locale);
         self.apply_language();
@@ -329,7 +331,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     }
                     self.font = loaded;
                 }
-                Err(error) => issues.push(format!("preferences: math_font: {error}")),
+                Err(error) => {
+                    let detail = acas_i18n::Text::plain(error.to_string());
+                    let issue = acas_commands::key_issue("math_font", detail);
+                    issues.push(issue.render(self.state.lang()));
+                }
             }
         }
     }
@@ -425,7 +431,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 && let Action::FileRead(_, text) = &answer
                 && let Err(error) = Session::from_json(text)
             {
-                answer = Action::Notice(MessageKind::Error, format!("Open: {error}"));
+                let refusal = localize::open_failed(self.state.lang(), &error);
+                answer = Action::Notice(MessageKind::Error, refusal);
             }
             self.dispatch(ctx, answer);
         }
@@ -830,7 +837,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     if let Err(error) = self.config.save_recent(&recent) {
                         follow_ups.push(Action::Notice(
                             MessageKind::Error,
-                            format!("recent files: {error}"),
+                            acas_i18n::format_or(
+                                self.state.lang(),
+                                "msg-recent-failed",
+                                &[("reason", &error)],
+                                &format!("recent files: {error}"),
+                            ),
                         ));
                     }
                 }
@@ -842,7 +854,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     self.apply_font(&prefs, &mut issues);
                     self.apply_language();
                     if let Err(error) = self.config.save_preferences(&prefs) {
-                        issues.push(format!("preferences: {error}"));
+                        let issue = acas_commands::preferences_issue(error);
+                        issues.push(issue.render(self.state.lang()));
                     }
                     if !issues.is_empty() {
                         follow_ups.push(Action::Notice(MessageKind::Error, issues.join("; ")));
@@ -968,11 +981,19 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 Some((ShotTarget::Png(path), _)) => Action::FileFailed(
                     FilePurpose::ExportPlot,
                     path,
-                    "the plot pane is hidden".into(),
+                    acas_i18n::text_or(
+                        self.state.lang(),
+                        "msg-pane-hidden",
+                        "the plot pane is hidden",
+                    ),
                 ),
                 Some((ShotTarget::Clipboard, _)) => Action::Notice(
                     MessageKind::Error,
-                    "Copy plot: the plot pane is hidden".into(),
+                    acas_i18n::text_or(
+                        self.state.lang(),
+                        "msg-copy-plot-pane-hidden",
+                        "Copy plot: the plot pane is hidden",
+                    ),
                 ),
                 _ => return,
             };
@@ -1010,7 +1031,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 ctx.copy_image(image.region(&rect, Some(ppp)));
                 self.dispatch(
                     ctx,
-                    Action::Notice(MessageKind::Info, "Copied the plot".into()),
+                    Action::Notice(
+                        MessageKind::Info,
+                        acas_i18n::text_or(self.state.lang(), "msg-copied-plot", "Copied the plot"),
+                    ),
                 );
             }
             ShotTarget::Mcp { target, reply } => match rect {

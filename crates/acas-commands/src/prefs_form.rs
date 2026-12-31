@@ -23,6 +23,7 @@
 //! said and [`crate::Effect::SavePreferences`] is returned. The session itself does not change
 //!: the session defaults apply to the next New.
 
+use acas_i18n::Lang;
 use std::ops::RangeInclusive;
 
 use acas_expr::names::capitalize_first;
@@ -114,9 +115,10 @@ pub(crate) fn open(state: &mut AppState) {
 /// and apply them. The session itself does not change: the session defaults apply
 /// to the next New.
 pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormState) -> Vec<Effect> {
-    let digits = int_value(&mut form, "approximate_digits");
-    let math_size = int_value(&mut form, "math_size");
-    let time_limit = int_value(&mut form, "time_limit_seconds");
+    let lang = state.lang();
+    let digits = int_value(lang, &mut form, "approximate_digits");
+    let math_size = int_value(lang, &mut form, "math_size");
+    let time_limit = int_value(lang, &mut form, "time_limit_seconds");
     let (Some(digits), Some(math_size), Some(time_limit)) = (digits, math_size, time_limit) else {
         return form::refuse_submit(state, spec, form);
     };
@@ -146,7 +148,7 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
     prefs.simplify_first = form::field_text(&form, "simplify_first") == "Yes";
     state.prefs = prefs.clone();
     form::close(state);
-    state.info("Preferences saved");
+    state.info(state.tr("msg-prefs-saved", "Preferences saved"));
     vec![Effect::SavePreferences(prefs)]
 }
 
@@ -204,14 +206,14 @@ fn int_field(name: &str, label: &str, value: i64, range: RangeInclusive<i64>) ->
 /// kind's range — `Some(value)` — or `None` with the field's error set to
 /// `a whole number from <min> to <max>`, when the field is missing or its text is not a whole
 /// number in range.
-fn int_value(form: &mut FormState, name: &str) -> Option<i64> {
+fn int_value(lang: Lang, form: &mut FormState, name: &str) -> Option<i64> {
     let index = form.fields.iter().position(|f| f.name == name)?;
     let field = &mut form.fields[index];
     let FieldKind::Arg(ArgKind::Int { min, max, .. }) = &field.kind else {
         return None;
     };
     let (min, max) = (*min, *max);
-    match form::parse_int(&field.text, min, max) {
+    match form::parse_int(lang, &field.text, min, max) {
         Ok(value) => Some(value),
         Err(message) => {
             field.error = Some(message);
@@ -275,6 +277,6 @@ pub(crate) fn submit_reset(state: &mut AppState, form: &FormState) -> Vec<Effect
         return Vec::new();
     }
     state.prefs = Preferences::default();
-    state.info("Preferences reset");
+    state.info(state.tr("msg-prefs-reset", "Preferences reset"));
     vec![Effect::SavePreferences(Preferences::default())]
 }

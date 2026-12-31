@@ -9,6 +9,7 @@
 use acas_engine::{EngineError, EngineOutput, EngineResponse, EvalSettings};
 use acas_expr::build::{div, func, mul, node, sym};
 use acas_expr::{Expr, Head, Name};
+use acas_i18n::Text;
 use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::context::Context;
@@ -64,11 +65,11 @@ pub(crate) enum SetPieces {
     /// The interval pieces of the set, ascending, and the warning that goes with them —
     /// `None` when the declared range was cut into the answer, the could-not-check warning
     /// when the range could not be applied and the set's own intervals stand.
-    Pieces(Vec<Interval<Ex>>, Option<String>),
+    Pieces(Vec<Interval<Ex>>, Option<Text>),
     /// The set has unevaluated parts or is not an interval union (a `ConditionSet`, an
     /// `ImageSet`), so no pieces can be drawn from it; the warning a fallback answer
     /// carries.
-    Unevaluated(Option<String>),
+    Unevaluated(Option<Text>),
 }
 
 /// The pieces of a solution set cut by the declared range of the unknown (see
@@ -201,7 +202,7 @@ pub(crate) fn piece_entry(
 pub(crate) fn pieces_answer(
     unknown: &str,
     pieces: &[Interval<Ex>],
-    warning: Option<String>,
+    warning: Option<Text>,
     ctx: &Context,
 ) -> EngineResponse {
     if pieces.is_empty() {
@@ -232,7 +233,7 @@ fn linear_or_echo(
     var: &Ex,
     unknown: &str,
     head: Head,
-    warning: Option<String>,
+    warning: Option<Text>,
 ) -> EngineResponse {
     let Some(entry) = linear_entry(f, var, unknown, head)? else {
         return echo(expr);

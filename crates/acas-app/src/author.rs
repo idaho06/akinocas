@@ -24,6 +24,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use acas_commands::CommandId;
+use acas_commands::localize;
 use acas_expr::parser::{Input, parse_input};
 use acas_expr::{Expr, ParseError, diagnose, print_canonical};
 use acas_i18n::Lang;
@@ -54,6 +55,8 @@ pub(crate) fn hint(lang: Lang, editing: bool) -> String {
 /// The author line's fixed texts in the interface language: the field's hint and its
 /// accessible name.
 pub(crate) struct Texts {
+    /// The language of the preview's errors and warnings.
+    lang: Lang,
     /// The field's hint text in Author mode, `None` outside — the hint shows only there.
     hint: Option<String>,
     /// The field's accessible name, set in every mode.
@@ -65,6 +68,7 @@ impl Texts {
     /// `editing`, and the `app-author-line` message as the accessible name.
     pub(crate) fn new(lang: Lang, in_author_mode: bool, editing: bool) -> Self {
         Self {
+            lang,
             hint: in_author_mode.then(|| hint(lang, editing)),
             label: acas_i18n::text_or(lang, "app-author-line", "Author line"),
         }
@@ -109,7 +113,7 @@ pub(crate) fn show(
     painter: &mut FormulaPainter<'_>,
     ui: &mut egui::Ui,
 ) -> Output {
-    let Texts { hint, label } = texts;
+    let Texts { lang, hint, label } = texts;
     let mut text = author.to_string();
     let mut field = egui::TextEdit::singleline(&mut text)
         .id(author_id())
@@ -134,12 +138,14 @@ pub(crate) fn show(
         let entries_revision = session.entries_revision();
         if preview.as_ref().is_none_or(|cached| {
             cached.text != text
+                || cached.lang != lang
                 || cached.entries_revision != entries_revision
                 || cached.settings != *session.settings()
                 || cached.size != painter.size_bits()
         }) {
             *preview = Some(Preview::build(
                 &text,
+                lang,
                 entries_revision,
                 session.settings().clone(),
                 session,
@@ -168,7 +174,7 @@ pub(crate) fn show(
                             ui.label(print_canonical(expr));
                         }
                         (Err(err), _) => {
-                            show_error(ui, err);
+                            show_error(ui, lang, err);
                         }
                     }
                     // The warnings show under the preview only when the line parsed — a parse
@@ -200,7 +206,7 @@ pub(crate) fn show(
                     ui.label(job);
                 }
                 PreviewContent::EmptyComment => {}
-                PreviewContent::CommentError(err) => show_error(ui, err),
+                PreviewContent::CommentError(err) => show_error(ui, lang, err),
             }
         }
     }
@@ -212,10 +218,10 @@ pub(crate) fn show(
 
 /// Shows a failed line's error as the preview: the error's message and its hint, if it has
 /// one — what an expression that does not parse and a comment with a missing link preview as.
-fn show_error(ui: &mut egui::Ui, error: &ParseError) {
-    ui.label(error.kind.to_string());
+fn show_error(ui: &mut egui::Ui, lang: Lang, error: &ParseError) {
+    ui.label(localize::parse_kind(lang, &error.kind));
     if let Some(hint) = &error.hint {
-        ui.label(hint.to_string());
+        ui.label(localize::hint(lang, hint));
     }
 }
 
@@ -291,6 +297,8 @@ fn underline_span(
 pub(crate) struct Preview {
     /// The author text this preview was computed from.
     text: String,
+    /// The language its warnings are written in.
+    lang: Lang,
     /// The session's entries revision when this preview was computed — it moves on every
     /// entries change, so an edit that keeps the entry count still re-parses.
     entries_revision: u64,
@@ -345,6 +353,7 @@ impl Preview {
     /// warning when it parses and its call hint either way.
     fn build(
         author: &str,
+        lang: Lang,
         entries_revision: u64,
         settings: SessionSettings,
         session: &Session,
@@ -363,11 +372,11 @@ impl Preview {
                 let ctx = session.parse_context();
                 // The warnings are diagnosed only for a line that parses: a parse error shows
                 // its own message instead. The hint about the unknown calls shows either way.
-                let calls = acas_commands::library::call_warnings(&ctx, author, None);
+                let calls = acas_commands::library::call_warnings_in(lang, &ctx, author, None);
                 let diagnostics: Vec<String> = match &parsed {
                     Ok(_) => diagnose(author, &ctx)
                         .iter()
-                        .map(|d| d.to_string())
+                        .map(|d| localize::diagnostic(lang, &d.kind))
                         .chain(calls.product)
                         .collect(),
                     Err(_) => Vec::new(),
@@ -383,6 +392,7 @@ impl Preview {
         };
         Self {
             text: author.to_string(),
+            lang,
             entries_revision,
             settings,
             size: painter.size_bits(),

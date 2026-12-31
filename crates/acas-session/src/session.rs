@@ -515,9 +515,20 @@ impl Session {
     /// name, for example `Simplify(Differentiate(#1))`; any
     /// other `then` value is ignored.
     pub fn origin_text(&self, id: EntryId, name: impl Fn(&str) -> String) -> Option<String> {
+        self.origin_text_in(id, "typed", name)
+    }
+
+    /// [`Session::origin_text`] with `typed` as the word for what no command made, for an
+    /// interface in another language.
+    pub fn origin_text_in(
+        &self,
+        id: EntryId,
+        typed: &str,
+        name: impl Fn(&str) -> String,
+    ) -> Option<String> {
         let entry = self.get(id)?;
         match &entry.provenance {
-            Provenance::Authored => Some("typed".to_string()),
+            Provenance::Authored => Some(typed.to_string()),
             Provenance::Command {
                 command,
                 inputs,
@@ -527,7 +538,7 @@ impl Session {
             } => {
                 let command_name = name(command);
                 let inner = if inputs.is_empty() {
-                    format!("{command_name}(typed)")
+                    format!("{command_name}({typed})")
                 } else {
                     let primed = selection.is_some();
                     let inputs = inputs

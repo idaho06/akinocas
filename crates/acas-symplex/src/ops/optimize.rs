@@ -10,6 +10,7 @@
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{neg, sym, vector};
 use acas_expr::{Expr, Head};
+use acas_i18n::Text;
 use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 use symplex::linprog::{LpProblem, LpSolution, LpStatus, Q, qi};
@@ -24,7 +25,7 @@ use super::region::{
     MAX_CANDIDATE_CORNERS, binomial_exceeds, corner_entry, strict_feasible, strictness_program,
     strictness_verdict,
 };
-use super::solve::NO_SOLUTIONS_NOTE;
+use super::solve::no_solutions_note;
 
 /// The direction of an optimization call.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -72,9 +73,11 @@ pub(crate) fn eval(
     free.extend(free_names(&constraints));
     let unknowns: Vec<&str> = free.into_iter().collect();
     if unknowns.is_empty() {
-        return Err(EngineError::Unsupported(format!(
-            "{}: the objective and the constraints name no unknown",
-            direction.name()
+        let name = direction.name();
+        return Err(EngineError::Unsupported(text!(
+            "msg-engine-no-unknown",
+            "{name}: the objective and the constraints name no unknown",
+            name
         )));
     }
     let (coeffs, constant) =
@@ -111,10 +114,14 @@ fn objective_coeffs(
     let ex = to_ex(&ctx, objective)?;
     // One half-space read of the objective: `coeffs·x + constant >= 0` is its affine shape.
     let polytope = Polytope::from_exprs(&[ex], &vars).map_err(|error| match error {
-        SymplexError::InvalidArgument { .. } => EngineError::Unsupported(format!(
-            "{}: the objective must be linear in the unknowns with rational coefficients",
-            direction.name()
-        )),
+        SymplexError::InvalidArgument { .. } => {
+            let name = direction.name();
+            EngineError::Unsupported(text!(
+                "msg-engine-objective-linear",
+                "{name}: the objective must be linear in the unknowns with rational coefficients",
+                name
+            ))
+        }
         other => math(other),
     })?;
     let Some(halfspace) = polytope.halfspaces().first() else {
@@ -134,7 +141,7 @@ fn optimize(
     constraints: &[Constraint],
     unknowns: &[&str],
     direction: Direction,
-    notes: &mut Vec<String>,
+    notes: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     let n = unknowns.len();
     // The closed program: each half-space as a `>=` row, strict flags read later.
@@ -161,19 +168,18 @@ fn optimize(
     if status == LpStatus::Infeasible
         || constraints.iter().any(|c| c.strict) && !strict_feasible(constraints, n)?
     {
-        notes.push(NO_SOLUTIONS_NOTE.into());
+        notes.push(no_solutions_note());
         return Ok(vector(Vec::new()));
     }
     if status == LpStatus::Unbounded {
-        let (result, extremum) = match direction {
-            Direction::Maximize => (sym("inf"), "maximum"),
-            Direction::Minimize => (neg(sym("inf")), "minimum"),
+        let (result, id, extremum) = match direction {
+            Direction::Maximize => (sym("inf"), "msg-engine-no-maximum", "maximum"),
+            Direction::Minimize => (neg(sym("inf")), "msg-engine-no-minimum", "minimum"),
         };
         // A name meant as a parameter is an unknown too, and can be why there is no optimum.
-        notes.push(format!(
-            "the objective has no {extremum} over the region; unknowns: {}",
-            unknowns.join(", ")
-        ));
+        let names = unknowns.join(", ");
+        let english = format!("the objective has no {extremum} over the region; unknowns: {names}");
+        notes.push(Text::new(id, english).arg("names", names));
         return Ok(result);
     }
     if status == LpStatus::BudgetExhausted {
@@ -192,9 +198,7 @@ fn optimize(
     // The optimal face: the region cut by the objective equal to the value, as two
     // half-spaces. Its corners are the optimal corner points.
     if binomial_exceeds(constraints.len() + 2, n, MAX_CANDIDATE_CORNERS) {
-        return Err(EngineError::TooLarge(format!(
-            "more than {MAX_CANDIDATE_CORNERS} candidate corner points"
-        )));
+        return Err(super::region::too_many_corners());
     }
     let mut halfspaces: Vec<HalfSpace> = constraints
         .iter()
@@ -216,21 +220,25 @@ fn optimize(
     // optimum.
     let mut note = match (bounded, corners.len()) {
         (true, 0 | 1) => None,
-        (true, _) => Some("every point between them is optimal".to_string()),
-        (false, _) => {
-            Some("the optimal face is unbounded; other points are optimal too".to_string())
-        }
+        (true, _) => Some(text!(
+            "msg-engine-every-point",
+            "every point between them is optimal"
+        )),
+        (false, _) => Some(text!(
+            "msg-engine-face-unbounded",
+            "the optimal face is unbounded; other points are optimal too"
+        )),
     };
     // Strictness: the value is attained exactly when some point of the face satisfies every
     // strict constraint strictly.
     if constraints.iter().any(|c| c.strict)
         && !attained_on_face(constraints, coeffs, constant, &value, n)?
     {
-        let not_attained = "the optimum is not attained (the boundary is strict)".to_string();
-        note = Some(match note {
-            Some(existing) => format!("{existing}; {not_attained}"),
-            None => not_attained,
-        });
+        let not_attained = text!(
+            "msg-engine-not-attained",
+            "the optimum is not attained (the boundary is strict)"
+        );
+        note = Text::join(note.into_iter().chain([not_attained]), "; ");
     }
     if let Some(note) = note {
         notes.push(note);

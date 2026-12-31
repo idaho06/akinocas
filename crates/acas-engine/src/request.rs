@@ -3,6 +3,7 @@
 
 use crate::{Env, EvalOrder, EvalSettings, FactorAmount, SimplifyOptions};
 use acas_expr::{Expr, Name};
+use acas_i18n::{Lang, Text};
 use serde::{Deserialize, Serialize};
 
 /// One engine operation. Calculus and matrix expressions are
@@ -128,7 +129,7 @@ pub struct EngineRequest {
 pub enum EngineError {
     /// The engine cannot handle this input or operation.
     #[error("unsupported: {0}")]
-    Unsupported(String),
+    Unsupported(Text),
     /// The time limit ran out.
     #[error("time limit exceeded")]
     Timeout,
@@ -137,13 +138,34 @@ pub enum EngineError {
     Cancelled,
     /// A mathematical error, for example division by zero.
     #[error("math error: {0}")]
-    Math(String),
+    Math(Text),
     /// A bug or a crash in the engine.
     #[error("internal engine error: {0}")]
     Internal(String),
     /// The result is over the size or nesting cap.
     #[error("result too large: {0}")]
-    TooLarge(String),
+    TooLarge(Text),
+}
+
+impl EngineError {
+    /// The error as a text, for a note that names it.
+    pub fn text(&self) -> Text {
+        let english = self.to_string();
+        let (id, detail) = match self {
+            EngineError::Unsupported(detail) => ("msg-engine-unsupported", detail.clone()),
+            EngineError::Math(detail) => ("msg-engine-math", detail.clone()),
+            EngineError::TooLarge(detail) => ("msg-engine-too-large", detail.clone()),
+            EngineError::Internal(detail) => ("msg-engine-internal", Text::plain(detail)),
+            EngineError::Timeout => return Text::new("msg-engine-timeout", english),
+            EngineError::Cancelled => return Text::new("msg-engine-cancelled", english),
+        };
+        Text::new(id, english).arg("detail", detail)
+    }
+
+    /// The error in `lang`; [`Display`](std::fmt::Display) is the English one.
+    pub fn render(&self, lang: Lang) -> String {
+        self.text().render(lang)
+    }
 }
 
 /// The engine's results: one or more expressions (Solve gives one per solution, and none when
@@ -153,11 +175,11 @@ pub struct EngineOutput {
     /// The results, in order.
     pub results: Vec<Expr>,
     /// Status-line text, such as Check's reason or Solve's "No solutions found".
-    pub note: Option<String>,
+    pub note: Option<Text>,
     /// A status-line warning shown in the warning colour, for a result that holds under an
     /// assumption the user should know. Missing in older output text, it reads as `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub warning: Option<String>,
+    pub warning: Option<Text>,
 }
 
 /// The engine's answer: results, or an error.

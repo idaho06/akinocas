@@ -1,5 +1,6 @@
 //! `update()`: the app logic.
 
+use acas_i18n::Lang;
 use std::collections::BTreeMap;
 
 use acas_expr::parser::{Input, parse_input};
@@ -24,8 +25,9 @@ use crate::export;
 use crate::files;
 use crate::form;
 use crate::help::{self, HelpKind, HelpScroll};
-use crate::library::call_warnings;
+use crate::library::call_warnings_in;
 use crate::link;
+use crate::localize;
 use crate::mcp;
 use crate::menu::Setting;
 use crate::palette;
@@ -54,7 +56,7 @@ pub(crate) const BUSY_MESSAGE: &str = "computing… (Esc cancels)";
 /// a `plot.add` that needs the engine.
 pub(crate) fn refuse_if_busy(state: &mut AppState) -> bool {
     if state.busy() {
-        state.error(BUSY_MESSAGE);
+        state.error(state.tr("msg-busy", BUSY_MESSAGE));
         true
     } else {
         false
@@ -63,7 +65,11 @@ pub(crate) fn refuse_if_busy(state: &mut AppState) -> bool {
 
 /// Sets the message `<name>: not available yet` — the refusal for an unavailable command.
 pub(crate) fn not_available(state: &mut AppState, name: &str) {
-    state.error(format!("{name}: not available yet"));
+    state.error(state.trf(
+        "msg-not-available",
+        &[("name", name)],
+        &format!("{name}: not available yet"),
+    ));
 }
 
 /// Applies `action` to `state` and returns the effects for the runtime.
@@ -236,11 +242,11 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// and the plot commands), or is refused with [`not_available`].
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
-        state.error(format!("unknown command {}", id.as_str()));
+        state.error(unknown_command(state, id.as_str()));
         return Vec::new();
     };
     if !spec.available {
-        not_available(state, &spec.name);
+        not_available(state, spec.title());
         return Vec::new();
     }
     // Mode gating: a command runs only in the modes it is registered for —
@@ -249,7 +255,12 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
     // leaves Select ([`select::leave_if_select`]: any command → back to Home); a command
     // registered for Select itself keeps the selection.
     if !spec.runs_in(state.mode) {
-        state.error(format!("{}: not in {} mode", spec.name, state.mode.name()));
+        let mode = state.mode.name_in(state.lang());
+        state.error(state.trf(
+            "msg-not-in-mode",
+            &[("name", spec.title()), ("mode", &mode)],
+            &format!("{}: not in {mode} mode", spec.name),
+        ));
         return Vec::new();
     }
     if state.mode == Mode::Select && !spec.modes.contains(&Mode::Select) {
@@ -290,7 +301,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "nav.first" => navigate(state, Nav::First),
         "nav.last" => navigate(state, Nav::Last),
         "select.start" => return select::start(state),
-        "entry.activate" => return link::activate(state, &spec.name),
+        "entry.activate" => return link::activate(state, spec.title()),
         "link.next" => link::step(state, &spec.name, true),
         "link.prev" => link::step(state, &spec.name, false),
         "select.prev" => select::prev(state),
@@ -389,7 +400,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "declare.variable" | "declare.function" | "declare.vector" | "declare.matrix" => {
             declare_form::open(state, id.as_str())
         }
-        _ => not_available(state, &spec.name),
+        _ => not_available(state, spec.title()),
     }
     Vec::new()
 }
@@ -463,7 +474,9 @@ pub(crate) fn apply_command(
     // Only a node that binds an index is checked: any other command around an entry would
     // repeat the warnings of what that entry already holds.
     let parse_warning = match built.as_ref() {
-        Some(built) if binds_index(built) => merge_built_warnings(state, built, parse_warning),
+        Some(built) if binds_index(built) => {
+            merge_built_warnings(state, built, parse_warning, state.lang())
+        }
         _ => parse_warning,
     };
     let job_target = run::JobTarget {
@@ -483,7 +496,7 @@ pub(crate) fn apply_command(
             match build::as_reloaded(&built) {
                 Ok(built) => Some(run::run_built_then(state, spec, built, job_target)),
                 Err(error) => {
-                    run::refused(state, &spec.name, &job_target, &error);
+                    run::refused(state, spec.title(), &job_target, &error);
                     Some(Vec::new())
                 }
             }
@@ -494,7 +507,7 @@ pub(crate) fn apply_command(
                         state.warn(warning);
                     }
                 }
-                Err(error) => run::refused(state, &spec.name, &job_target, &error),
+                Err(error) => run::refused(state, spec.title(), &job_target, &error),
             }
             Some(Vec::new())
         }
@@ -540,7 +553,7 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
         return Vec::new();
     };
     let Some(spec) = registry.get(form.command.as_str()) else {
-        state.error(format!("unknown command {}", form.command.as_str()));
+        state.error(unknown_command(state, form.command.as_str()));
         form::close(state);
         return Vec::new();
     };
@@ -552,7 +565,7 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
     }
     let ctx = state.session.parse_context();
     let mut args = BTreeMap::new();
-    let fields_valid = form::collect_args(&mut form, &ctx, &mut args);
+    let fields_valid = form::collect_args(state.lang(), &mut form, &ctx, &mut args);
     let resolved = form::resolve_target(state, &mut form, &ctx, &mut args);
     let target = match (fields_valid, resolved) {
         (true, Some(target)) => target,
@@ -563,7 +576,10 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
         && form::has_field(&form, "value")
         && target.whole_on_part().is_none()
     {
-        form.fields[0].error = Some("a part's value applies to the highlighted entry".to_string());
+        form.fields[0].error = Some(state.tr(
+            "msg-part-highlighted",
+            "a part's value applies to the highlighted entry",
+        ));
         return form::refuse_submit(state, spec, form);
     }
     // Ctrl+Enter: unless the command is Simplify itself, the submit records
@@ -603,7 +619,7 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
     match apply_command(state, spec, expr, target.source(), selection, args, None) {
         Some(effects) => effects,
         None => {
-            not_available(state, &spec.name);
+            not_available(state, spec.title());
             Vec::new()
         }
     }
@@ -635,7 +651,7 @@ fn submit_app(state: &mut AppState, spec: &CommandSpec, form: form::FormState) -
         "plot.options" => plot::submit_options(state, spec, form),
         "plot.add" => plot::submit_range(state, spec, form),
         _ => {
-            not_available(state, &spec.name);
+            not_available(state, spec.title());
             form::close(state);
             Vec::new()
         }
@@ -652,7 +668,7 @@ fn applicability_refusal(state: &AppState, spec: &CommandSpec) -> Option<String>
     let expr = entry
         .and_then(|entry| entry.expr())
         .map(|expr| select::target_expr(expr, state.selection.as_ref()));
-    refusal_message(&spec.name, spec.applies_to, entry.is_some(), expr)
+    refusal_message(state.lang(), spec, entry.is_some(), expr)
 }
 
 /// The refusal message when `spec` does not apply to a submitted form's resolved `target`,
@@ -667,11 +683,10 @@ fn target_refusal(
     let has_entry = target
         .source()
         .is_some_and(|id| state.session.get(id).is_some());
-    refusal_message(&spec.name, spec.applies_to, has_entry, target.expr())
+    refusal_message(state.lang(), spec, has_entry, target.expr())
 }
 
-/// The refusal message when a command `name` with the applicability `applies_to` does not apply
-/// to a run with the source entry `has_entry` (the entry exists) and the expression `expr` the
+/// The refusal message in `lang` when the command `spec` does not apply to a run with the source entry `has_entry` (the entry exists) and the expression `expr` the
 /// command would run on, or `None` when it does (`Always` commands apply to anything):
 /// `<Name>: no entry highlighted` when there is neither an entry nor an expression, `<Name>: the
 /// entry is not a comment` when a comment is needed but the entry holds an expression,
@@ -680,16 +695,26 @@ fn target_refusal(
 /// `<Name>: not a relation` when a relation is needed but `expr` is not an
 /// `Expr::Node(head, _)` with `head.is_relation()`.
 pub(crate) fn refusal_message(
-    name: &str,
-    applies_to: Applicability,
+    lang: Lang,
+    spec: &CommandSpec,
     has_entry: bool,
     expr: Option<&Expr>,
 ) -> Option<String> {
+    let applies_to = spec.applies_to;
     if applies_to == Applicability::Always {
         return None;
     }
+    let name = spec.title();
+    let refusal = |id: &str, reason: &str| {
+        Some(acas_i18n::format_or(
+            lang,
+            id,
+            &[("name", name)],
+            &format!("{name}: {reason}"),
+        ))
+    };
     if !has_entry && expr.is_none() {
-        return Some(format!("{name}: no entry highlighted"));
+        return refusal("msg-no-entry-highlighted", "no entry highlighted");
     }
     if applies_to == Applicability::NeedsEntry && has_entry {
         return None;
@@ -700,21 +725,30 @@ pub(crate) fn refusal_message(
         return if has_entry && expr.is_none() {
             None
         } else {
-            Some(format!("{name}: the entry is not a comment"))
+            refusal("msg-not-a-comment", "the entry is not a comment")
         };
     }
     let Some(expr) = expr else {
-        return Some(format!("{name}: the entry is a comment"));
+        return refusal("msg-is-a-comment", "the entry is a comment");
     };
     if matches!(expr, Expr::Node(Head::Declare, _)) {
-        return Some(format!("{name}: a declaration has no value"));
+        return refusal("msg-declaration-no-value", "a declaration has no value");
     }
     if applies_to == Applicability::NeedsRelation
         && !matches!(expr, Expr::Node(head, _) if head.is_relation())
     {
-        return Some(format!("{name}: not a relation"));
+        return refusal("msg-not-a-relation", "not a relation");
     }
     None
+}
+
+/// The message for a command id the registry does not know.
+pub(crate) fn unknown_command(state: &AppState, id: &str) -> String {
+    state.trf(
+        "msg-unknown-command",
+        &[("id", id)],
+        &format!("unknown command {id}"),
+    )
 }
 
 // ---------------------------------------------------------------- the author line
@@ -911,15 +945,28 @@ fn accept_edit(state: &mut AppState, id: EntryId) {
         Some(Ok(stored)) if !stored.is_empty() => {
             match state.session.edit_comment(id, stored) {
                 Ok(()) => state.highlight = Some(id),
-                Err(error) => state.error(format!("Edit comment: {error}")),
+                Err(error) => {
+                    let error = localize::edit_error(state.lang(), &error);
+                    state.error(state.trf(
+                        "msg-edit-comment-failed",
+                        &[("error", &error)],
+                        &format!("Edit comment: {error}"),
+                    ));
+                }
             }
             leave_author(state);
         }
-        Some(Ok(_)) => state.error("Edit comment: the comment is empty"),
+        Some(Ok(_)) => state.error(state.tr(
+            "msg-edit-comment-empty",
+            "Edit comment: the comment is empty",
+        )),
         // A link to a missing entry: the app underlines it; the line, the mode and `editing`
         // stay.
         Some(Err(_)) => {}
-        None => state.error("Edit comment: a comment starts with \""),
+        None => state.error(state.tr(
+            "msg-edit-comment-no-quote",
+            "Edit comment: a comment starts with \"",
+        )),
     }
 }
 
@@ -943,18 +990,23 @@ fn expression_line(state: &mut AppState) -> Option<String> {
 /// none.
 /// Computed before anything is appended, which changes the parse context — the author line's
 /// accept and the MCP requests' handlers both diagnose their texts this way.
-pub(crate) fn parse_warning(state: &AppState, text: &str) -> Option<String> {
-    join_messages(parse_messages(state, text, None))
+pub(crate) fn parse_warning(state: &AppState, text: &str, lang: Lang) -> Option<String> {
+    join_messages(parse_messages(state, text, None, lang))
 }
 
 /// The messages of [`parse_warning`], one by one, with `bound` counting as the variable of an enclosing `diff`/`int`/`lim`
 /// call for the product warning — an MCP calculus tool's variable, given apart from the body.
-pub(crate) fn parse_messages(state: &AppState, text: &str, bound: Option<&str>) -> Vec<String> {
+pub(crate) fn parse_messages(
+    state: &AppState,
+    text: &str,
+    bound: Option<&str>,
+    lang: Lang,
+) -> Vec<String> {
     let ctx = state.session.parse_context();
-    let calls = call_warnings(&ctx, text, bound);
+    let calls = call_warnings_in(lang, &ctx, text, bound);
     diagnose(text, &ctx)
         .iter()
-        .map(ToString::to_string)
+        .map(|diagnostic| localize::diagnostic(lang, &diagnostic.kind))
         .chain(calls.hint)
         .chain(calls.product)
         .collect()
@@ -976,13 +1028,14 @@ pub(crate) fn merge_built_warnings(
     state: &AppState,
     built: &Expr,
     warning: Option<String>,
+    lang: Lang,
 ) -> Option<String> {
     let ctx = state.session.parse_context();
     let kinds = index_subscripts(built, ctx.user_names);
     join_messages(
         warning
             .into_iter()
-            .chain(kinds.iter().map(ToString::to_string)),
+            .chain(kinds.iter().map(|kind| localize::diagnostic(lang, kind))),
     )
 }
 
@@ -1004,7 +1057,7 @@ pub(crate) fn join_messages(messages: impl IntoIterator<Item = String>) -> Optio
 /// Shows the hint about the unknown calls of `text` as a status-line warning — the one warning
 /// a line that does not parse still shows (see [`accept_author`], [`accept_simplify`]).
 fn warn_call_hint(state: &mut AppState, text: &str) {
-    let hints = call_warnings(&state.session.parse_context(), text, None).hint;
+    let hints = call_warnings_in(state.lang(), &state.session.parse_context(), text, None).hint;
     if let Some(hint) = join_messages(hints) {
         state.warn(hint);
     }
@@ -1022,7 +1075,7 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(text) = expression_line(state) else {
         return Vec::new();
     };
-    let warning = parse_warning(state, &text);
+    let warning = parse_warning(state, &text, state.lang());
     match append_typed(state, registry, &text, warning.clone()) {
         Ok(Typed::Busy) => Vec::new(),
         Ok(Typed::Appended) => {
@@ -1058,7 +1111,7 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     if refuse_if_busy(state) {
         return Vec::new();
     }
-    let warning = parse_warning(state, &text);
+    let warning = parse_warning(state, &text, state.lang());
     match parse_typed(state, &text) {
         Err(_) => {
             warn_call_hint(state, &text);
@@ -1299,7 +1352,13 @@ fn zoom(state: &mut AppState, delta: i32) {
 /// undo step: the session, its revision and the mode do not change.
 fn cycle_theme(state: &mut AppState) -> Vec<Effect> {
     state.prefs.theme = state.prefs.theme.next();
-    state.info(format!("Theme: {}", state.prefs.theme.name()));
+    let theme = state.prefs.theme.name();
+    let shown = state.tr(&form::choice_id(theme), theme);
+    state.info(state.trf(
+        "msg-theme",
+        &[("theme", &shown)],
+        &format!("Theme: {theme}"),
+    ));
     vec![Effect::SavePreferences(state.prefs.clone())]
 }
 
@@ -1379,12 +1438,18 @@ fn move_highlighted(state: &mut AppState, up: bool) {
     };
     let target = if up { position - 1 } else { position + 1 };
     if target == 0 || target > state.session.entries().len() {
-        let (name, end) = if up {
-            ("up", "first")
+        let message = if up {
+            state.tr(
+                "msg-move-up-first",
+                "Move entry up: already the first entry",
+            )
         } else {
-            ("down", "last")
+            state.tr(
+                "msg-move-down-last",
+                "Move entry down: already the last entry",
+            )
         };
-        state.error(format!("Move entry {name}: already the {end} entry"));
+        state.error(message);
         return;
     }
     // The entry exists and `target` is in `1..=len`; an error leaves the order unchanged.
@@ -1402,11 +1467,12 @@ pub(crate) fn undo_redo(state: &mut AppState, undo: bool) -> bool {
         state.session.redo()
     };
     if !changed {
-        state.info(if undo {
-            "Nothing to undo"
+        let message = if undo {
+            state.tr("msg-nothing-to-undo", "Nothing to undo")
         } else {
-            "Nothing to redo"
-        });
+            state.tr("msg-nothing-to-redo", "Nothing to redo")
+        };
+        state.info(message);
     }
     repair_highlight(state);
     select::leave_if_select(state);
@@ -1470,7 +1536,12 @@ fn reevaluate_authored(state: &mut AppState, registry: &Registry, input: &str) -
     match append_typed(state, registry, input, None) {
         Ok(typed) => typed.into_effects(),
         Err(error) => {
-            state.error(format!("Reevaluate: {error}"));
+            let error = localize::parse_error(state.lang(), &error);
+            state.error(state.trf(
+                "msg-reevaluate-failed",
+                &[("error", &error)],
+                &format!("Reevaluate: {error}"),
+            ));
             Vec::new()
         }
     }
@@ -1499,7 +1570,11 @@ fn reevaluate_command(
     args: BTreeMap<String, ArgValue>,
 ) -> Vec<Effect> {
     let Some(spec) = registry.get(command) else {
-        state.error(format!("Reevaluate: {command} cannot be re-run"));
+        state.error(state.trf(
+            "msg-reevaluate-cannot",
+            &[("command", command)],
+            &format!("Reevaluate: {command} cannot be re-run"),
+        ));
         return Vec::new();
     };
     let Some(source) = source else {
@@ -1509,25 +1584,26 @@ fn reevaluate_command(
                 apply_command(state, spec, expr, None, None, args, None).unwrap_or_default()
             }
             _ => {
-                state.error(REEVALUATE_GONE);
+                state.error(state.tr("msg-reevaluate-gone", REEVALUATE_GONE));
                 Vec::new()
             }
         };
     };
     let Some(expr) = entry_expr(state, source) else {
-        state.error(REEVALUATE_GONE);
+        state.error(state.tr("msg-reevaluate-gone", REEVALUATE_GONE));
         return Vec::new();
     };
     if let Some(path) = &selection
         && expr.get(path).is_none()
     {
-        let name = registry.name(command);
+        let name = registry.display_name(command);
+        let gone = state.tr("msg-part-gone", "the part is gone");
         state.error(run::error_message(
             state,
             name,
             Some(source),
             selection.as_ref(),
-            "the part is gone",
+            gone.as_str(),
         ));
         return Vec::new();
     }

@@ -82,7 +82,7 @@ fn results(texts: &[&str]) -> EngineResponse {
 fn with_note(texts: &[&str], note: &str) -> EngineResponse {
     let mut response = results(texts);
     if let Ok(output) = &mut response {
-        output.note = Some(note.to_string());
+        output.note = Some(note.to_string().into());
     }
     response
 }
@@ -406,7 +406,7 @@ fn general_solve_appends_its_families_and_shows_the_warning() {
     let (id, _) = start(&mut state, "algebra.solve_general");
     let mut response = results(&["x = pi/6"]);
     if let Ok(output) = &mut response {
-        output.warning = Some("only the principal solutions".to_string());
+        output.warning = Some("only the principal solutions".to_string().into());
     }
     done(&mut state, id, response);
     let line = state.status_line(&Registry::builtin());

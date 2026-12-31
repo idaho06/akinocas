@@ -5,6 +5,7 @@
 //! is provably real and holds no imaginary unit; any computation that fails means undecided,
 //! never an error.
 
+use acas_i18n::Text;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
@@ -46,14 +47,19 @@ pub(crate) enum Outcome {
     /// The integral is this signed infinity.
     Value(Expr),
     /// The integral stays unevaluated with this warning.
-    Warning(String),
+    Warning(Text),
+}
+
+/// [`PLAIN_WARNING`] as a text.
+fn plain() -> Text {
+    Text::new("msg-engine-diverges", PLAIN_WARNING)
 }
 
 /// The plain divergence warning, which names no point.
 fn plain_warning() -> Divergence {
     Divergence {
         points: Vec::new(),
-        outcome: Outcome::Warning(PLAIN_WARNING.to_owned()),
+        outcome: Outcome::Warning(plain()),
     }
 }
 
@@ -190,12 +196,13 @@ pub(crate) fn classify(
         .collect();
     let outcome = if positive && negative {
         // Without a named point the plain warning stands alone.
-        let both = if points.is_empty() {
-            ""
+        Outcome::Warning(if points.is_empty() {
+            diverges(var_name, &points)
         } else {
-            " (inf - inf)"
-        };
-        Outcome::Warning(format!("{}{both}", diverges(var_name, &points)))
+            let warning = diverges(var_name, &points);
+            Text::new("msg-engine-inf-minus-inf", format!("{warning} (inf - inf)"))
+                .arg("warning", warning)
+        })
     } else if (positive || negative) && !undecided {
         // The value is that infinity, negated when the bounds were swapped.
         Outcome::Value(if positive != swapped {
@@ -210,12 +217,17 @@ pub(crate) fn classify(
 }
 
 /// The warning that the integral diverges, naming `points` when there are any.
-fn diverges(var_name: &str, points: &[String]) -> String {
+fn diverges(var_name: &str, points: &[String]) -> Text {
     if points.is_empty() {
-        PLAIN_WARNING.to_owned()
-    } else {
-        format!("{PLAIN_WARNING} at {var_name} = {}", points.join(", "))
+        return plain();
     }
+    let points = points.join(", ");
+    Text::new(
+        "msg-engine-diverges-at",
+        format!("{PLAIN_WARNING} at {var_name} = {points}"),
+    )
+    .arg("name", var_name)
+    .arg("points", points)
 }
 
 /// An integrand prepared for another integration attempt — the retry of `eval_integral` and the
@@ -257,7 +269,7 @@ pub(crate) fn constant_factor_divergence(
     settings: &EvalSettings,
     ctx: &Context,
     sym: &Ex,
-) -> Result<Option<String>, EngineError> {
+) -> Result<Option<Text>, EngineError> {
     if has_free_variable(lo) || has_free_variable(hi) {
         return Ok(None);
     }
@@ -271,10 +283,11 @@ pub(crate) fn constant_factor_divergence(
         return Ok(None);
     }
     let divergence = classify(&rest, var_name, lo, hi, settings)?;
-    Ok(Some(format!(
-        "{} for a nonzero constant factor",
-        diverges(var_name, &divergence.points)
-    )))
+    let warning = diverges(var_name, &divergence.points);
+    let english = format!("{warning} for a nonzero constant factor");
+    Ok(Some(
+        Text::new("msg-engine-diverges-factor", english).arg("warning", warning),
+    ))
 }
 
 /// The integrand that remains when the variable-free factors of `body` are taken out, for the

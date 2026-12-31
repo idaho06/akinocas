@@ -6,7 +6,7 @@
 //! selection, Enter activates it, and a click selects and activates a control. The widgets'
 //! actions are collected while drawing and dispatched after the panels, so the state is not
 //! mutated while it borrows it. The fixed texts are the `app-demo-` messages of
-//! [`crate::text`], read in the interface language with the English text as the fallback; the
+//! [`acas_i18n`], read in the interface language with the English text as the fallback; the
 //! controls' keys, mnemonic letters and command ids do not change with the language.
 
 use acas_commands::{Action, CommandId, DemoControl, DemoPhase, DemoPlayback};
@@ -24,10 +24,11 @@ pub(crate) fn show(playback: &DemoPlayback, lang: Lang, ui: &mut egui::Ui) -> Ve
     let total = playback.demo.steps.len().to_string();
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(&playback.demo.title).strong());
-        ui.label(acas_i18n::format(
+        ui.label(acas_i18n::format_or(
             lang,
             "app-demo-step",
             &[("step", &number), ("total", &total)],
+            &format!("Step {number} of {total}"),
         ));
     });
     if playback.phase == DemoPhase::Running {

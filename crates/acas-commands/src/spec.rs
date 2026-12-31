@@ -35,19 +35,6 @@ pub(crate) fn message_id(prefix: &str, key: &str) -> String {
     format!("{prefix}{}", key.replace('.', "-"))
 }
 
-/// The message-id slug of an English label: lowercased, every run of non-alphanumeric
-/// characters written as one `-`, none at the ends — `Time limit (s)` is `time-limit-s`,
-/// `Numbers and finance` is `numbers-and-finance`. The catalog's `label-`, `choice-` and
-/// `menu-` messages named after a label use it.
-pub(crate) fn slug(label: &str) -> String {
-    label
-        .to_lowercase()
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .collect::<Vec<_>>()
-        .join("-")
-}
-
 /// What a command makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CommandKind {

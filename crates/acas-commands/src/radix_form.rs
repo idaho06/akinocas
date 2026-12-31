@@ -54,12 +54,14 @@ pub(crate) fn open(state: &mut AppState) {
 /// line says the new bases.
 pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormState) -> Vec<Effect> {
     let radix_in = form::whole_field(
+        state.lang(),
         &mut form,
         "radix_in",
         i64::from(MIN_RADIX),
         i64::from(MAX_RADIX),
     );
     let radix_out = form::whole_field(
+        state.lang(),
         &mut form,
         "radix_out",
         i64::from(MIN_RADIX),
@@ -73,6 +75,11 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
     settings.radix_out = radix_out;
     state.commit_settings(settings);
     form::close(state);
-    state.info(format!("Radix: in {radix_in}, out {radix_out}"));
+    let (input, output) = (radix_in.to_string(), radix_out.to_string());
+    state.info(state.trf(
+        "msg-radix",
+        &[("input", &input), ("output", &output)],
+        &format!("Radix: in {input}, out {output}"),
+    ));
     Vec::new()
 }

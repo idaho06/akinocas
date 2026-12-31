@@ -6,6 +6,7 @@ use acas_engine::{Domain, EngineOutput, EngineResponse, EvalSettings};
 use acas_expr::build::{func, int, mul, node, sym};
 use acas_expr::names::PIECEWISE_FUNCTION;
 use acas_expr::{Expr, Head, substitute};
+use acas_i18n::Text;
 use symplex::assumptions::Assumption;
 
 use crate::context::{declare_forced, new_context, to_ex};
@@ -66,7 +67,7 @@ fn identity_exclusions(
     unknown: &str,
     settings: &EvalSettings,
     defined: &[&Condition],
-    warning: Option<String>,
+    warning: Option<Text>,
 ) -> EngineResponse {
     let constant = sym("@1");
     let factors: Vec<Expr> = defined

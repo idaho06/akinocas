@@ -47,8 +47,8 @@ fn main() -> eframe::Result {
         Box::new(|cc| {
             install_fonts(&cc.egui_ctx);
             let app = AkinoApp::with_worker()?
-                .with_config(ConfigDir::platform())
                 .with_system_locale(sys_locale::get_locale().as_deref())
+                .with_config(ConfigDir::platform())
                 .with_chooser(RfdChooser::default());
             // `akinocas file.acas` opens the file as the app starts;
             // a bare `akinocas` shows the welcome screen instead.

@@ -34,7 +34,7 @@ fn follow(state: &mut AppState, target: EntryId) {
     if state.session.get(target).is_some() {
         highlight_id(state, target);
     } else {
-        state.error(DELETED);
+        state.error(state.tr("msg-link-deleted", DELETED));
     }
 }
 
@@ -47,7 +47,7 @@ pub(crate) fn activate(state: &mut AppState, name: &str) -> Vec<Effect> {
     };
     let links = links(stored);
     if links.is_empty() {
-        state.error(format!("{name}: the comment has no link"));
+        state.error(no_link(state, name));
         return Vec::new();
     }
     // The focus is clamped to the comment's current links: an edit may have removed some.
@@ -68,7 +68,7 @@ pub(crate) fn step(state: &mut AppState, name: &str, forward: bool) {
     };
     let links = links(stored);
     if links.is_empty() {
-        state.error(format!("{name}: the comment has no link"));
+        state.error(no_link(state, name));
         return;
     }
     let last = links.len() - 1;
@@ -88,4 +88,13 @@ pub(crate) fn click(state: &mut AppState, target: EntryId) {
     if matches!(state.mode, Mode::Home | Mode::Select | Mode::Plot) {
         follow(state, target);
     }
+}
+
+/// The refusal of a link command `name` on a comment without links.
+fn no_link(state: &AppState, name: &str) -> String {
+    state.trf(
+        "msg-no-link",
+        &[("name", name)],
+        &format!("{name}: the comment has no link"),
+    )
 }

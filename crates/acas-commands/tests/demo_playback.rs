@@ -438,7 +438,7 @@ fn an_unexpected_engine_error_also_waits() {
     let effects = done(
         &mut state,
         job,
-        Err(EngineError::Math("division by zero".to_string())),
+        Err(EngineError::Math("division by zero".to_string().into())),
     );
     assert!(effects.is_empty());
     let playback = playing(&state);

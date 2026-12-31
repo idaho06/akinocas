@@ -8,7 +8,7 @@ use crate::{Capabilities, EngineRequest, EngineResponse};
 use serde::{Deserialize, Serialize};
 
 /// The protocol version the worker announces in [`Ready`].
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// The worker's first line: it is ready, speaks this protocol version and has these
 /// capabilities (so the runner answers `capabilities()` without a round trip).
