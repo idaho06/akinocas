@@ -56,10 +56,10 @@ errors from the underlying maths library, the command line and the MCP server ar
 
 ## Install
 
-- **Windows 10 and 11 (x64):** run `akinocas-1.3.2-setup.exe`. It installs for your user without
+- **Windows 10 and 11 (x64):** run `akinocas-1.4.0-setup.exe`. It installs for your user without
   administrator rights, adds a Start menu entry and opens `.acas` files. The installer is not signed,
   so SmartScreen may ask you to confirm ("More info", then "Run anyway").
-- **Linux (x86-64):** make `akinocas-1.3.2-x86_64.AppImage` executable and run it. It needs a
+- **Linux (x86-64):** make `akinocas-1.4.0-x86_64.AppImage` executable and run it. It needs a
   desktop with Wayland or X11 and a Vulkan or OpenGL driver.
 
 ## Build from source

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 — 2026-12-31
 
 ### Added
 
@@ -9,6 +9,25 @@
   Preferences has a Language setting: Auto (the default, which follows the system), English US or
   Spanish ES. Input syntax, function and constant names, library names, the MCP server and errors
   from the underlying maths library are in English.
+
+### Changed
+
+- A sum or product whose closed form holds only under a condition answers `piecewise`, keeping the
+  sum or product itself for the other case: `sum(k*k!, k, m, n)` is `(n+1)! - m!` where `m >= 0`.
+  A declaration that settles the condition gives the plain form.
+- A numeric value that cannot be vouched for in an integral, as with `int(atanh(x)/x, x, 0, 1)`,
+  is reported as such, with the advice to rewrite the integrand.
+- `symplex` is updated to 0.61.0.
+
+### Fixed
+
+- A numeric integral counts every narrow part of its integrand, such as two Gaussian peaks far
+  apart.
+- A limit through a possible pole carries its condition: `lim(gamma(k+x), x, 0)`, with `k` declared
+  an integer, holds where `k > 0`.
+- A definite integral whose declared signs rule out a zero of the denominator answers plainly:
+  with `a` and `b` positive, `int(1/(a*x + b*(1-x))^2, x, 0, 1)` is `1/(a*b)`.
+- `solve` lists the roots of a polynomial of very high degree, such as `x^3000 + x + 1 = 0`.
 
 ## 1.3.2 — 2026-12-30
 
