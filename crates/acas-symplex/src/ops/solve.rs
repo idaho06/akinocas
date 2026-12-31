@@ -506,8 +506,13 @@ pub(crate) fn single_analysis(
 /// symplex's own answer stands. When symplex refuses the equation and
 /// [`poly_roots::symbolic_poly_roots`] finds no roots either — no formula gives them (degree
 /// above 4 once reduced, Abel–Ruffini) or the equation is not a polynomial — the equation is
-/// solved in a scaled unknown where that applies (see [`scaled_roots`]), and otherwise echoed
-/// as one result entry instead of an error (see [`echo_entry`]).
+/// solved in a scaled unknown where that applies (see [`scaled_roots`]). When neither gives
+/// roots, the set `solve_as_set` gives is read for roots that hold only under a condition on
+/// the other letters, answered as `unknown = piecewise(root, condition)` entries through
+/// [`declared_answer`] like plain roots (see [`super::conditional_roots`]); a set with no
+/// accepted shape, a condition that mentions the unknown or one that cannot be read echo the
+/// equation as one result entry instead of an error (see [`echo_entry`]), the unreadable
+/// condition with the advice to declare signs.
 /// Solutions of an equation that is periodic in the unknown (see [`periodic_kind`]) are only
 /// the principal ones, and carry the warning `periodic_warning` gives their kind — Solve's own
 /// text, or General solve's own when it falls back here. A nested periodic equation (see
@@ -555,7 +560,23 @@ pub(crate) fn solve_equation(
         Some(roots) => roots,
         None => match scaled_roots(ctx, expr, unknown)? {
             Some(roots) => roots,
-            None => return echo_response(&equation_ast, equation_ex, var),
+            None => {
+                // Roots that hold only for some values of the other letters, with their
+                // conditions (see [`super::conditional_roots`]); a set with no accepted
+                // shape echoes instead.
+                if let Some(response) = super::conditional_roots::answer(
+                    equation_ex,
+                    var,
+                    unknown,
+                    &equation_ast,
+                    expr,
+                    settings,
+                    findings,
+                )? {
+                    return response;
+                }
+                return echo_response(&equation_ast, equation_ex, var);
+            }
         },
     };
     let roots = if real_abs {
@@ -1263,7 +1284,11 @@ pub(crate) fn presented_entry(name: &str, value: Expr) -> Expr {
 /// terms), in the unknown's descending powers (see [`polynomial_echo`]); anything else as
 /// `left − right = 0` — `x = cos(x)` as `cos(x) - x = 0`, with a bare unknown on the left
 /// moved to the right — and a bare expression as `e = 0`.
-fn echo_entry(equation_ast: &Equation, equation_ex: &Ex, var: &Ex) -> Result<Expr, EngineError> {
+pub(crate) fn echo_entry(
+    equation_ast: &Equation,
+    equation_ex: &Ex,
+    var: &Ex,
+) -> Result<Expr, EngineError> {
     if let Some(echo) = polynomial_echo(equation_ex, var)? {
         return Ok(echo);
     }

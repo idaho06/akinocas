@@ -43,6 +43,7 @@ msg-engine-declared-domains = los dominios declarados
 msg-engine-declarations-contradict = las declaraciones de { $name } se contradicen entre sí
 msg-engine-definition-target = una definición no puede ser el objeto de un comando
 msg-engine-depends = depende de { $names }
+msg-engine-depends-on-signs = las soluciones dependen de los valores de { $names }; declarar sus signos, como { $first } > 0, puede permitir resolverla
 msg-engine-diff = Diff: { $detail }
 msg-engine-diff-cap = orden de derivación mayor que { $max }
 msg-engine-diff-integer = Diff: el orden de derivación debe ser un entero, no { $got }

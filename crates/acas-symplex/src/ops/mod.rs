@@ -17,6 +17,8 @@
 //! and a principal root where a real one exists. [`tidy_conditions`] rewrites the conditions
 //! of the piecewise calls in an answer symplex returned, in one place before presentation, so
 //! a region reads the way a person writes it and a declaration that settles it shows.
+//! [`conditional_roots`] reads the roots that hold only for some values of an equation's other
+//! letters out of the set `solve_as_set` gives, when the plain solver refuses the equation.
 //! [`inequality`] solves a lone inequality and shares its set computation with
 //! [`inequality_system`], which solves a system of relations —
 //! in one unknown piece by piece, in several unknowns with the corner points of the region
@@ -31,6 +33,7 @@ pub(crate) mod check;
 pub(crate) mod commands;
 pub(crate) mod complex;
 pub(crate) mod complex_args;
+pub(crate) mod conditional_roots;
 pub(crate) mod conditions;
 pub(crate) mod declared;
 pub(crate) mod diff_piecewise;

@@ -13,9 +13,10 @@ use acas_engine::EvalSettings;
 use acas_expr::build::sym;
 use acas_expr::{Expr, Head};
 use num_bigint::Sign;
+use symplex::expr::Ex;
 
-use crate::context::{declared_context, free_names, to_ex};
-use crate::present::is_zero;
+use crate::context::{declared_context, free_names, from_ex, to_ex};
+use crate::present::{is_zero, present};
 
 use super::check::{self, Verdict};
 use super::piecewise::is_piecewise_head;
@@ -26,8 +27,10 @@ use super::simplify::{numeric_value, rational_literal};
 /// holds, decided by Check ([`check::decide`]) — and an `or` merges a strict inequality with
 /// the equation of the same sides into the closed relation. One part left is the condition
 /// itself; nothing left keeps the condition as it is, since no condition node says "true" or
-/// "false". A relation reads `abs(u) > 0` as `u /= 0`, and a `=` or `/=` linear in one variable
-/// with a number on the other side is solved for that variable. A chain and any other
+/// "false". A relation reads `abs(u) > 0` as `u /= 0`, a `=` or `/=` linear in one variable
+/// with a number on the other side is solved for that variable, an order relation against 0
+/// drops a positive constant factor of its other side, and an order relation linear in one
+/// variable with numbers otherwise is solved for that variable. A chain and any other
 /// expression keep their form.
 pub(crate) fn tidy(condition: &Expr, settings: &EvalSettings) -> Expr {
     match condition {
@@ -121,8 +124,11 @@ fn tidy_piecewise(head: &Head, args: &[Expr], input: &Expr, settings: &EvalSetti
     Expr::Node(head.clone(), rebuilt)
 }
 
-/// One relation tidied: `abs(u) > 0` reads `u /= 0`, and a `=` or `/=` linear in one variable
-/// with a number on the other side is solved for that variable (see [`solve_linear`]).
+/// One relation tidied: `abs(u) > 0` reads `u /= 0`, a `=` or `/=` linear in one variable
+/// with a number on the other side is solved for that variable (see [`solve_linear`]), and an
+/// order relation drops a positive constant factor against 0 (see [`drop_positive_factor`])
+/// or, linear in one variable with numbers otherwise, is solved for that variable (see
+/// [`solve_linear_order`]), each re-tried on the result until neither applies.
 fn tidy_relation(
     relation: &Expr,
     head: &Head,
@@ -143,7 +149,139 @@ fn tidy_relation(
     {
         return solved;
     }
-    relation.clone()
+    if !matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge) {
+        return relation.clone();
+    }
+    let mut current = relation.clone();
+    loop {
+        let Expr::Node(head, children) = &current else {
+            return current;
+        };
+        let [lhs, rhs] = children.as_slice() else {
+            return current;
+        };
+        let next = drop_positive_factor(head, lhs, rhs, settings)
+            .or_else(|| solve_linear_order(head, lhs, rhs, settings));
+        match next {
+            Some(next) if next != current => current = next,
+            _ => return current,
+        }
+    }
+}
+
+/// An order relation against 0 whose other side holds a positive constant factor, with the
+/// factor dropped: `T/(2*pi) >= 0` reads `T >= 0` and `T^2/(2*pi) >= 0` reads `T^2 >= 0`.
+/// The factor is the part of the side no free variable of the side occurs in (see symplex's
+/// `separate_vars`), and it drops only when its sign is proved positive: a factor of unknown
+/// sign (`b*T >= 0`) keeps the relation as it is, and a negative one is left to
+/// [`solve_linear_order`], which turns the relation around. `None` for any other relation.
+fn drop_positive_factor(
+    head: &Head,
+    lhs: &Expr,
+    rhs: &Expr,
+    settings: &EvalSettings,
+) -> Option<Expr> {
+    let (side, zero_right) = if is_zero(rhs) {
+        (lhs, true)
+    } else if is_zero(lhs) {
+        (rhs, false)
+    } else {
+        return None;
+    };
+    let names = free_names(side);
+    if names.is_empty() {
+        return None;
+    }
+    let ctx = declared_context(
+        &Expr::Node(head.clone(), vec![lhs.clone(), rhs.clone()]),
+        settings,
+    )
+    .ok()?;
+    let side_ex = to_ex(&ctx, side).ok()?.simplify();
+    let vars: Vec<_> = names.iter().map(|name| ctx.symbol(name)).collect();
+    let refs: Vec<&Ex> = vars.iter().collect();
+    let mut constant: Option<Ex> = None;
+    let mut rest: Vec<Ex> = Vec::new();
+    for (deps, product) in side_ex.separate_vars(&refs) {
+        if deps.is_empty() {
+            constant = Some(match constant {
+                Some(factor) => factor * product,
+                None => product,
+            });
+        } else {
+            rest.push(product);
+        }
+    }
+    let constant = constant?;
+    if rest.is_empty() || constant.is_positive() != Some(true) {
+        return None;
+    }
+    let rest = rest.into_iter().reduce(|a, b| a * b)?;
+    let side = present(from_ex(&rest).ok()?);
+    Some(if zero_right {
+        Expr::Node(head.clone(), vec![side, rhs.clone()])
+    } else {
+        Expr::Node(head.clone(), vec![lhs.clone(), side])
+    })
+}
+
+/// An order relation linear in one variable with numbers otherwise, solved for that variable
+/// when the sign of its coefficient is known: `1/180*a*pi >= -1/2*pi` reads `a >= -90`, and a
+/// negative coefficient turns the relation around (`-2*x >= 4` reads `x <= -2`). Numbers
+/// include the constants (`pi`, `e`), each coefficient must hold no free variable, and the
+/// variable is a plain name — an arbitrary constant or an integer parameter (`@1`, `@n1`)
+/// stands for values rather than for one, so a condition on it keeps its form. A relation
+/// already holding the bare variable on one side keeps its form. `None` for any other
+/// relation.
+fn solve_linear_order(
+    head: &Head,
+    lhs: &Expr,
+    rhs: &Expr,
+    settings: &EvalSettings,
+) -> Option<Expr> {
+    if matches!(lhs, Expr::Sym(_)) || matches!(rhs, Expr::Sym(_)) {
+        return None;
+    }
+    let relation = Expr::Node(head.clone(), vec![lhs.clone(), rhs.clone()]);
+    let names = free_names(&relation);
+    if names.len() != 1 {
+        return None;
+    }
+    let name = *names.iter().next()?;
+    if name.starts_with('@') {
+        return None;
+    }
+    let ctx = declared_context(&relation, settings).ok()?;
+    let var = ctx.symbol(name);
+    let difference = (to_ex(&ctx, lhs).ok()? - to_ex(&ctx, rhs).ok()?).simplify();
+    let coeffs = difference.coeffs(&var)?;
+    let [constant, linear] = coeffs.as_slice() else {
+        return None;
+    };
+    if !constant.is_constant() || !linear.is_constant() || linear.is_zero_structural() {
+        return None;
+    }
+    let head = if linear.is_positive() == Some(true) {
+        head.clone()
+    } else if linear.is_negative() == Some(true) {
+        mirrored(head)?
+    } else {
+        return None;
+    };
+    let solution = (-constant.clone() / linear.clone()).simplify();
+    let solution = present(from_ex(&solution).ok()?);
+    Some(Expr::Node(head, vec![sym(name), solution]))
+}
+
+/// The order relation with its direction turned around, for a negative coefficient.
+fn mirrored(head: &Head) -> Option<Head> {
+    Some(match head {
+        Head::Lt => Head::Gt,
+        Head::Le => Head::Ge,
+        Head::Gt => Head::Lt,
+        Head::Ge => Head::Le,
+        _ => return None,
+    })
 }
 
 /// A `=` or `/=` linear in one variable with a number on the other side, solved for that

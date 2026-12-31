@@ -147,8 +147,8 @@ fn a_condition_that_cannot_be_read_asks_for_the_signs() {
     assert_eq!(
         warning.as_deref(),
         Some(
-            "the solutions depend on the values of a, b; declare their signs, such as a > 0, \
-             to solve this"
+            "the solutions depend on the values of a, b; declaring their signs, such as a > 0, \
+             may solve this"
         )
     );
     assert_roots(
@@ -170,8 +170,8 @@ fn over_the_complex_numbers_the_condition_cannot_be_read() {
     assert_eq!(
         warning.as_deref(),
         Some(
-            "the solutions depend on the values of a; declare their signs, such as a > 0, \
-             to solve this"
+            "the solutions depend on the values of a; declaring their signs, such as a > 0, \
+             may solve this"
         )
     );
 }
