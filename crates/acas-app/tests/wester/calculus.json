@@ -51,7 +51,7 @@
   {"id": "V12", "calls": [["integrate", {"expr": "1/(5 + 3cos(x) + 4sin(x))", "var": "x"}]], "expect": ["-(1/(tan(x/2) + 2))"]},
   {"id": "V13", "calls": [["integrate", {"expr": "1/(6 + 3cos(x) + 4sin(x))", "var": "x"}]], "expect": ["2*sqrt(11)*atan(sqrt(11)*(3*tan(x/2) + 4)/11)/11 + 2*sqrt(11)*pi*floor(x/(2*pi) + 1/2)/11"]},
   {"id": "V14", "calls": [["declare", {"name": "x", "domain": "real"}], ["declare", {"name": "y", "domain": "real"}], ["integrate", {"expr": "ln(abs(x^2 - y^2))", "var": "x"}]], "expect": ["x*ln(abs(x^2 - y^2)) + y*ln(x + y) - y*ln(x - y) - 2*x"], "known": {"outcome": "unevaluated", "reply": ["int(ln(abs(x^2 - y^2)), x)"]}},
-  {"id": "V15", "calls": [["integrate", {"expr": "x*acot(x/y)", "var": "x"}]], "expect": ["piecewise(y*(x - y*atan(x/y))/2 + x^2*atan(y/x)/2, y /= 0, 0)"]},
+  {"id": "V15", "calls": [["integrate", {"expr": "x*acot(x/y)", "var": "x"}]], "expect": ["piecewise(-(x^2*atan(x/y))/2 - y^2*atan(x/y)/2 + pi*x^2*sign(x/y)/4 + x*y/2, y /= 0, 0)"]},
   {"id": "V16", "calls": [["integrate", {"expr": "cos(5x)*Ci(2x)", "var": "x"}]], "expect": ["-Si(3*x)/10 - Si(7*x)/10 + sin(5*x)*Ci(2*x)/5"]},
   {"id": "V17", "missing": "no undefined functions"},
   {"id": "W1", "calls": [["declare", {"name": "y", "domain": "real"}], ["integrate", {"expr": "1/(x - y)", "var": "x", "lower": "y - 1", "upper": "y + 1"}]], "expect": ["int(1/(x - y), x, y - 1, y + 1)"], "remarks": ["warning: the integral diverges"]},

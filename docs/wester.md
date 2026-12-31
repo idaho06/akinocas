@@ -8,7 +8,7 @@ survey shows what AkinoCAS can do and what changes from one version to the next.
 
 ## Results
 
-AkinoCAS 1.4.0, with `symplex` 0.61.0, answers **189 of 393 problems (48%)**: 163 as typed and 26
+AkinoCAS 1.4.0, with `symplex` 0.63.0, answers **189 of 393 problems (48%)**: 166 as typed and 23
 after rewording.
 
 | Section | Problems | Pass | Reworded | Partly | Unevaluated | Error | Wrong | Missing |
@@ -22,7 +22,7 @@ after rewording.
 | I. Trigonometry | 12 | 7 | 0 | 1 | 3 | 1 | 0 | 0 |
 | J. Special functions | 18 | 5 | 1 | 0 | 5 | 1 | 0 | 6 |
 | K. Complex numbers | 10 | 7 | 0 | 1 | 1 | 0 | 0 | 1 |
-| L. Zero equivalence | 9 | 2 | 3 | 0 | 4 | 0 | 0 | 0 |
+| L. Zero equivalence | 9 | 5 | 0 | 0 | 4 | 0 | 0 | 0 |
 | M. Equations | 37 | 19 | 2 | 2 | 14 | 0 | 0 | 0 |
 | N. Inequalities | 17 | 8 | 3 | 0 | 5 | 0 | 0 | 1 |
 | O. Vector analysis | 6 | 2 | 3 | 0 | 0 | 0 | 0 | 1 |
@@ -36,7 +36,7 @@ after rewording.
 | X. Series | 22 | 8 | 1 | 1 | 6 | 0 | 0 | 6 |
 | Y. Transforms | 13 | 1 | 3 | 0 | 3 | 0 | 0 | 6 |
 | Z. Recurrences and differential equations | 6 | 0 | 1 | 0 | 0 | 0 | 0 | 5 |
-| **All** | **393** | **163** | **26** | **13** | **105** | **6** | **0** | **80** |
+| **All** | **393** | **166** | **23** | **13** | **105** | **6** | **0** | **80** |
 
 - **Pass**: the answer is correct for the input a user would type.
 - **Reworded**: it is correct only for an input the user has to work out, such as a determinant in
