@@ -197,6 +197,9 @@ fn a_conditional_sum_simplifies_to_itself() {
     for input in [
         "sum(k*k!, k, m, n)",
         "prod(k, k, m, n)",
+        "sum((x-1)^k/k, k, 1, inf)",
+        "sum((-1)^k*x^(2k+1)/(2k+1), k, 0, inf)",
+        "sum(x^k/(k+1), k, 0, inf)",
         "[sum(k*k!, k, m, n), 1]",
         "2*sum(k*k!, k, m, n) + 1",
     ] {

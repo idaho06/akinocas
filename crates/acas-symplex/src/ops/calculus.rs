@@ -876,7 +876,10 @@ fn conditional_closed_form(node: &Expr, converted: &Expr, settings: &EvalSetting
     if !matches!(default, Expr::Node(default_head, _) if default_head == node_head) {
         return None;
     }
-    let condition = defined_where(value, condition, settings);
+    // Tidied here as well as in the answer: simplifying an answer again must build the same
+    // condition it already holds, or the sum in its default nests a second piecewise.
+    let condition =
+        super::tidy_conditions::tidy(&defined_where(value, condition, settings), settings);
     Some(Expr::Node(
         head.clone(),
         vec![value.clone(), condition, node.clone()],

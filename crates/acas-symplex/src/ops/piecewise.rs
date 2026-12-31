@@ -288,7 +288,10 @@ pub(crate) fn collapse_repeated_default(node: Expr) -> Expr {
         return node;
     }
     let (inner_pairs, inner_otherwise) = inner_args.as_chunks::<2>();
-    let repeated = |condition: &Expr| pairs.iter().any(|[_, own]| own == condition);
+    // Compared as presented: a condition the engine has just built orders its terms its own way.
+    let presented = |condition: &Expr| crate::present::present(condition.clone());
+    let own: Vec<Expr> = pairs.iter().map(|[_, own]| presented(own)).collect();
+    let repeated = |condition: &Expr| own.contains(&presented(condition));
     if !inner_pairs.iter().any(|[_, condition]| repeated(condition)) {
         return node;
     }
