@@ -225,11 +225,7 @@ fn a_numeric_integral_counts_every_narrow_part_of_its_integrand() {
 
 #[test]
 fn an_integral_with_no_certain_numeric_value_says_so() {
-    for text in [
-        "int(atanh(x)/x, x, 0, 1)",
-        "int(cos(x^2)*ln(x), x, 0, inf)",
-        "int(floor(1/x), x, 0, 1)",
-    ] {
+    for text in ["int(cos(x^2)*ln(x), x, 0, inf)", "int(floor(1/x), x, 0, 1)"] {
         let result = run(text, 10);
         let Err(EngineError::Math(message)) = result else {
             panic!("{text}: {result:?}");

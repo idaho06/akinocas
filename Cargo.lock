@@ -4171,9 +4171,9 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "symplex"
-version = "0.61.0"
+version = "0.63.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34dde5696f48e102b1148cc525a56be898c17c23425a196a3a4b2e52e862178b"
+checksum = "8ea49f8bc838155f7b2ea42ac8679826eceed8b26dcc43d50743203b415a8093"
 dependencies = [
  "astro-float",
  "bitflags 2.13.3",
@@ -4195,9 +4195,9 @@ dependencies = [
 
 [[package]]
 name = "symplex-macros"
-version = "0.3.5"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "344e03bc1dfb1021177262abf850c6093cd7943dea1db27746f00daffe26c084"
+checksum = "5ad4829892ddafe8c0b11e219e475bd2f34067c443cbce8cb0eb4ce6d9715783"
 dependencies = [
  "proc-macro2",
  "quote",
