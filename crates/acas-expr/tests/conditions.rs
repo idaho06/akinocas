@@ -4,8 +4,8 @@
 
 use acas_expr::parser::{InputMode, ParseContext, parse, parse_input};
 use acas_expr::{
-    MathTheme, ParseErrorKind, is_normal_form, parse_canonical, print_canonical, print_latex,
-    print_mathml,
+    Expr, Head, MathTheme, ParseErrorKind, is_normal_form, parse_canonical, print_canonical,
+    print_latex, print_mathml,
 };
 
 const MODES: [InputMode; 2] = [InputMode::Character, InputMode::Word];
@@ -30,7 +30,7 @@ fn assert_reads(cases: &[(&str, &str)]) {
             let back = parse_canonical(canonical).unwrap_or_else(|e| panic!("{canonical}: {e}"));
             assert_eq!(back, e, "{canonical}");
             let json = serde_json::to_string(&e).unwrap();
-            assert_eq!(serde_json::from_str::<acas_expr::Expr>(&json).unwrap(), e);
+            assert_eq!(serde_json::from_str::<Expr>(&json).unwrap(), e);
         }
     }
 }
@@ -185,4 +185,11 @@ fn latex_and_mathml_show_only_the_symbols() {
     }
     assert!(!mathml.contains(">and<"), "{mathml}");
     assert!(!mathml.contains(">or<"), "{mathml}");
+}
+
+#[test]
+fn a_row_that_holds_a_condition_makes_no_matrix() {
+    assert_reads(&[("[[x > 0 and y > 0, 1]]", "[[x > 0 and y > 0, 1]]")]);
+    let e = parse_canonical("[[x > 0 or y > 0, 1]]").unwrap();
+    assert!(matches!(e, Expr::Node(Head::Vector, _)), "{e:?}");
 }

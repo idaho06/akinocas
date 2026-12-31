@@ -565,6 +565,29 @@ fn the_matrix_form_refuses_a_relation_as_a_cell() {
 }
 
 #[test]
+fn the_matrix_form_refuses_a_condition_as_a_cell() {
+    let mut state = AppState::new();
+    run(&mut state, "declare.matrix");
+    edit(&mut state, "name", "A");
+    run(&mut state, "form.submit");
+    for (field, value) in [
+        ("e:0:0", "x > 0 and y > 0"),
+        ("e:0:1", "2"),
+        ("e:1:0", "3"),
+        ("e:1:1", "4"),
+    ] {
+        edit(&mut state, field, value);
+    }
+    run(&mut state, "form.submit");
+    assert_eq!(
+        error(&state, "e:0:0").as_deref(),
+        Some("an expression, not a relation")
+    );
+    assert!(state.form.is_some(), "the form stays open");
+    assert!(state.session.entries().is_empty(), "nothing was appended");
+}
+
+#[test]
 fn a_vector_of_equal_rows_is_the_matrix_its_text_reads_back_as() {
     let mut state = AppState::new();
     run(&mut state, "declare.vector");

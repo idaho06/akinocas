@@ -329,10 +329,15 @@ fn command_names_that_end_in_a_function_warn() {
 
 #[test]
 fn a_boolean_word_between_operands_warns() {
-    let message = |word: &str| format!("there are no boolean operators: `{word}` is a product");
     for ctx in [character(), word_ctx()] {
-        assert_eq!(messages("a xor b", &ctx), [message("xor")]);
-        assert_eq!(messages("not x", &ctx), [message("not")]);
+        assert_eq!(
+            messages("a xor b", &ctx),
+            ["`xor` is a product: AkinoCAS has `and` and `or` only"]
+        );
+        assert_eq!(
+            messages("not x", &ctx),
+            ["`not` is a product: write the opposite relation, such as x <= 0 for x > 0"]
+        );
     }
 }
 
@@ -341,7 +346,7 @@ fn a_boolean_word_that_is_no_operator_is_silent() {
     for input in ["floor x", "xor", "2 nothing"] {
         let found = messages(input, &character());
         assert!(
-            found.iter().all(|m| !m.contains("boolean")),
+            found.iter().all(|m| !m.contains("is a product:")),
             "{input}: {found:?}"
         );
     }

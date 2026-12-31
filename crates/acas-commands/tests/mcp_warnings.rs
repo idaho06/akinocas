@@ -293,7 +293,7 @@ fn append_warns_about_words_read_as_products() {
     );
     let reply = text(append("a xor b"));
     assert!(
-        reply.contains("warning: there are no boolean operators: `xor` is a product"),
+        reply.contains("warning: `xor` is a product: AkinoCAS has `and` and `or` only"),
         "{reply}"
     );
 }

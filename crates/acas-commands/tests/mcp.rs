@@ -740,6 +740,7 @@ fn declare_matrix_appends_a_matrix_definition() {
         vec![vec![]],
         vec![vec!["1 +".to_owned()]],
         vec![vec!["x = 1".to_owned()]],
+        vec![vec!["x > 0 and y > 0".to_owned()]],
     ] {
         let (req, rx) = request(McpRequestKind::DeclareMatrix {
             name: "B".to_owned(),

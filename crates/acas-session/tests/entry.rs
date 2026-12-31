@@ -104,3 +104,12 @@ fn a_chained_relation_is_an_equation_entry() {
     );
     assert_eq!(kind_of(chain), EntryKind::Equation);
 }
+
+#[test]
+fn a_condition_is_an_equation_entry() {
+    let positive = |name| node(Head::Gt, vec![sym(name), int(0)]);
+    for head in [Head::And, Head::Or] {
+        let condition = node(head.clone(), vec![positive("x"), positive("y")]);
+        assert_eq!(kind_of(condition), EntryKind::Equation, "{head:?}");
+    }
+}
