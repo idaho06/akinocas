@@ -22,7 +22,8 @@ use symplex::context::Context;
 use symplex::expr::Ex;
 
 use super::divergence::{
-    Outcome, classify, constant_factor_divergence, proven_divergent, simplified_integrand,
+    DefiniteOutcome, Outcome, attempt_definite, classify, constant_factor_divergence,
+    simplified_integrand,
 };
 use super::matrix::{holds_list, is_matrix};
 use super::simplify::{numeric_value, rational_literal};
@@ -216,12 +217,14 @@ fn order_above_cap() -> EngineError {
 
 /// `Integral [f, x]` or `[f, x, a, b]`: the indefinite, respectively definite, integral of `f`
 /// with respect to `x` (the bounds may be infinite). A variable that is not a symbol stays
-/// unchanged. An integral symplex leaves unevaluated is retried once with the integrand
-/// simplified first (see [`simplified_integrand`]); an indefinite answer whose `piecewise`
-/// has a `ln` in a value after the first is anchored at `x = 1` (see [`anchor_at_one`]). A
-/// definite integral still unevaluated after that is answered by the first of these that
-/// applies, each skipping the rest: the proven-divergence answers (see [`proven_divergent`],
-/// [`divergent_answer`], [`classify`]), the constant-factor divergence warning (see
+/// unchanged. An indefinite integral symplex leaves unevaluated is retried once with the
+/// integrand simplified first (see [`integral_with_retry`]); an indefinite answer whose
+/// `piecewise` has a `ln` in a value after the first is anchored at `x = 1` (see
+/// [`anchor_at_one`]). A definite integral runs the single attempt of [`attempt_definite`], on
+/// the integrand and, unless that gave a value or proved divergence, on the simplified
+/// integrand when it differs: a value answers, a proven divergence is answered by the first of
+/// [`divergent_answer`] and [`classify`] that applies, and a refusal is answered by the first
+/// of these that applies, each skipping the rest: the constant-factor divergence warning (see
 /// [`constant_factor_divergence`]), the `F(b) - F(a)` fallback (see [`fallback`]), and the
 /// shifted-parameter retry (see [`shifted_answer`]).
 fn eval_integral(
@@ -252,69 +255,69 @@ fn eval_integral(
             Ok(anchor_at_one(&expr, var))
         }
         Some((lo, hi)) => {
-            let expr = integral_with_retry(node, &parts[0], |integrand| {
-                integrand.integrate_definite(&sym, &parts[1], &parts[2])
-            })?;
-            if expr == *node {
-                if proven_divergent(&parts[0], &sym, &parts[1], &parts[2]) {
+            match attempt_definite(&parts[0], &sym, &parts[1], &parts[2])? {
+                DefiniteOutcome::Value(expr) => Ok(expr),
+                DefiniteOutcome::Divergent => {
                     if let Some(answer) = divergent_answer(body, name.as_str(), lo, hi, settings)? {
                         return Ok(answer);
                     }
                     let divergence = classify(body, name.as_str(), lo, hi, settings)?;
-                    return match divergence.outcome {
+                    match divergence.outcome {
                         Outcome::Value(answer) => Ok(answer),
                         Outcome::Warning(warning) => {
                             warnings.push(warning);
-                            Ok(expr)
+                            Ok(node.clone())
                         }
-                    };
+                    }
                 }
-                // A constant factor symplex cannot sign hides a divergence the rest of the
-                // integrand has on its own.
-                if let Some(warning) = constant_factor_divergence(
-                    body,
-                    name.as_str(),
-                    (lo, hi),
-                    (&parts[1], &parts[2]),
-                    settings,
-                    &ctx,
-                    &sym,
-                )? {
-                    warnings.push(warning);
-                    return Ok(expr);
-                }
-                if let Some(answer) = fallback(body, var, lo, hi, settings)? {
-                    warnings.push(Text::new("msg-engine-fallback", FALLBACK_WARNING));
-                    return Ok(answer);
-                }
-                if let Some(answer) = shifted_answer(node, body, var, settings)? {
-                    return Ok(answer);
-                }
-                // The integral stays unevaluated: name the points inside the interval where
-                // the integrand is not defined, when the bounds are numeric and symplex can
-                // list them.
-                if free_names(lo).is_empty()
-                    && free_names(hi).is_empty()
-                    && let Some(warning) = super::student_warnings::pole_warning(
-                        &ctx,
-                        &parts[0],
-                        &sym,
+                DefiniteOutcome::Refused => {
+                    // A constant factor symplex cannot sign hides a divergence the rest of the
+                    // integrand has on its own.
+                    if let Some(warning) = constant_factor_divergence(
+                        body,
                         name.as_str(),
-                        &parts[1],
-                        &parts[2],
-                    )
-                {
-                    warnings.push(warning);
+                        (lo, hi),
+                        (&parts[1], &parts[2]),
+                        settings,
+                        &ctx,
+                        &sym,
+                    )? {
+                        warnings.push(warning);
+                        return Ok(node.clone());
+                    }
+                    if let Some(answer) = fallback(body, var, lo, hi, settings)? {
+                        warnings.push(Text::new("msg-engine-fallback", FALLBACK_WARNING));
+                        return Ok(answer);
+                    }
+                    if let Some(answer) = shifted_answer(node, body, var, settings)? {
+                        return Ok(answer);
+                    }
+                    // The integral stays unevaluated: name the points inside the interval where
+                    // the integrand is not defined, when the bounds are numeric and symplex can
+                    // list them.
+                    if free_names(lo).is_empty()
+                        && free_names(hi).is_empty()
+                        && let Some(warning) = super::student_warnings::pole_warning(
+                            &ctx,
+                            &parts[0],
+                            &sym,
+                            name.as_str(),
+                            &parts[1],
+                            &parts[2],
+                        )
+                    {
+                        warnings.push(warning);
+                    }
+                    Ok(node.clone())
                 }
             }
-            Ok(expr)
         }
     }
 }
 
-/// The integral of `integrand` by `attempt`, retried once with the integrand simplified first
-/// (see [`simplified_integrand`]) when the first attempt left `node` unevaluated; the retried
-/// answer replaces the first only when it evaluates.
+/// The indefinite integral of `integrand` by `attempt`, retried once with the integrand
+/// simplified first (see [`simplified_integrand`]) when the first attempt left `node`
+/// unevaluated; the retried answer replaces the first only when it evaluates.
 fn integral_with_retry(
     node: &Expr,
     integrand: &Ex,
