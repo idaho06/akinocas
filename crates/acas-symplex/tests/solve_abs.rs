@@ -1,6 +1,6 @@
 //! Solve of an equation with one absolute value: the roots of both branches, the candidates
-//! that fail the equation dropped, and an echo (never a wrong answer) where the roots cannot
-//! be checked or the domain is complex.
+//! that fail the equation dropped, the condition of a root that a parameter can rule out, and an
+//! echo where the equation is not solved or the domain is complex.
 
 mod common;
 use common::*;
@@ -75,11 +75,13 @@ fn an_equation_without_a_solution_has_none() {
 }
 
 #[test]
-fn a_root_that_cannot_be_checked_is_an_echo() {
-    // `x = a + 1` fails for a < 0, so no root is claimed.
+fn a_root_that_holds_for_some_parameters_carries_the_condition() {
     assert_eq!(
         solve("abs(x - 1) = a", &["x"]),
-        ["(echo)", "abs(x - 1) - a = 0"]
+        [
+            "x = piecewise(1 - a, a >= 0)",
+            "x = piecewise(a + 1, a >= 0)"
+        ]
     );
 }
 
