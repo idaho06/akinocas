@@ -29,7 +29,8 @@
 - `sign(u)/abs(u)` is `1/u` for a real `u`, and constant sums such as
   `asin(sqrt(3)/3) + atan(sqrt(2))` add up.
 - The antiderivative of `1/(x*ln(x))` is written `ln(ln(x))`, without `abs`.
-- `x^x = c` is shown unsolved.
+- Some equations with a Lambert W answer need the sign of their letters: `x*ln(x) = a` is solved with
+  `a > 0` declared, and its warning says so. `x^x = c` is shown unsolved.
 - A definite integral of a circle arc with a symbolic radius is written with `pi`: the area
   `int(sqrt(a^2 - x^2), x, 0, a)` with `a` positive is `pi*a^2/4`.
 - Errors of the maths library are reported in AkinoCAS's own words, and in Spanish in the Spanish
