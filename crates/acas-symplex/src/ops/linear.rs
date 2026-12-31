@@ -15,6 +15,7 @@ use symplex::errors::ErrorKind;
 use symplex::expr::Ex;
 use symplex::polytope::{HalfSpace, Polytope};
 
+use super::inequality::order_difference;
 use crate::context::{declare, math, new_context, to_ex};
 
 use super::declared::Declared;
@@ -209,6 +210,16 @@ fn relation_constraints(
         for (l, r) in vector_pairs(l, r, Shape::Relation)? {
             relation_constraints(ctx, l, r, head, source, pending)?;
         }
+        return Ok(());
+    }
+    // An order with a side that is not real never holds: the constraint `-1 >= 0` empties the
+    // region, which the difference of the sides would not.
+    if !matches!(head, Head::Eq | Head::Ne) && order_difference(ctx, l, r)?.is_none() {
+        pending.push(Pending {
+            expr: ctx.int(-1),
+            strict: false,
+            source,
+        });
         return Ok(());
     }
     let f = to_ex(ctx, l)? - to_ex(ctx, r)?;

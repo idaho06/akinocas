@@ -672,7 +672,10 @@ fn scaled_roots(ctx: &Context, expr: &Expr, unknown: &str) -> Result<Option<Vec<
     // A scaled equation symplex cannot take leaves the answer to the one as written.
     match found_roots(&equation_ex, &ctx.symbol(unknown)) {
         Ok(Some(roots)) => Ok(Some(scale.unscale(ctx, &roots)?)),
-        Ok(None) | Err(EngineError::Math(_) | EngineError::TooLarge(_)) => Ok(None),
+        Ok(None)
+        | Err(EngineError::Math(_) | EngineError::TooLarge(_) | EngineError::Unsupported(_)) => {
+            Ok(None)
+        }
         Err(e) => Err(e),
     }
 }

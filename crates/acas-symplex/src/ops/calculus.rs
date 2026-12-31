@@ -135,7 +135,7 @@ fn command_name(head: &Head) -> &'static str {
     }
 }
 
-/// Names the failing element in a calculus command's `Unsupported` or `Math` message:
+/// Names the failing element in a calculus command's `Unsupported`, `Math` or `TooLarge` message:
 /// `diff: element 1: <m>`. Only a plain element's error reaches this — a nested list's error
 /// already names the innermost element — and every other error kind passes through unchanged.
 fn element_error(name: &str, index: usize, error: EngineError) -> EngineError {
@@ -149,6 +149,7 @@ fn element_error(name: &str, index: usize, error: EngineError) -> EngineError {
     match error {
         EngineError::Unsupported(m) => EngineError::Unsupported(named(m)),
         EngineError::Math(m) => EngineError::Math(named(m)),
+        EngineError::TooLarge(m) => EngineError::TooLarge(named(m)),
         other => other,
     }
 }

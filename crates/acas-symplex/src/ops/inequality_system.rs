@@ -241,9 +241,12 @@ fn relation_sets(item: &Expr, ctx: &Context, var: &Ex) -> Result<Vec<SetEx>, Eng
             };
             // The chain `a ? mid ? b` holds as both of its relations: `mid > a` (`>=` when
             // the lower end is closed) and `mid < b` (`<=` when the upper end is closed).
-            let mid_ex = to_ex(ctx, mid)?;
-            let lower = mid_ex.clone() - to_ex(ctx, a)?;
-            let upper = mid_ex - to_ex(ctx, b)?;
+            // The lower relation reads `mid > a`, so the middle part comes first in both.
+            let lower = order_difference(ctx, mid, a)?;
+            let upper = order_difference(ctx, mid, b)?;
+            let (Some(lower), Some(upper)) = (lower, upper) else {
+                return Ok(vec![ctx.empty_set()]);
+            };
             let lower_head = if kind.lower_closed() {
                 Head::Ge
             } else {
