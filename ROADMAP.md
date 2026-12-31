@@ -81,6 +81,8 @@ frozen. Anything that would break either of them waits for 2.0.
 - **`i` as an ordinary name** (an index) outside the complex domain, and `?` as a list element.
   A name that shadows a definition says which entry defines it.
 - **Regions with `or`** in plots.
+- **Quotients of opposite differences between numbers**:
+  `(asin(17/20) - asin(4/5))/(acos(17/20) - acos(4/5))` does not cancel to -1.
 - **Operations on a sum or product with a condition**: a limit in `n` of
   `sum(1/(k*(k+1)), k, m, n)` stays unevaluated until `m` is declared.
 
