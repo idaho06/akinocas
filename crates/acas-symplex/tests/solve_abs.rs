@@ -52,6 +52,15 @@ fn one_absolute_value_gives_both_branches() {
     assert_eq!(solve("abs(2*x + 1) = 5", &[]), ["x = -3", "x = 2"]);
     assert_eq!(solve("5 = abs(2*x + 1)", &[]), ["x = -3", "x = 2"]);
     assert_eq!(solve("abs(x^2 - 1) = 3", &[]), ["x = -2", "x = 2"]);
+    assert_eq!(solve("abs(2*x - 1) = x", &[]), ["x = 1", "x = 1/3"]);
+}
+
+#[test]
+fn a_candidate_that_fails_the_equation_is_dropped() {
+    assert_eq!(solve("abs(x - 1) = 2*x - 5", &[]), ["x = 4"]);
+    assert_eq!(solve("abs(x - 1) = 5 - 2*x", &[]), ["x = 2"]);
+    assert_eq!(solve("x*abs(x) = 4", &[]), ["x = 2"]);
+    assert_eq!(solve("abs(x) + x = 4", &[]), ["x = 2"]);
 }
 
 #[test]
