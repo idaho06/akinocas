@@ -10,7 +10,7 @@
 //! an unknown declared real or narrower, is left out and counted in the message (see
 //! [`super::declared`], [`super::conditions`]). With an interval, the solution set is
 //! intersected with the window and listed ascending, one result per solution. One equation
-//! only: a system, an inequality and `≠` are refused.
+//! only: a system, an inequality, a condition joined by `and`/`or` and `≠` are refused.
 
 use acas_i18n::Text;
 use std::cmp::Ordering;
@@ -525,12 +525,13 @@ fn interval_holds_too_many(
 }
 
 /// The one equation, as its sides (see [`equation`]); anything else — a system, a vector
-/// equality, a chain or a relation [`equation`] refuses — gets this operation's own refusal.
+/// equality, a chain, a condition joined by `and`/`or`, or a relation [`equation`] refuses —
+/// gets this operation's own refusal.
 fn one_equation(expr: &Expr) -> Result<Equation<'_>, EngineError> {
     let refused = || EngineError::Unsupported(Text::new("msg-engine-one-equation", ONE_EQUATION));
     // [`equation`] reads these as an expression to equate to zero.
     let several = match expr {
-        Expr::Node(Head::Vector | Head::Chain(_), _) => true,
+        Expr::Node(Head::Vector | Head::Chain(_) | Head::And | Head::Or, _) => true,
         Expr::Node(Head::Eq, sides) => sides.iter().any(is_vector),
         _ => false,
     };

@@ -18,7 +18,7 @@ use crate::context::{from_ex, math, new_context};
 use crate::present::present;
 
 use super::linear::{Constraint, Source, constraints_of};
-use super::solve::no_solutions;
+use super::solve::{no_solutions, or_one_unknown_refusal};
 
 /// More candidate corners than this — binomial(half-spaces, unknowns) — are too many to
 /// enumerate.
@@ -31,14 +31,15 @@ const UNBOUNDED_NOTE: &str = "corner points of the region, unbounded";
 
 /// Solves the relation system of `items` in the `unknowns` (two or more) with the corner
 /// points of its region. `asked` is the system as typed: echoed when the region has no corner
-/// point, and read for the texts of the superfluous items.
+/// point, and read for the texts of the superfluous items. An `and` among the items reads as
+/// its items and an `or` is refused (see [`or_one_unknown_refusal`]).
 pub(crate) fn solve_region(
     asked: &Expr,
     items: &[Expr],
     unknowns: &[&str],
     settings: &EvalSettings,
 ) -> EngineResponse {
-    let constraints = constraints_of(items, unknowns, settings)?;
+    let constraints = constraints_of(items, unknowns, settings, or_one_unknown_refusal)?;
     // The corner enumeration tries every choice of n half-spaces; refuse before running it
     // when there are too many candidates.
     if binomial_exceeds(constraints.len(), unknowns.len(), MAX_CANDIDATE_CORNERS) {

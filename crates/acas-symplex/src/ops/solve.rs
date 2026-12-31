@@ -7,8 +7,9 @@
 //! outside what the request declares for its unknown, where the typed equation is undefined, or
 //! where it is not real for an unknown declared real or narrower, is left out and counted in the message (see
 //! [`super::declared`], [`super::conditions`]). A lone inequality is solved piece by piece
-//! (see [`super::inequality`]), a lone chain or a list holding an inequality or a chain as a
-//! system of relations in one unknown (see [`super::inequality_system`]).
+//! (see [`super::inequality`]), a lone chain, a list holding an inequality or a chain, and a
+//! condition joined by `and`/`or` as a system of relations in one unknown (see
+//! [`super::inequality_system`]).
 
 use acas_i18n::Text;
 use std::collections::BTreeSet;
@@ -71,7 +72,9 @@ pub(crate) fn periodic_warning() -> Text {
     Text::new("msg-engine-periodic", PERIODIC_WARNING)
 }
 
-/// The refusal of `≠`, on its own or among the relations of a system.
+/// The refusal of `≠` where it stays unsolved: on its own, among a system's equations, in
+/// several unknowns — a relation system in one unknown solves it as two inequalities (see
+/// [`super::inequality_system::condition_set`]).
 pub(crate) fn ne_refusal() -> EngineError {
     EngineError::Unsupported(Text::new("msg-engine-ne", NE_REFUSAL))
 }
@@ -84,13 +87,25 @@ pub(crate) fn system_inequality_refusal() -> EngineError {
     ))
 }
 
-/// The refusal of `≠`, on its own or among the relations of a system.
+/// The refusal of an `or` condition in several unknowns: a region is one intersection of
+/// half-spaces, which a union of conditions is not (see [`OR_ONE_UNKNOWN_REFUSAL`]).
+pub(crate) fn or_one_unknown_refusal() -> EngineError {
+    EngineError::Unsupported(Text::new(
+        "msg-engine-or-one-unknown",
+        OR_ONE_UNKNOWN_REFUSAL,
+    ))
+}
+
+/// The refusal of `≠` where it stays unsolved (see [`ne_refusal`]).
 pub(crate) const NE_REFUSAL: &str = "solving ≠ is not available yet";
 
 /// The refusal of a system with an inequality: an inequality among a system's equations, or
 /// a relation system without exactly one unknown.
 pub(crate) const SYSTEM_INEQUALITY_REFUSAL: &str =
     "solving a system with an inequality is not available yet";
+
+/// The refusal of an `or` condition in several unknowns (see [`or_one_unknown_refusal`]).
+pub(crate) const OR_ONE_UNKNOWN_REFUSAL: &str = "solve takes `or` with one unknown only";
 
 /// What this operation adds to the engine's capabilities: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
@@ -102,10 +117,12 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 /// [`vector_relation`]), one of two matrices cell by cell (see [`matrix_equation`]), anything
 /// else a single equation — a lone inequality (`<`, `≤`, `>`, `≥`) between scalars is solved
 /// piece by piece instead (see [`super::inequality::solve_inequality`]), a lone chain as the
-/// conjunction of its two relations (see [`super::inequality_system::solve_chain`]), and a
-/// vector holding an inequality or a chain as a system of relations — in one unknown (see
-/// [`super::inequality_system::solve_relations`]), in several unknowns the corner points of the
-/// region (see [`super::region`]). See [`solve_equation`] and [`solve_system`].
+/// conjunction of its two relations (see [`super::inequality_system::solve_chain`]), a
+/// condition joined by `and`/`or` and a vector holding an inequality, a chain or such a
+/// condition as a system of relations — in one unknown (see
+/// [`super::inequality_system::solve_relations`]), in several unknowns the corner points of
+/// the region (see [`super::region`]), an `and` reading as a list and an `or` refused (see
+/// [`or_one_unknown_refusal`]). See [`solve_equation`] and [`solve_system`].
 ///
 /// `asked` is `expr` before evaluation. Without `vars`, its names are unknowns of a vector or
 /// matrix equality too: evaluating a product drops a name whose coefficients are all zero.
@@ -149,6 +166,14 @@ pub(crate) fn run_with_analysis(
         Expr::Node(Head::Vector, _) => solve_system(expr, expr, vars, settings, findings),
         // A lone chain is the conjunction of its two relations.
         Expr::Node(Head::Chain(_), _) => super::inequality_system::solve_chain(
+            expr,
+            asked,
+            vars,
+            settings,
+            &mut findings.holds_where,
+        ),
+        // A condition joined by `and`/`or` is a system of relations.
+        Expr::Node(Head::And | Head::Or, _) => super::inequality_system::solve_relations(
             expr,
             asked,
             vars,
@@ -788,11 +813,12 @@ impl SystemInput {
     }
 }
 
-/// Whether a vector's items hold an inequality or a chain — a system of relations, solved by
-/// [`super::inequality_system::solve_relations`] instead of as a system of equations.
+/// Whether a vector's items hold an inequality, a chain or a condition joined by `and`/`or` —
+/// a system of relations, solved by [`super::inequality_system::solve_relations`] instead of
+/// as a system of equations.
 fn holds_relation_item(items: &[Expr]) -> bool {
     items.iter().any(|item| {
-        matches!(item, Expr::Node(head, _) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_)))
+        matches!(item, Expr::Node(head, _) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_) | Head::And | Head::Or))
     })
 }
 
@@ -858,7 +884,7 @@ fn build_system(
 }
 
 /// Solves a system — a vector of equations.
-/// A vector holding an inequality or a chain is handed to
+/// A vector holding an inequality, a chain or a condition joined by `and`/`or` is handed to
 /// [`super::inequality_system::solve_relations`] instead: a system of relations, solved in one
 /// unknown piece by piece and in several unknowns with the corner points of the region (see
 /// [`super::region`]). The equations and unknowns are built by [`build_system`].
@@ -885,7 +911,7 @@ fn solve_system(
             "a system of equations is a vector".into(),
         ));
     };
-    // A list holding an inequality or a chain is a system of relations in one unknown.
+    // A list holding an inequality, a chain or a joined condition is a system of relations.
     if holds_relation_item(items) {
         return super::inequality_system::solve_relations(
             system,
