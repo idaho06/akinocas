@@ -18,11 +18,13 @@ use acas_i18n::Text;
 use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
 
-use crate::context::{free_names, proved_not_real, to_ex};
+use crate::context::{free_names, to_ex};
 
 use super::conditions::{cut_by_domain, domain_sets, intersect_all, with_parameter_conditions};
 use super::declared::Declared;
-use super::inequality::{SetPieces, cut_pieces, pieces_answer, relation_context, relation_set};
+use super::inequality::{
+    SetPieces, cut_pieces, order_difference, pieces_answer, relation_context, relation_set,
+};
 use super::simplify::joined_options;
 use super::solve::{echo, system_inequality_refusal};
 
@@ -226,13 +228,9 @@ fn relation_sets(item: &Expr, ctx: &Context, var: &Ex) -> Result<Vec<SetEx>, Eng
                     "solve: an inequality has two sides".into(),
                 ));
             };
-            let l_ex = to_ex(ctx, l)?;
-            let r_ex = to_ex(ctx, r)?;
-            // An order relation with a side proved not real has no solutions.
-            if proved_not_real(&l_ex) || proved_not_real(&r_ex) {
+            let Some(f) = order_difference(ctx, l, r)? else {
                 return Ok(vec![ctx.empty_set()]);
-            }
-            let f = l_ex - r_ex;
+            };
             Ok(vec![relation_set(&f, var, head)?])
         }
         Expr::Node(Head::Chain(kind), children) => {

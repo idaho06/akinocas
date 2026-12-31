@@ -62,6 +62,22 @@ pub(crate) fn relation_set(f: &Ex, var: &Ex, head: &Head) -> Result<SetEx, Engin
     })
 }
 
+/// The difference `l - r` of the sides of an order relation, both converted in `ctx` — `None`
+/// when either side is proved not real (see [`proved_not_real`]): only real values are ordered,
+/// so a relation with such a side has no solutions whatever the other side.
+pub(crate) fn order_difference(
+    ctx: &Context,
+    l: &Expr,
+    r: &Expr,
+) -> Result<Option<Ex>, EngineError> {
+    let l_ex = to_ex(ctx, l)?;
+    let r_ex = to_ex(ctx, r)?;
+    if proved_not_real(&l_ex) || proved_not_real(&r_ex) {
+        return Ok(None);
+    }
+    Ok(Some(l_ex - r_ex))
+}
+
 /// The outcome of cutting a solution set by the declared range of the unknown.
 pub(crate) enum SetPieces {
     /// The interval pieces of the set, ascending, and the warning that goes with them —
@@ -146,13 +162,9 @@ fn inequality_pieces(
     settings: &EvalSettings,
 ) -> EngineResponse {
     let ctx = relation_context(expr, unknown, settings)?;
-    let l_ex = to_ex(&ctx, l)?;
-    let r_ex = to_ex(&ctx, r)?;
-    // An order relation with a side proved not real has no solutions.
-    if proved_not_real(&l_ex) || proved_not_real(&r_ex) {
+    let Some(f) = order_difference(&ctx, l, r)? else {
         return no_solutions();
-    }
-    let f = l_ex - r_ex;
+    };
     let var = ctx.symbol(unknown);
     let set = relation_set(&f, &var, head)?;
     let declaration = Declared::of(settings, unknown);
