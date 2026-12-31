@@ -14,8 +14,11 @@
 //! whose answer is the one for general parameter values and works out the warning that names
 //! the values to check. [`student_warnings`] works out the warnings for an answer a reader may
 //! not expect: a result unbounded or undefined, a pole inside a definite integral's interval,
-//! and a principal root where a real one exists. [`inequality`] solves a lone inequality and
-//! shares its set computation with [`inequality_system`], which solves a system of relations —
+//! and a principal root where a real one exists. [`tidy_conditions`] rewrites the conditions
+//! of the piecewise calls in an answer symplex returned, in one place before presentation, so
+//! a region reads the way a person writes it and a declaration that settles it shows.
+//! [`inequality`] solves a lone inequality and shares its set computation with
+//! [`inequality_system`], which solves a system of relations —
 //! in one unknown piece by piece, in several unknowns with the corner points of the region
 //! (see [`region`]), over the exact linear constraints of [`linear`], which [`optimize`]
 //! optimizes over too.
@@ -55,6 +58,7 @@ pub(crate) mod solve;
 pub(crate) mod solve_general;
 pub(crate) mod special_values;
 pub(crate) mod student_warnings;
+pub(crate) mod tidy_conditions;
 pub(crate) mod trig;
 
 use acas_engine::{EngineError, EvalSettings};

@@ -844,7 +844,7 @@ fn eval_sum_or_product(
         body.product_over(&var, &lower, &upper)
     };
     let converted = from_ex(&result)?;
-    if let Some(answer) = conditional_closed_form(node, &converted) {
+    if let Some(answer) = conditional_closed_form(node, &converted, settings) {
         return Ok(answer);
     }
     finish(node, &result)
@@ -854,8 +854,10 @@ fn eval_sum_or_product(
 /// `piecewise(value, condition, default)` call whose value holds no binder (a real closed form)
 /// and whose default is a node of `node`'s head. The answer is that piecewise with `node` as
 /// the default, so the sum or product stays exactly as it was walked; [`finish`] would drop the
-/// closed form, that default being a binder node.
-fn conditional_closed_form(node: &Expr, converted: &Expr) -> Option<Expr> {
+/// closed form, that default being a binder node. The condition gains each nonzero
+/// requirement of the value it does not already imply (see [`defined_where`]): the closed form
+/// must be defined where its condition holds.
+fn conditional_closed_form(node: &Expr, converted: &Expr, settings: &EvalSettings) -> Option<Expr> {
     let Expr::Node(head, args) = converted else {
         return None;
     };
@@ -874,10 +876,75 @@ fn conditional_closed_form(node: &Expr, converted: &Expr) -> Option<Expr> {
     if !matches!(default, Expr::Node(default_head, _) if default_head == node_head) {
         return None;
     }
+    let condition = defined_where(value, condition, settings);
     Some(Expr::Node(
         head.clone(),
-        vec![value.clone(), condition.clone(), node.clone()],
+        vec![value.clone(), condition, node.clone()],
     ))
+}
+
+/// The condition of a conditional closed form, with each nonzero requirement of the value
+/// added that the condition does not already imply: the closed form must be defined where its
+/// condition holds. This runs only when the value and the condition hold one free variable
+/// between them, and it is the same one — with more variables the condition is returned
+/// unchanged. A requirement `u /= 0` the condition implies is left out; anything undecided
+/// counts as not implied, and the requirement is added as a further part of the `and`.
+fn defined_where(value: &Expr, condition: &Expr, settings: &EvalSettings) -> Expr {
+    let value_names = free_names(value);
+    if value_names.len() != 1 || value_names != free_names(condition) {
+        return condition.clone();
+    }
+    let Some(name) = value_names.iter().next() else {
+        return condition.clone();
+    };
+    let mut parts = match condition {
+        Expr::Node(Head::And, children) => children.clone(),
+        other => vec![other.clone()],
+    };
+    let mut added = false;
+    for requirement in super::conditions::of(value) {
+        if requirement.kind != super::conditions::Kind::NonZero
+            || implied(condition, &requirement.argument, name, settings)
+        {
+            continue;
+        }
+        parts.push(Expr::Node(
+            Head::Ne,
+            vec![requirement.argument.clone(), int(0)],
+        ));
+        added = true;
+    }
+    if added {
+        Expr::Node(Head::And, parts)
+    } else {
+        condition.clone()
+    }
+}
+
+/// Whether the condition implies `u /= 0` in the variable `name`: the solution set of the
+/// condition (see [`super::inequality_system::condition_set`]) is a proved subset of the
+/// solution set of `u /= 0` — the reals without the zeros of `u`. An unevaluated set, an
+/// undecided set operation or a conversion that fails proves nothing.
+fn implied(condition: &Expr, u: &Expr, name: &str, settings: &EvalSettings) -> bool {
+    let Ok(ctx) = declared_context(condition, settings) else {
+        return false;
+    };
+    let var = ctx.symbol(name);
+    let Ok((set, _)) = super::inequality_system::condition_set(condition, &ctx, &var, name) else {
+        return false;
+    };
+    let set = set.simplify();
+    if set.has_unevaluated() {
+        return false;
+    }
+    let Ok(u) = to_ex(&ctx, u) else {
+        return false;
+    };
+    let nonzero = ctx.reals().difference(&u.solve_as_set(&var)).simplify();
+    if nonzero.has_unevaluated() {
+        return false;
+    }
+    set.is_subset(&nonzero) == Some(true)
 }
 
 impl IndexCall {

@@ -90,13 +90,14 @@ impl Engine for SymplexEngine {
 /// The rest of the request boundary, under the settings the operation runs with: the units
 /// resolve, the degree-mode boundary converts every expression to radians and each result
 /// back, the plan's list, operand and integer passes run, the operation itself runs, the
-/// notes and warnings the command walks collect — including the structured parameter warnings
-/// of the solve calls they evaluated, formatted like a top-level solve's own — join the
-/// output's note and warning, the special-values warnings of the matrix calls in the
-/// expression as asked join the output's warning (Check excepted), the warnings for an
-/// argument of the wrong kind left in a result join it too (Check and the solve operations
-/// excepted), and a successful output is expanded with `env`'s definitions again and
-/// precision-applied.
+/// conditions of the piecewise calls in its results are tidied (see [`ops::tidy_conditions`])
+/// before any warning reads them, the notes and warnings the command walks collect —
+/// including the structured parameter warnings of the solve calls they evaluated, formatted
+/// like a top-level solve's own — join the output's note and warning, the special-values
+/// warnings of the matrix calls in the expression as asked join the output's warning (Check
+/// excepted), the warnings for an argument of the wrong kind left in a result join it too
+/// (Check and the solve operations excepted), and a successful output is expanded with `env`'s
+/// definitions again and precision-applied.
 fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineResponse {
     let mut op = resolve_units_op(op, session);
     let plan = OpPlan::of(&op, session);
@@ -202,6 +203,12 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             })
         }
     }?;
+    // The conditions of the piecewise calls symplex returned are tidied here, before any
+    // warning reads the results: an unpaired final `nan` drops out, so the undefined warning
+    // stays silent for an answer that means it (see [`ops::tidy_conditions`]).
+    for result in &mut output.results {
+        *result = ops::tidy_conditions::tidy_answer(result, &asked, settings);
+    }
     // The notes the command walks collected: a solve or optimization call's answer carries
     // one, and the expression form has no channel of its own.
     if let Some(collected) = ops::simplify::joined_warnings(&remarks.notes) {
