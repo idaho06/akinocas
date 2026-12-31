@@ -130,7 +130,7 @@ enum Unreadable {
 
 /// The echo for the conditions that cannot be read (see [`Unreadable`]): a condition holding a
 /// call of `re`, `im` or `phase` cannot be read, so the equation echoes back with the advice to
-/// declare signs, naming the letters the request does not declare positive or negative.
+/// declare signs, naming the letters the request declares no sign for.
 fn unreadable_echo(
     members: &[Member],
     unknown: &str,
@@ -154,8 +154,8 @@ fn unreadable_echo(
     signs_advice(&names, equation_ast, equation_ex, var).map(Unreadable::Advise)
 }
 
-/// The free letters of `exprs`, the unknown left out, that the request does not declare positive
-/// or negative, in alphabetical order.
+/// The free letters of `exprs`, the unknown left out, that the request does not give a sign or a
+/// range (see [`declares_sign`]), in alphabetical order.
 fn undeclared_letters<'a>(
     exprs: impl IntoIterator<Item = &'a Expr>,
     unknown: &str,
@@ -349,10 +349,14 @@ fn holds_complex_part_call(expr: &Expr) -> bool {
     })
 }
 
-/// Whether the request declares `name` positive or negative.
+/// Whether the request declares a sign or a range for `name`. Advice to declare it positive
+/// would repeat or contradict that; `name >= 0` only leaves out the zero, so it does not count.
 fn declares_sign(name: &str, settings: &EvalSettings) -> bool {
     settings.assumptions.iter().any(|assumption| {
         assumption.var.as_str() == name
-            && matches!(assumption.domain, VarDomain::Positive | VarDomain::Negative)
+            && !matches!(
+                assumption.domain,
+                VarDomain::Real | VarDomain::Complex | VarDomain::Integer | VarDomain::NonNegative
+            )
     })
 }

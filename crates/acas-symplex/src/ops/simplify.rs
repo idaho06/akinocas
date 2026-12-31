@@ -18,7 +18,7 @@ use symplex::tree::ExprTree;
 use super::calculus::IndexCall;
 use crate::context::{
     all_names, declare, declared_context, declared_in_request, free_names, from_ex, math,
-    new_context, single_var, to_ex,
+    new_context, proved_not_real, single_var, to_ex,
 };
 use crate::{present, to_tree};
 
@@ -58,9 +58,9 @@ pub(crate) fn simplify(
 
 /// [`simplify`], with the walk's warnings unjoined: each text the walk collected, in the order
 /// it arose, duplicates included — the callers merge them (see [`joined_warnings`]). An integral
-/// warns that it leaves the reals from its principal value; when the finished result holds no
-/// `i`, as with real roots for the branch, that warning would contradict the answer and is
-/// dropped.
+/// warns that it leaves the reals from its principal value; when the finished result is not
+/// complex, as with real roots for the branch, that warning would contradict the answer and is
+/// dropped (see [`is_complex`]).
 pub(crate) fn simplify_collect(
     expr: &Expr,
     options: &SimplifyOptions,
@@ -69,11 +69,20 @@ pub(crate) fn simplify_collect(
     let mut warnings = Vec::new();
     let walked = walk(expr, settings, &mut warnings)?;
     let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
-    if !warnings.is_empty() && !present::contains_sym(&result, "i") {
-        let not_real = super::calculus::integrand_not_real_warning();
+    let not_real = super::calculus::integrand_not_real_warning();
+    if warnings.iter().any(|w| w.as_str() == not_real.as_str()) && !is_complex(&result, settings) {
         warnings.retain(|warning| warning.as_str() != not_real.as_str());
     }
     Ok((result, warnings))
+}
+
+/// Whether `result` is written with `i` or proved not real: `(1 - a)^(3/2)` with `a > 1`
+/// declared is complex with no `i` in it.
+fn is_complex(result: &Expr, settings: &EvalSettings) -> bool {
+    present::contains_sym(result, "i")
+        || declared_context(result, settings)
+            .and_then(|ctx| to_ex(&ctx, result))
+            .is_ok_and(|value| proved_not_real(&value))
 }
 
 /// A Simplify request's output: [`simplify`]'s one result and its warning, no note. A request

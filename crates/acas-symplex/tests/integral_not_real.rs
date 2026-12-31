@@ -71,12 +71,13 @@ fn a_parameter_does_not_hide_that_the_value_is_not_real() {
 
 #[test]
 fn a_value_written_without_the_imaginary_unit_warns_too() {
-    for (text, expected) in [
-        ("int(sqrt(1-x), x, 1, a)", "-(2*(1 - a)^(3/2)/3)"),
-        ("int(ln(1-x), x, 1, a)", "-((1 - a)*ln(1 - a)) - a + 1"),
+    for (sign, text, expected) in [
+        ("a > 0", "int(ln(x), x, -a, a)", "a*(ln(a) + ln(-a) - 2)"),
+        ("a < 0", "int(sqrt(x), x, a, 0)", "-(2*a^(3/2)/3)"),
+        ("a < 0", "int(ln(x), x, a, 1)", "-(a*ln(a)) + a - 1"),
     ] {
         assert_eq!(
-            simplify(&["a > 1"], text),
+            simplify(&[sign], text),
             (expected.to_owned(), Some(NOT_REAL.to_owned())),
             "{text}"
         );
