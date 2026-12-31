@@ -1,11 +1,14 @@
-//! Check: decides whether a relation holds. The verdict is `true`, `false`, or undecided with a
+//! Check: decides whether a condition holds. The verdict is `true`, `false`, or undecided with a
 //! note — "undefined" when a side is undefined, "depends on …" when it fails at some value of its
-//! variables, "could not decide" otherwise; the engine echoes the relation as asked for an
+//! variables, "could not decide" otherwise; the engine echoes the condition as asked for an
 //! undecided verdict. A relation with a free variable is decided by a proof that the sides are
 //! equal (see [`proves_zero`]) or by what the request's declarations prove — the sign of the
 //! sides' difference, then the declared range of the one variable (see [`decide_declared`],
-//! [`check_eq`]) — and stays undecided when neither proves it or its negation. A vector or
-//! matrix has no symplex tree, so list relations are decided from the shapes.
+//! [`check_eq`]) — and stays undecided when neither proves it or its negation. A condition
+//! joined by `and`/`or`, and a chain, is decided from its parts (see [`decide_joined`]), the
+//! declared range of the one free variable cutting the solution sets of the condition and its
+//! opposite when the parts leave it open (see [`by_condition`]). A vector or matrix has no
+//! symplex tree, so list relations are decided from the shapes.
 
 use acas_engine::{Capability, EngineError, EvalSettings, OpKind};
 use acas_expr::build::eq;
@@ -53,29 +56,37 @@ pub(crate) fn capabilities() -> Vec<Capability> {
     vec![Capability::Op(OpKind::Check)]
 }
 
-/// The verdict of a Check: the relation holds, it does not hold, or it is undecided. The engine
-/// builds the output from it — the `true`/`false` symbol as the one result, or the relation
+/// The verdict of a Check: the condition holds, it does not hold, or it is undecided. The engine
+/// builds the output from it — the `true`/`false` symbol as the one result, or the condition
 /// echoed as asked with the note (see [`crate::engine`]).
 pub(crate) enum Verdict {
-    /// The relation holds.
+    /// The condition holds.
     True,
-    /// The relation does not hold.
+    /// The condition does not hold.
     False,
-    /// Undecided: the note the engine shows with the echoed relation.
+    /// Undecided: the note the engine shows with the echoed condition.
     Undecided(Text),
 }
 
-/// Decides the relation `expr` — `=` ([`check_equality`]), `≠` ([`check_ne`]), an inequality
-/// ([`check_order`]). Every `piecewise` call whose conditions decide is first resolved to its
-/// selected value (see [`resolve_all`]); a call left standing on an undefined condition, or a
-/// NaN side, makes the relation undecided with [`UNDEFINED`] as the note (see
-/// [`super::piecewise`]); anything else undecided carries its note. A non-relation is refused.
+/// Decides the condition `expr` — a relation (`=` ([`check_equality`]), `≠` ([`check_ne`]), an
+/// inequality ([`check_order`])), a chain (the `And` of its two relations, see
+/// [`super::piecewise::relations_of`]), or an `And`/`Or` of conditions (see [`decide_joined`]).
+/// Every `piecewise` call whose conditions decide is first resolved to its selected value (see
+/// [`resolve_all`]); a call left standing on an undefined condition, or a NaN side, makes the
+/// relation undecided with [`UNDEFINED`] as the note (see [`super::piecewise`]); anything else
+/// undecided carries its note. A non-condition is refused.
 pub(crate) fn decide(expr: &Expr, settings: &EvalSettings) -> Result<Verdict, EngineError> {
     let Expr::Node(head, children) = expr else {
         return Err(not_a_relation());
     };
-    if !head.is_relation() {
-        return Err(not_a_relation());
+    match head {
+        Head::And | Head::Or => return decide_joined(expr, head, children, settings),
+        Head::Chain(_) => {
+            let relations = super::piecewise::relations_of(expr);
+            return decide_joined(expr, &Head::And, &relations, settings);
+        }
+        _ if !head.is_relation() => return Err(not_a_relation()),
+        _ => {}
     }
     let [lhs, rhs] = children.as_slice() else {
         return Err(EngineError::Internal(
@@ -115,9 +126,138 @@ fn resolve_all(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError
     })
 }
 
-/// The refusal for an input that is not a relation.
+/// The refusal for an input that is no condition.
 fn not_a_relation() -> EngineError {
     EngineError::Unsupported(text!("msg-engine-check-relation", "Check needs a relation"))
+}
+
+/// A condition joined by `And`/`Or` — a chain read as the `And` of its two relations: each part
+/// decided by [`decide`], the verdicts combined three-valued (see
+/// [`super::combine_verdicts`]) — a false part makes an `And` false, a true part an `Or` true.
+/// An error in one part is not an error of the whole when another part settles the verdict.
+/// Left undecided, [`by_condition`] decides what the declared range of the one free variable
+/// proves; otherwise the verdict is undecided with the note of the first undecided part.
+fn decide_joined(
+    expr: &Expr,
+    head: &Head,
+    parts: &[Expr],
+    settings: &EvalSettings,
+) -> Result<Verdict, EngineError> {
+    let mut notes = Vec::new();
+    let mut first_error = None;
+    let combined = super::combine_verdicts(
+        head,
+        parts.iter().map(|part| match decide(part, settings) {
+            Ok(Verdict::True) => Some(true),
+            Ok(Verdict::False) => Some(false),
+            Ok(Verdict::Undecided(note)) => {
+                notes.push(note);
+                None
+            }
+            Err(error) => {
+                if first_error.is_none() {
+                    first_error = Some(error);
+                }
+                None
+            }
+        }),
+    );
+    if let Some(holds) = combined {
+        return Ok(if holds { Verdict::True } else { Verdict::False });
+    }
+    if let Some(error) = first_error {
+        return Err(error);
+    }
+    if let Some(verdict) = by_condition(expr, settings) {
+        return Ok(verdict);
+    }
+    Ok(Verdict::Undecided(
+        notes.into_iter().next().unwrap_or_else(could_not_decide),
+    ))
+}
+
+/// The set step of a joined condition its parts leave undecided: with exactly one free
+/// variable, the declared range (else the reals) against the solution sets of the condition and
+/// of its opposite (see [`opposite`]), solved in a fresh context where the variable is plain
+/// real — with its request declarations symplex would narrow the sets to the range itself and
+/// prove nothing (see [`by_range`]). The condition is true when the range is a proved subset of
+/// its solution set, false when of the opposite's; `None` otherwise. The sets come from
+/// [`super::inequality_system::condition_set`], which cuts each relation by its own domain, and
+/// only a proved subset concludes anything: an empty intersection proves nothing, since where a
+/// side is not real neither set holds the point.
+fn by_condition(expr: &Expr, settings: &EvalSettings) -> Option<Verdict> {
+    let name = single_var(&free_names(expr))?;
+    let ctx = new_context();
+    declare_forced(&ctx, expr, settings, name, &[Assumption::Real]).ok()?;
+    let range = match Declared::of(settings, name) {
+        Some(declared) => declared.interval(&ctx)?,
+        None => {
+            // `Declared::of` returns `None` for an undeclared name and a complex one alike.
+            if complex_for(settings, name) {
+                return None;
+            }
+            ctx.reals()
+        }
+    };
+    let var = ctx.symbol(name);
+    // Whether the range is a proved subset of the solution set of `condition`.
+    let proves = |condition: &Expr| {
+        let Ok((set, _)) = super::inequality_system::condition_set(condition, &ctx, &var, name)
+        else {
+            return false;
+        };
+        let set = set.simplify();
+        !set.has_unevaluated() && range.is_subset(&set) == Some(true)
+    };
+    if proves(expr) {
+        Some(Verdict::True)
+    } else if proves(&opposite(expr)) {
+        Some(Verdict::False)
+    } else {
+        None
+    }
+}
+
+/// The opposite of a condition: every relation negated (see [`negated_relation`]), `And` and
+/// `Or` swapped, a chain the `Or` of its two negated relations (see
+/// [`super::piecewise::relations_of`]). Its solution set is where the condition fails.
+fn opposite(condition: &Expr) -> Expr {
+    match condition {
+        Expr::Node(Head::Chain(_), _) => Expr::Node(
+            Head::Or,
+            super::piecewise::relations_of(condition)
+                .iter()
+                .map(negated_relation)
+                .collect(),
+        ),
+        Expr::Node(head @ (Head::And | Head::Or), children) => Expr::Node(
+            if *head == Head::And {
+                Head::Or
+            } else {
+                Head::And
+            },
+            children.iter().map(opposite).collect(),
+        ),
+        Expr::Node(head, _) if head.is_relation() => negated_relation(condition),
+        other => other.clone(),
+    }
+}
+
+/// The relation negated: `=` ↔ `≠`, `<` ↔ `≥`, `≤` ↔ `>`.
+fn negated_relation(relation: &Expr) -> Expr {
+    let Expr::Node(head, children) = relation else {
+        return relation.clone();
+    };
+    let head = match head {
+        Head::Eq => Head::Ne,
+        Head::Ne => Head::Eq,
+        Head::Lt => Head::Ge,
+        Head::Le => Head::Gt,
+        Head::Gt => Head::Le,
+        Head::Ge => Head::Lt,
+        _ => return relation.clone(),
+    };
+    Expr::Node(head, children.clone())
 }
 
 /// `=`: same-shape lists decide cell by cell (see [`check_cells`]), list-free sides between
