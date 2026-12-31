@@ -42,10 +42,10 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Expression parts and list editing**: `numerator`, `denominator`, `lhs`, `rhs`, `terms`,
   `factors`, and `append`, `select`, `insert_element`, `replace_element`, `reverse_vector`.
 - **Better solving**: more closed forms, nonlinear and parametric inequality systems. Among the
-  equations that stay unsolved: radical equations, `abs(x-2) = abs(x+1)`, many exponential and
-  logarithmic ones, systems with fractions, roots or unknown exponents, `perm` and `comb`
-  equations, `re` and `im` of an expression in the unknown, trigonometric inequalities such as
-  `sin(x) > 0`, lists of vector equations and `M^-1 = -M` for a matrix `M` with unknowns.
+  equations that stay unsolved: `x^x = c`, many radical equations, `abs(x-2) = abs(x+1)`, many
+  exponential and logarithmic ones, systems with fractions, roots or unknown exponents, `perm` and
+  `comb` equations, `re` and `im` of an expression in the unknown, trigonometric inequalities such
+  as `sin(x) > 0`, lists of vector equations and `M^-1 = -M` for a matrix `M` with unknowns.
 - **Numeric solving**: a command for equations without a closed form, such as
   `cos(2x) = x^2 + 1`.
 - **Faster inequalities**: `2^(x^2 - 6x - 5/2) > 16 sqrt(2)` takes most of a minute.
@@ -55,7 +55,7 @@ frozen. Anything that would break either of them waits for 2.0.
   integers rounded by `approximate`.
 - **More verdicts from `check`**: true identities in trigonometry, complex numbers and
   inequalities that it cannot decide.
-- **Results that can be typed back**: `lambertw` with a branch and `Atan2`.
+- **Results that can be typed back**: `Atan2`.
 - **Optimization with parameters**: `maximize(x+y, [x+y<=k, x>=0, y>=0])` answering `k` where
   `k >= 0`; every free name is an unknown.
 - **Complex solutions over the reals**: `solve(cos(x)^2 + 1 = 0)` lists them and points to General

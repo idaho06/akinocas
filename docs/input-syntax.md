@@ -182,7 +182,7 @@ gives the built-in function names, constants, Greek names and the session's **us
   `int`, `lim`, `taylor`, `sum` and `prod` of a list apply to each element and give a list.
 - **F6a** Command-valued forms, evaluated like the list generators: `iterate(f, x, x0, n)` is the `n`th term (`n = 0` is `x0`); `iterates(f, x, x0)` with no count lists the
   terms until one repeats an earlier one, the repeat included (compared exactly, or at the `digits` precision under approXimate; an error after 1 000 terms); `solve(eq, x)`,
-  `solve(eq, [x, y])` and `solve([eq1, eq2], [x, y])` give the list of solutions (`[]` when there is none) or, for a system, its solution vector; `factor(u)` and `expand(u)` give the Factor (Rational) and
+  `solve(eq, [x, y])` and `solve([eq1, eq2], [x, y])` give the list of solutions (`[]` when there is none; a root that needs a condition on another letter is `x = piecewise(root, condition)`) or, for a system, its solution vector; `factor(u)` and `expand(u)` give the Factor (Rational) and
   Expand result. The unknown of `solve` is required. `[]` is the empty list.
 - **F6b** `piecewise(v1, c1, v2, c2, …)`: the value of the first pair whose condition `c` (a relation, a chain or an `and`/`or` of them, R7) holds; an odd argument count adds a final `else` value. The conditions are read at relation
   level, as `solve`'s equation is. `sum` and `int` answer it for a parameter with a special case (`sum(r^n,n,1,m)` is `piecewise(m, r = 1, …)`).
@@ -223,7 +223,7 @@ gives the built-in function names, constants, Greek names and the session's **us
   The special functions the engine prints — `BesselJ`, `Beta`, `Ci`, `Digamma`, `DiracDelta`, `Ei`, `Erfc`, `Heaviside`,
   `KroneckerDelta`, `LambertW`, `Li`, `LogGamma`, `Polygamma`, `Si`, `Zeta` — are typed exactly as printed: capitalised,
   case-sensitive, in every mode, with no lower-case alias (`si`, `ei`, `li` stay products and `zeta` stays the Greek letter); `BesselJ`,
-  `Beta`, `KroneckerDelta` and `Polygamma` take two arguments, the rest one. Other engine-only functions (`RootOf`, …) cannot be typed in v1.
+  `Beta`, `KroneckerDelta` and `Polygamma` take two arguments, the rest one; `LambertW(z, k)` is the branch `k` of `LambertW`. Other engine-only functions (`RootOf`, …) cannot be typed in v1.
   `gamma` is also a Greek name: `gamma(` is the Gamma function, and `gamma` without `(` is the
   variable γ (no F2 shortcut for it).
 

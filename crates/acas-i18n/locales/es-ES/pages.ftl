@@ -69,6 +69,7 @@ help-differentiate-integrate-limit-taylor-sum-and-p-cd3e1dc6 = Derivar, integrar
 help-the-6th-term-the-function-applied-six-times-to-ca4b61d2 = El sexto término: la función aplicada seis veces a 1.8.
 help-the-terms-up-to-the-first-repeat-2-2-715494e1 = Los términos hasta la primera repetición: [2, 2].
 help-the-solutions-as-equations-x-pi-6-x-5-pi-6-eaa92eb6 = Las soluciones como ecuaciones: [x = pi/6, x = 5*pi/6].
+help-a-root-that-needs-a-condition-x-piecewise-a-2-f5c15cd7 = Una raíz que necesita una condición: [x = piecewise(a^2, a >= 0)].
 help-the-system-s-solution-vector-x-16-y-11-fb58c90f = El vector solución del sistema: [x = 16, y = 11].
 help-the-factored-form-x-1-x-1-37f72c8c = La forma factorizada: (x + 1)*(x - 1).
 help-the-expanded-form-x-3-3-x-2-3-x-1-f78ef972 = La forma desarrollada: x^3 + 3*x^2 + 3*x + 1.

@@ -9,14 +9,27 @@
   plots of regions. A plot refuses a region with `or`.
 - `check` and `piecewise` accept a chain such as `0 < x < 3`.
 - `solve` handles `/=` inside a list or a condition in one unknown: `abs(x) <= 1 and x /= 1`.
+- `solve` gives the roots that hold only for some values of the other letters, each with its
+  condition: `sqrt(x) = a` answers `x = piecewise(a^2, a >= 0)`, and `T = 2*pi*sqrt(L/g)` is solved
+  for `L`. A declaration such as `a > 0` gives the plain root. When the condition cannot be written,
+  a warning names the letters whose sign to declare.
+- A definite integral whose value needs a condition answers `piecewise`: `int(1/(x^2 + a^2), x, 0, 1)`
+  is `atan(1/a)/a` where `a /= 0`.
+- The branches of the Lambert W function can be typed: `LambertW(z, -1)`, shown as W with the branch
+  as an index.
 
 ### Changed
 
 - Sums whose closed form holds under a combined condition answer it: `sum(x^k/k, k, 1, inf)` is
   `-ln(1 - x)` where `abs(x) <= 1 and x /= 1`.
 - Conditions in answers are shorter: `y >= 0` for `y > 0 or y = 0`, `x /= 2` for `x - 1 /= 1`.
-- `symplex` is updated to 0.63.0. Identities such as `asin(x) + acos(x)` and quotients of
-  factorials simplify, and some numeric integrals with singular ends have their value.
+- `symplex` is updated to 0.65.0. Identities such as `asin(x) + acos(x)` and quotients of
+  factorials simplify, more roots of powers have their antiderivative, and some numeric integrals
+  with singular ends or over the whole line have their value.
+- `sign(u)/abs(u)` is `1/u` for a real `u`, and constant sums such as
+  `asin(sqrt(3)/3) + atan(sqrt(2))` add up.
+- The antiderivative of `1/(x*ln(x))` is written `ln(ln(x))`, without `abs`.
+- `x^x = c` is shown unsolved.
 - A definite integral of a circle arc with a symbolic radius is written with `pi`: the area
   `int(sqrt(a^2 - x^2), x, 0, a)` with `a` positive is `pi*a^2/4`.
 - Errors of the maths library are reported in AkinoCAS's own words, and in Spanish in the Spanish
@@ -25,7 +38,10 @@
 ### Fixed
 
 - An order between values that are not real, such as `x + i > i`, is false and has no solutions.
-- Integrals that leave the reals stay unevaluated instead of giving a wrong value.
+- A definite integral that leaves the reals has its complex value, with a warning in the real
+  domain: `int(sqrt(x^2 - 1), x, 0, 2)`. Some gave a wrong value.
+- The antiderivative of `sqrt(x^3)` also holds for negative `x`.
+- `solve` lists no false roots for `ln(a*x) + ln(x) = 1` with `a` positive.
 - A conditional answer such as `int(ln(floor(x)), x)` no longer warns of an undefined case that
   its condition excludes.
 
