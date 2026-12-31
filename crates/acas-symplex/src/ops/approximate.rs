@@ -16,14 +16,14 @@ use symplex::context::Context;
 use symplex::errors::{ErrorKind, SymplexError};
 use symplex::prelude::Ex;
 
-use super::calculus::integrand_not_real_warning;
+use super::calculus::{integrand_not_real_warning, not_real_check_applies};
 use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
     declared_context, has_free_variable, math, radian_settings, to_ex, to_radians,
 };
 use crate::ops::divergence::PLAIN_WARNING;
 use crate::ops::integers::MAX_COMB_K;
-use crate::present::{contains_sym, infinity, is_undefined_constant, request_holds_no_i};
+use crate::present::{contains_sym, infinity, is_undefined_constant};
 use crate::to_tree::BINOMIAL;
 
 /// What Approximate adds to the engine's capabilities: the operation itself.
@@ -59,16 +59,16 @@ pub(crate) fn run(expr: &Expr, digits: u32, settings: &EvalSettings) -> EngineRe
     })
 }
 
-/// Whether, in the real domain, a definite integral written without `i` makes the `result` of
-/// `expr` complex. Each integral is valued on its own, since `i` can come from another term;
-/// only a complex result pays for that. A printed `i` is a proof: symplex prints an imaginary
-/// part only when it is certainly not zero.
+/// Whether a definite integral in `expr` makes the `result` complex under the not-real check
+/// (see [`not_real_check_applies`]). Each integral is valued on its own, since `i` can come from
+/// another term; only a complex result pays for that. A printed `i` is a proof: symplex prints
+/// an imaginary part only when it is certainly not zero.
 fn leaves_the_reals(expr: &Expr, result: &Expr, digits: u32, settings: &EvalSettings) -> bool {
     settings.domain == Domain::Real
         && contains_sym(result, "i")
         && expr.any(|node| match node {
             Expr::Node(Head::Integral, parts) => {
-                matches!(parts.as_slice(), [body, _, lo, hi] if request_holds_no_i(body, lo, hi))
+                matches!(parts.as_slice(), [body, _, lo, hi] if not_real_check_applies(settings, body, lo, hi))
                     && approximate(node, digits, settings)
                         .is_ok_and(|value| contains_sym(&value, "i"))
             }

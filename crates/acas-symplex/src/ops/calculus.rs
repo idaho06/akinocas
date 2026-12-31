@@ -230,11 +230,7 @@ fn order_above_cap() -> EngineError {
 /// of these that applies, each skipping the rest: the constant-factor divergence warning (see
 /// [`constant_factor_divergence`]), the conditional closed form (see [`conditional_answer`]),
 /// tried only when a parameter is free in the integrand or the bounds, the `F(b) - F(a)`
-/// fallback (see [`fallback`]), and the shifted-parameter retry (see [`shifted_answer`]). A
-/// plain value in the real domain carries the not-real warning when it is proved not real and
-/// neither the integrand nor a bound holds the imaginary unit (see [`not_real_warning`]); an
-/// integral that stays unevaluated, a divergence, a conditional answer and the fallback carry
-/// none.
+/// fallback (see [`fallback`]), and the shifted-parameter retry (see [`shifted_answer`]).
 fn eval_integral(
     node: &Expr,
     settings: &EvalSettings,
@@ -265,10 +261,7 @@ fn eval_integral(
         Some((lo, hi)) => {
             match attempt_definite(&parts[0], &sym, &parts[1], &parts[2])? {
                 DefiniteOutcome::Value(expr) => {
-                    if let Some(warning) = not_real_warning(&expr, body, lo, hi, settings, &ctx) {
-                        warnings.push(warning);
-                    }
-                    Ok(expr)
+                    answered(expr, body, lo, hi, settings, &ctx, warnings)
                 }
                 DefiniteOutcome::Divergent => {
                     if let Some(answer) = divergent_answer(body, name.as_str(), lo, hi, settings)? {
@@ -277,12 +270,7 @@ fn eval_integral(
                     let divergence = classify(body, name.as_str(), lo, hi, settings)?;
                     match divergence.outcome {
                         Outcome::Value(answer) => {
-                            if let Some(warning) =
-                                not_real_warning(&answer, body, lo, hi, settings, &ctx)
-                            {
-                                warnings.push(warning);
-                            }
-                            Ok(answer)
+                            answered(answer, body, lo, hi, settings, &ctx, warnings)
                         }
                         Outcome::Warning(warning) => {
                             warnings.push(warning);
@@ -309,10 +297,7 @@ fn eval_integral(
                     // attempt refuses it, and a second integration answers it as a piecewise
                     // (see [`conditional_answer`]). That integration cannot help when no
                     // parameter is free in the integrand or the bounds.
-                    let mut free = free_variables(body);
-                    free.extend(free_variables(lo));
-                    free.extend(free_variables(hi));
-                    if free.iter().any(|n| n != name)
+                    if has_free_parameter(body, lo, hi, name)
                         && let Some(answer) = conditional_answer(
                             node, &parts[0], &sym, &parts[1], &parts[2], settings,
                         )?
@@ -349,6 +334,33 @@ fn eval_integral(
     }
 }
 
+/// Whether the integrand `body` or a bound `lo`, `hi` has a free variable other than the
+/// integration variable `name`: the gate for the conditional answer and the `F(b) - F(a)`
+/// fallback, which a purely numeric integral does not need.
+fn has_free_parameter(body: &Expr, lo: &Expr, hi: &Expr, name: &Name) -> bool {
+    let mut free = free_variables(body);
+    free.extend(free_variables(lo));
+    free.extend(free_variables(hi));
+    free.iter().any(|n| n != name)
+}
+
+/// A definite integral's plain `value` answer, with the not-real warning pushed when it
+/// applies (see [`not_real_warning`]).
+fn answered(
+    value: Expr,
+    body: &Expr,
+    lo: &Expr,
+    hi: &Expr,
+    settings: &EvalSettings,
+    ctx: &Context,
+    warnings: &mut Vec<Text>,
+) -> Result<Expr, EngineError> {
+    if let Some(warning) = not_real_warning(&value, body, lo, hi, settings, ctx) {
+        warnings.push(warning);
+    }
+    Ok(value)
+}
+
 /// The warning a definite integral's plain value carries when the value is proved not real in
 /// the real domain: the integrand is not real on part of the interval, so the value leaves the
 /// reals. The numeric path of Approximate shares this text (see [`super::approximate`]).
@@ -359,16 +371,24 @@ pub(crate) fn integrand_not_real_warning() -> Text {
     )
 }
 
-/// The not-real warning for a definite integral's plain `value`, when the real domain asks for
-/// it: the value is proved not real and neither the integrand `body` nor a bound `lo`, `hi`
-/// holds the imaginary unit. The written form decides nothing either way — a real value can
-/// be written with `i` (the exact value of a real integral of a rational function), and a
-/// not-real one can be written without it (`(-a)^(3/2)` with `a` declared positive) — so the
-/// converted value's imaginary part is the cheap test: a real value's is zero, and the
-/// simplifying proof of [`proved_not_real`] runs only when the value holds the imaginary
-/// unit, which keeps real integrals fast. `None` in the complex domain, when the request
-/// holds `i`, when the value's imaginary part is zero, and when the value is not proved not
-/// real or does not convert back in `ctx`.
+/// Whether the not-real check applies to a definite integral with integrand `body` and bounds
+/// `lo`, `hi`: the real domain and a request written without the imaginary unit. The numeric
+/// path of Approximate shares this gate (see [`super::approximate`]).
+pub(crate) fn not_real_check_applies(
+    settings: &EvalSettings,
+    body: &Expr,
+    lo: &Expr,
+    hi: &Expr,
+) -> bool {
+    settings.domain == Domain::Real && request_holds_no_i(body, lo, hi)
+}
+
+/// The not-real warning for a definite integral's plain `value`: `Some` only when the not-real
+/// check applies (see [`not_real_check_applies`]) and the value is proved not real (see
+/// [`proved_not_real`]). The written form decides nothing either way — a real value can be
+/// written with `i`, and a not-real one without it — so the converted value's imaginary part is
+/// the cheap test, and the simplifying proof runs only when that part is nonzero, which keeps
+/// real integrals fast.
 fn not_real_warning(
     value: &Expr,
     body: &Expr,
@@ -377,7 +397,7 @@ fn not_real_warning(
     settings: &EvalSettings,
     ctx: &Context,
 ) -> Option<Text> {
-    if settings.domain != Domain::Real || !request_holds_no_i(body, lo, hi) {
+    if !not_real_check_applies(settings, body, lo, hi) {
         return None;
     }
     let ex = to_ex(ctx, value).ok()?;
@@ -525,10 +545,7 @@ fn fallback(
     {
         return Ok(None);
     }
-    let mut free = free_variables(body);
-    free.extend(free_variables(lo));
-    free.extend(free_variables(hi));
-    if !free.iter().any(|n| n != name) {
+    if !has_free_parameter(body, lo, hi, name) {
         return Ok(None);
     }
     let indefinite = Expr::Node(Head::Integral, vec![body.clone(), var.clone()]);
@@ -814,11 +831,7 @@ fn real_form(
     hi: &Expr,
     settings: &EvalSettings,
 ) -> Result<Option<Expr>, EngineError> {
-    if !contains_sym(candidate, "i")
-        || contains_sym(body, "i")
-        || contains_sym(lo, "i")
-        || contains_sym(hi, "i")
-    {
+    if !contains_sym(candidate, "i") || !request_holds_no_i(body, lo, hi) {
         return Ok(None);
     }
     let (_ctx, parts) = setup(candidate, &[candidate], settings)?;
