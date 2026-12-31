@@ -695,12 +695,11 @@ impl<'a> Lexer<'a> {
     /// whose whole text is exactly `and` or `or` is the condition operator token, not a name.
     fn name(&mut self) -> Result<TokenKind, LexError> {
         let start = self.pos();
-        let kind = self.name_run(start, is_name_char)?;
-        Ok(match &kind {
-            TokenKind::Name(text) if text == "and" => TokenKind::And,
-            TokenKind::Name(text) if text == "or" => TokenKind::Or,
-            _ => kind,
-        })
+        match self.name_run(start, is_name_char)? {
+            TokenKind::Name(text) if text == "and" => Ok(TokenKind::And),
+            TokenKind::Name(text) if text == "or" => Ok(TokenKind::Or),
+            kind => Ok(kind),
+        }
     }
 
     /// Lexes a maximal run of `is_char` chars starting at byte `start` as one name token.

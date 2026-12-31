@@ -223,10 +223,15 @@ impl<'a> Compiler<'a> {
             Head::Sum => Err(PlotError::unsupported("sum")),
             Head::Product => Err(PlotError::unsupported("prod")),
             Head::Taylor => Err(PlotError::unsupported("taylor")),
-            Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Define => {
-                Err(PlotError::unsupported("a relation"))
-            }
-            Head::And | Head::Or => Err(PlotError::unsupported("a relation")),
+            Head::Eq
+            | Head::Ne
+            | Head::Lt
+            | Head::Le
+            | Head::Gt
+            | Head::Ge
+            | Head::Define
+            | Head::And
+            | Head::Or => Err(PlotError::unsupported("a relation")),
         }
     }
 

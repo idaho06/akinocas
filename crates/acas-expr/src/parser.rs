@@ -145,14 +145,13 @@ pub enum Input {
     /// An ordinary entry: an expression, relation or definition.
     Expr(Expr),
     /// `expr =` with nothing after the `=`: store `expr = Simplify(expr)`. `expr` is not a
-    /// relation, a chained relation or a definition.
+    /// condition or a definition.
     Guess(Expr),
 }
 
 /// Parses an author-line input: like [`parse`], but a trailing `=` with nothing after it
-/// gives [`Input::Guess`] of the expression before it. A trailing `=` after a relation or a
-/// chained relation is `ChainedRelation` and after a definition `UnexpectedEnd`, both as in
-/// [`parse`].
+/// gives [`Input::Guess`] of the expression before it. A trailing `=` after a condition is
+/// `ChainedRelation` and after a definition `UnexpectedEnd`, both as in [`parse`].
 pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError> {
     let tokens = match lex(input, ctx.radix_in) {
         Ok(tokens) => tokens,
@@ -247,7 +246,7 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
         ctx.entries,
         canonical,
     );
-    let expr = parse_relation(&mut parser)?;
+    let expr = parse_condition(&mut parser)?;
     Ok(expr)
 }
 
@@ -312,7 +311,7 @@ fn prepare_tokens(
 }
 
 /// Parses a full `condition` from `parser` and rejects any leftover token (top := condition EOF).
-fn parse_relation(parser: &mut Parser<'_>) -> Result<Expr, ParseError> {
+fn parse_condition(parser: &mut Parser<'_>) -> Result<Expr, ParseError> {
     let expr = parser.condition()?;
     if let Some(tok) = parser.peek() {
         return Err(unexpected_token(tok.span.clone()));
@@ -322,7 +321,7 @@ fn parse_relation(parser: &mut Parser<'_>) -> Result<Expr, ParseError> {
 
 /// Parses a definition: `tokens[d]` is the first `:=`, of span `define_span`. The left
 /// side `tokens[..d]` is read in word mode and must be a name or `f(parameters)`; the
-/// right side `tokens[d+1..]` is parsed as a full `relation` with the defined name and the
+/// right side `tokens[d+1..]` is parsed as a full `condition` with the defined name and the
 /// parameters added to the known names, so they are read whole in character mode.
 fn parse_definition(
     tokens: Vec<Token>,
@@ -367,7 +366,7 @@ fn parse_definition(
         canonical,
     );
     let mut parser = Parser::from_tokens(rhs, input, is_tight(ctx), &names, ctx.entries, canonical);
-    let rhs = parse_relation(&mut parser)?;
+    let rhs = parse_condition(&mut parser)?;
     let rhs_span = parser.operand_span(0);
     let target = if params.is_empty() {
         parser.leaf(Expr::Sym(Name::new(name)), &target_span)?
@@ -438,12 +437,11 @@ fn parse_declaration(
                 normalize_name(raw)
             }
             TokenKind::And | TokenKind::Or => {
-                let word = if tok.kind == TokenKind::And {
-                    "and"
-                } else {
-                    "or"
-                };
-                check_reserved(word, &tok.span)?;
+                // The operator token stands for its word, which `check_reserved` refuses on
+                // this token.
+                if let Some(word) = target_name(tok) {
+                    check_reserved(&word, &tok.span)?;
+                }
                 return Err(bad_declaration(whole()));
             }
             _ => return Err(bad_declaration(whole())),
@@ -861,19 +859,20 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `{',' parse_item}` after one item parsed by `parse_item`: the items of an argument list
-    /// ([`Self::sum`]) or of a bracket list ([`Self::condition`] — its items may be
-    /// conditions). Each item comes with its span.
-    fn comma_list(
+    /// `{sep parse_item}` after one item parsed by `parse_item`: the items of an argument
+    /// list ([`Self::sum`]), of a bracket list or of an `and`/`or` chain ([`Self::condition`]
+    /// — its items may be conditions). Each item comes with its span.
+    fn separated_list(
         &mut self,
         parse_item: fn(&mut Self) -> Result<Expr, ParseError>,
+        sep: TokenKind,
     ) -> Result<Vec<(Expr, Range<usize>)>, ParseError> {
         let mut items = Vec::new();
         loop {
             let start = self.pos;
             let item = parse_item(self)?;
             items.push((item, self.operand_span(start)));
-            if self.peek_kind() != Some(&TokenKind::Comma) {
+            if self.peek_kind() != Some(&sep) {
                 return Ok(items);
             }
             self.bump();
@@ -892,7 +891,7 @@ impl<'a> Parser<'a> {
 
     /// Builds one node from its `operands` and applies equation arithmetic to it right away
     ///, so a relation operand is distributed as soon as its node exists. A lone operand
-    /// of an `Add`/`Mul` is returned unchanged (normal form: ≥ 2 children); otherwise the
+    /// of an `Add`/`Mul`/`And`/`Or` is returned unchanged (normal form: ≥ 2 children); otherwise the
     /// operands are spliced flat first, each spliced child keeping the span of the operand it
     /// came from. The canonical context splices nothing: there a same-head
     /// operand can only come from parentheses, so it is a nested group. A relation error is reported on the span of the child at fault.
@@ -1038,31 +1037,13 @@ impl<'a> Parser<'a> {
 
     /// condition := conjunction { 'or' conjunction } — flat `Or`, `or` the loosest operator.
     fn condition(&mut self) -> Result<Expr, ParseError> {
-        let mut operands: Vec<(Expr, Range<usize>)> = Vec::new();
-        let start = self.pos;
-        let first = self.conjunction()?;
-        operands.push((first, self.operand_span(start)));
-        while self.peek_kind() == Some(&TokenKind::Or) {
-            self.bump();
-            let start = self.pos;
-            let next = self.conjunction()?;
-            operands.push((next, self.operand_span(start)));
-        }
+        let operands = self.separated_list(Self::conjunction, TokenKind::Or)?;
         self.build(Head::Or, operands)
     }
 
     /// conjunction := relation { 'and' relation } — flat `And`, `and` binding tighter than `or`.
     fn conjunction(&mut self) -> Result<Expr, ParseError> {
-        let mut operands: Vec<(Expr, Range<usize>)> = Vec::new();
-        let start = self.pos;
-        let first = self.relation()?;
-        operands.push((first, self.operand_span(start)));
-        while self.peek_kind() == Some(&TokenKind::And) {
-            self.bump();
-            let start = self.pos;
-            let next = self.relation()?;
-            operands.push((next, self.operand_span(start)));
-        }
+        let operands = self.separated_list(Self::relation, TokenKind::And)?;
         self.build(Head::And, operands)
     }
 
@@ -1439,7 +1420,7 @@ impl<'a> Parser<'a> {
             let mut args = vec![(objective, self.operand_span(start))];
             if self.peek_kind() == Some(&TokenKind::Comma) {
                 self.bump();
-                args.extend(self.comma_list(Self::condition)?);
+                args.extend(self.separated_list(Self::condition, TokenKind::Comma)?);
             }
             args
         } else {
@@ -1451,7 +1432,7 @@ impl<'a> Parser<'a> {
             } else {
                 Self::sum
             };
-            self.comma_list(parse_arg)?
+            self.separated_list(parse_arg, TokenKind::Comma)?
         };
         let close = self.expect(TokenKind::RParen)?;
         let accepts = if is_builtin_function(&name) {
@@ -1774,7 +1755,7 @@ impl<'a> Parser<'a> {
             self.bump();
             return self.build(Head::Vector, Vec::new());
         }
-        let items = self.comma_list(Self::condition)?;
+        let items = self.separated_list(Self::condition, TokenKind::Comma)?;
         self.expect(TokenKind::RBracket)?;
         let head = if are_matrix_rows(items.iter().map(|(row, _)| row)) {
             Head::Matrix

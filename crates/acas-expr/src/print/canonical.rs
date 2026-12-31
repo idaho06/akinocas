@@ -118,8 +118,8 @@ fn write_bare(style: &NumberStyle, expr: &Expr, out: &mut String) {
             },
             // `and` joins its children at relation level, `or` at `and` level, so an `or`
             // inside an `and` gets parentheses.
-            Head::And => write_condition(style, children, " and ", Level::Relation, out),
-            Head::Or => write_condition(style, children, " or ", Level::And, out),
+            Head::And => write_items(style, children, " and ", Level::Relation, out),
+            Head::Or => write_items(style, children, " or ", Level::And, out),
             Head::Declare => write_declare(style, children, out),
             Head::Define => write_binary(style, children, out, |style, target, rhs, out| {
                 write_expr(style, target, Level::Sum, out);
@@ -133,9 +133,9 @@ fn write_bare(style: &NumberStyle, expr: &Expr, out: &mut String) {
             Head::Fn(name) | Head::Call(name) => write_call(style, name.as_str(), children, out),
             Head::Opaque(name) => write_call(style, name, children, out),
             Head::Vector => {
-                // A vector may hold relations, so its items print at relation level.
+                // A vector may hold conditions, so its items print at the loosest level.
                 out.push('[');
-                write_items(style, children, Level::LOOSEST, out);
+                write_items(style, children, ", ", Level::LOOSEST, out);
                 out.push(']');
             }
             Head::Matrix => {
@@ -265,11 +265,11 @@ fn write_product(style: &NumberStyle, factors: &[Expr], out: &mut String) {
 fn write_call(style: &NumberStyle, name: &str, args: &[Expr], out: &mut String) {
     out.push_str(name);
     out.push('(');
-    write_items(style, args, Level::Sum, out);
+    write_items(style, args, ", ", Level::Sum, out);
     out.push(')');
 }
 
-/// Appends `solve(eq, unknowns)`: the equation (child 0) at relation level, so it needs no
+/// Appends `solve(eq, unknowns)`: the equation (child 0) at the loosest level, so it needs no
 /// parentheses, the unknowns at sum level like any other arguments.
 fn write_solve(style: &NumberStyle, children: &[Expr], out: &mut String) {
     out.push_str(SOLVE_FUNCTION);
@@ -285,7 +285,7 @@ fn write_solve(style: &NumberStyle, children: &[Expr], out: &mut String) {
 }
 
 /// Appends `piecewise(v1, c1, …)`: each case's value (see [`piecewise_cases`]) at sum level
-/// like any other argument, its condition at relation level, so a relation needs no
+/// like any other argument, its condition at the loosest level, so it needs no
 /// parentheses.
 fn write_piecewise(style: &NumberStyle, children: &[Expr], out: &mut String) {
     out.push_str(PIECEWISE_FUNCTION);
@@ -317,21 +317,11 @@ fn write_calculus(style: &NumberStyle, keyword: &str, children: &[Expr], out: &m
     write_call(style, keyword, args, out);
 }
 
-/// Appends an `And`/`Or` node: the children joined by `op`, each written at level `min`.
-fn write_condition(style: &NumberStyle, children: &[Expr], op: &str, min: Level, out: &mut String) {
-    for (i, child) in children.iter().enumerate() {
-        if i > 0 {
-            out.push_str(op);
-        }
-        write_expr(style, child, min, out);
-    }
-}
-
-/// Appends `items` at level `min`, separated by `, `.
-fn write_items(style: &NumberStyle, items: &[Expr], min: Level, out: &mut String) {
+/// Appends `items` at level `min`, separated by `sep`.
+fn write_items(style: &NumberStyle, items: &[Expr], sep: &str, min: Level, out: &mut String) {
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
-            out.push_str(", ");
+            out.push_str(sep);
         }
         write_expr(style, item, min, out);
     }
