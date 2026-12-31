@@ -8,7 +8,7 @@ survey shows what AkinoCAS can do and what changes from one version to the next.
 
 ## Results
 
-AkinoCAS 1.4.0, with `symplex` 0.61.0, answers **187 of 393 problems (48%)**: 163 as typed and 24
+AkinoCAS 1.4.0, with `symplex` 0.61.0, answers **189 of 393 problems (48%)**: 163 as typed and 26
 after rewording.
 
 | Section | Problems | Pass | Reworded | Partly | Unevaluated | Error | Wrong | Missing |
@@ -34,9 +34,9 @@ after rewording.
 | V. Indefinite integrals | 16 | 13 | 0 | 0 | 2 | 0 | 0 | 1 |
 | W. Definite integrals | 28 | 12 | 0 | 0 | 14 | 0 | 0 | 2 |
 | X. Series | 22 | 8 | 1 | 1 | 6 | 0 | 0 | 6 |
-| Y. Transforms | 13 | 1 | 1 | 0 | 3 | 0 | 0 | 8 |
+| Y. Transforms | 13 | 1 | 3 | 0 | 3 | 0 | 0 | 6 |
 | Z. Recurrences and differential equations | 6 | 0 | 1 | 0 | 0 | 0 | 0 | 5 |
-| **All** | **393** | **163** | **24** | **13** | **105** | **6** | **0** | **82** |
+| **All** | **393** | **163** | **26** | **13** | **105** | **6** | **0** | **80** |
 
 - **Pass**: the answer is correct for the input a user would type.
 - **Reworded**: it is correct only for an input the user has to work out, such as a determinant in
