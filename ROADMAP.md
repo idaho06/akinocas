@@ -81,10 +81,6 @@ frozen. Anything that would break either of them waits for 2.0.
 - **`i` as an ordinary name** (an index) outside the complex domain, and `?` as a list element.
   A name that shadows a definition says which entry defines it.
 - **Regions with `or`** in plots.
-- **Numeric values of integrals that cancel near a point**: `approximate` has none for
-  `atanh(x)/x`, `x^2/(1-cos(x))` or `(1-x/tan(x))/x^2` from 0 to 1.
-- **Constants that are not real in inequalities**: `t + acos(2) > 2t + acos(2)` answers `t < 0`,
-  although neither side is real.
 - **Operations on a sum or product with a condition**: a limit in `n` of
   `sum(1/(k*(k+1)), k, m, n)` stays unevaluated until `m` is declared.
 

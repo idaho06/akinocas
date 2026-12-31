@@ -15,6 +15,19 @@
 - Sums whose closed form holds under a combined condition answer it: `sum(x^k/k, k, 1, inf)` is
   `-ln(1 - x)` where `abs(x) <= 1 and x /= 1`.
 - Conditions in answers are shorter: `y >= 0` for `y > 0 or y = 0`, `x /= 2` for `x - 1 /= 1`.
+- `symplex` is updated to 0.63.0. Identities such as `asin(x) + acos(x)` and quotients of
+  factorials simplify, and some numeric integrals with singular ends have their value.
+- A definite integral of a circle arc with a symbolic radius is written with `pi`: the area
+  `int(sqrt(a^2 - x^2), x, 0, a)` with `a` positive is `pi*a^2/4`.
+- Errors of the maths library are reported in AkinoCAS's own words, and in Spanish in the Spanish
+  interface. A divergent integral still names where it diverges, in English.
+
+### Fixed
+
+- An order between values that are not real, such as `x + i > i`, is false and has no solutions.
+- Integrals that leave the reals stay unevaluated instead of giving a wrong value.
+- A conditional answer such as `int(ln(floor(x)), x)` no longer warns of an undefined case that
+  its condition excludes.
 
 ## 1.4.0 — 2026-12-31
 
