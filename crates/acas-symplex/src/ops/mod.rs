@@ -149,7 +149,8 @@ pub(crate) fn same_shape_cells<'a>(
 
 /// Applies `f` side by side wherever a relation sits, so no relation collapses to
 /// True/False and every one keeps the head the user typed: both sides of a binary
-/// relation and the three parts of a chained relation are mapped, and the entries of a
+/// relation and the three parts of a chained relation are mapped, the children of an
+/// `And`/`Or` are mapped recursively by this same structural map, and the entries of a
 /// vector and the rows of a matrix are mapped recursively by this same structural map, so
 /// a relation inside a vector or matrix is split into its sides exactly like one at the top
 /// level. Any other expression goes to `f` whole.
@@ -178,7 +179,8 @@ fn map_per_side(
             .collect::<Result<Vec<_>, EngineError>>()?;
         return Ok(Expr::Node(head.clone(), children));
     }
-    if let Expr::Node(head @ (Head::Vector | Head::Matrix), children) = expr {
+    if let Expr::Node(head @ (Head::And | Head::Or | Head::Vector | Head::Matrix), children) = expr
+    {
         let children = children
             .iter()
             .map(|child| map_per_side(child, f))

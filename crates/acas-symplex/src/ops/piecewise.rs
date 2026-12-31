@@ -18,19 +18,53 @@ use acas_expr::{Expr, Head};
 use crate::context::{declared_context, has_free_variable, to_ex};
 use crate::present::flatten_groups;
 
+/// The relations of a condition: a relation itself, the two relations of a chain (`a < x < b`
+/// is `a < x` and `x < b`, a closed end as `≤`), and the relations of every child of an
+/// `And`/`Or`, recursively.
+pub(crate) fn relations_of(condition: &Expr) -> Vec<Expr> {
+    match condition {
+        Expr::Node(Head::Chain(kind), children) => {
+            let [a, mid, b] = children.as_slice() else {
+                return vec![condition.clone()];
+            };
+            let lower_head = if kind.lower_closed() {
+                Head::Le
+            } else {
+                Head::Lt
+            };
+            let upper_head = if kind.upper_closed() {
+                Head::Le
+            } else {
+                Head::Lt
+            };
+            vec![
+                Expr::Node(lower_head, vec![a.clone(), mid.clone()]),
+                Expr::Node(upper_head, vec![mid.clone(), b.clone()]),
+            ]
+        }
+        Expr::Node(Head::And | Head::Or, children) => {
+            children.iter().flat_map(relations_of).collect()
+        }
+        _ => vec![condition.clone()],
+    }
+}
+
 /// Whether `node` is a `piecewise` call with a condition that has an undefined side — a side
-/// that converts to NaN (see [`super::check::is_undefined`]), which no relation decides.
+/// of one of its relations that converts to NaN (see [`super::check::is_undefined`]), which no
+/// relation decides.
 fn node_holds_undefined(node: &Expr, settings: &EvalSettings) -> bool {
     let undefined = |condition: &Expr| {
-        let Expr::Node(head, sides) = condition else {
-            return false;
-        };
-        head.is_relation()
-            && declared_context(condition, settings).is_ok_and(|ctx| {
-                sides
-                    .iter()
-                    .any(|side| to_ex(&ctx, side).is_ok_and(|ex| super::check::is_undefined(&ex)))
-            })
+        relations_of(condition).iter().any(|relation| {
+            let Expr::Node(head, sides) = relation else {
+                return false;
+            };
+            head.is_relation()
+                && declared_context(relation, settings).is_ok_and(|ctx| {
+                    sides.iter().any(|side| {
+                        to_ex(&ctx, side).is_ok_and(|ex| super::check::is_undefined(&ex))
+                    })
+                })
+        })
     };
     matches!(node, Expr::Node(head, args)
         if is_piecewise_head(head)
@@ -43,15 +77,45 @@ pub(crate) fn holds_undefined(expr: &Expr, settings: &EvalSettings) -> bool {
 }
 
 /// Whether a condition between numbers holds; `None` when it has a free variable or Check
-/// cannot tell.
+/// cannot tell. An `And` is false when a part is false and true when all are true; an `Or` is
+/// true when a part is true and false when all are false; a chain is the `And` of its
+/// relations; otherwise the parts undecided leave the condition undecided.
 pub(crate) fn decide(condition: &Expr, settings: &EvalSettings) -> Option<bool> {
     if has_free_variable(condition) {
         return None;
     }
-    match super::check::decide(condition, settings).ok()? {
-        super::check::Verdict::True => Some(true),
-        super::check::Verdict::False => Some(false),
-        super::check::Verdict::Undecided(_) => None,
+    match condition {
+        Expr::Node(Head::And, children) => {
+            let mut all_true = true;
+            for child in children {
+                match decide(child, settings) {
+                    Some(false) => return Some(false),
+                    Some(true) => {}
+                    None => all_true = false,
+                }
+            }
+            all_true.then_some(true)
+        }
+        Expr::Node(Head::Or, children) => {
+            let mut all_false = true;
+            for child in children {
+                match decide(child, settings) {
+                    Some(true) => return Some(true),
+                    Some(false) => {}
+                    None => all_false = false,
+                }
+            }
+            all_false.then_some(false)
+        }
+        Expr::Node(Head::Chain(_), _) => {
+            let relations = relations_of(condition);
+            decide(&Expr::Node(Head::And, relations), settings)
+        }
+        _ => match super::check::decide(condition, settings).ok()? {
+            super::check::Verdict::True => Some(true),
+            super::check::Verdict::False => Some(false),
+            super::check::Verdict::Undecided(_) => None,
+        },
     }
 }
 

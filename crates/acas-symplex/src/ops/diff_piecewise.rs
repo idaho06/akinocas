@@ -88,10 +88,11 @@ fn collect_conditions<'a>(expr: &'a Expr, var: &str, conditions: &mut Vec<&'a Ex
 }
 
 /// The points where the two sides of `condition` are equal, solved for `var`; `None` when
-/// they cannot be found. A condition that is not a binary relation gives no points, and one
-/// whose sides are never equal gives none either. A difference periodic in `var` equalizes
-/// at points repeating without end, and solving returns only the principal ones, so its
-/// breakpoints count as not findable.
+/// they cannot be found. The breakpoints of an `And`, `Or` or chain are those of all of its
+/// relations, and `None` when one of them has breakpoints that cannot be found. A condition
+/// that is not a binary relation gives no points, and one whose sides are never equal gives
+/// none either. A difference periodic in `var` equalizes at points repeating without end,
+/// and solving returns only the principal ones, so its breakpoints count as not findable.
 fn condition_breakpoints(
     condition: &Expr,
     var: &str,
@@ -101,6 +102,17 @@ fn condition_breakpoints(
         return Ok(Some(vec![]));
     };
     if !head.is_relation() || sides.len() != 2 {
+        // An `And`, `Or` or chain: the breakpoints of all of its relations.
+        if matches!(head, Head::And | Head::Or | Head::Chain(_)) {
+            let mut points = Vec::new();
+            for relation in super::piecewise::relations_of(condition) {
+                match condition_breakpoints(&relation, var, settings)? {
+                    Some(found) => points.extend(found),
+                    None => return Ok(None),
+                }
+            }
+            return Ok(Some(points));
+        }
         return Ok(Some(vec![]));
     }
     let ctx = declared_context(condition, settings)?;

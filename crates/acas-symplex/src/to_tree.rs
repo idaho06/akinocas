@@ -411,16 +411,37 @@ fn piecewise(name: &Name, children: &[Expr], indices: &[&str]) -> Result<ExprTre
 }
 
 /// A piecewise condition: a relation node, converted by the relation conversion (which swaps the
-/// `<`/`≤` sides, since symplex has no Lt/Le).
+/// `<`/`≤` sides, since symplex has no Lt/Le); a chain, the `And` of its two relations; an
+/// `And`/`Or`, its children converted by this same conversion.
 fn piecewise_condition(condition: &Expr, indices: &[&str]) -> Result<ExprTree, ConvertError> {
-    if let Expr::Node(head, _) = condition
-        && head.is_relation()
-    {
-        return to_tree_in(condition, indices);
+    match condition {
+        Expr::Node(head, _) if head.is_relation() => to_tree_in(condition, indices),
+        Expr::Node(Head::Chain(_), _) => {
+            let relations = crate::ops::piecewise::relations_of(condition);
+            let args = relations
+                .iter()
+                .map(|relation| to_tree_in(relation, indices))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(ExprTree::And { args })
+        }
+        Expr::Node(Head::And, children) => {
+            let args = children
+                .iter()
+                .map(|child| piecewise_condition(child, indices))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(ExprTree::And { args })
+        }
+        Expr::Node(Head::Or, children) => {
+            let args = children
+                .iter()
+                .map(|child| piecewise_condition(child, indices))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(ExprTree::Or { args })
+        }
+        _ => Err(ConvertError::Malformed(format!(
+            "piecewise condition must be a relation, got {condition:?}"
+        ))),
     }
-    Err(ConvertError::Malformed(format!(
-        "piecewise condition must be a relation, got {condition:?}"
-    )))
 }
 
 /// A constructor of a two-argument `ExprTree` variant.
