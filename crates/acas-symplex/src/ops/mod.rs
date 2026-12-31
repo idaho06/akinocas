@@ -23,7 +23,9 @@
 //! [`inequality_system`], which solves a system of relations —
 //! in one unknown piece by piece, in several unknowns with the corner points of the region
 //! (see [`region`]), over the exact linear constraints of [`linear`], which [`optimize`]
-//! optimizes over too.
+//! optimizes over too. [`shorter_forms`] holds the optional Simplify passes that trade a form
+//! for a shorter equal one: an `asin`/`acos` of a constant against a matching `atan`, and
+//! `sign(u)` against `abs(u)` of the same real `u`.
 
 pub(crate) mod angle_scale;
 pub(crate) mod approximate;
@@ -56,6 +58,7 @@ pub(crate) mod piecewise;
 pub(crate) mod poly_roots;
 pub(crate) mod rational;
 pub(crate) mod region;
+pub(crate) mod shorter_forms;
 pub(crate) mod simplify;
 pub(crate) mod solve;
 pub(crate) mod solve_general;

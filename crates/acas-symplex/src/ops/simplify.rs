@@ -287,7 +287,9 @@ fn simplify_rounds(
 /// argument (see [`super::trig::reduce_half_turns`], simplified once more when it reduces
 /// something), the radical evaluation of the angle functions at special denominators (see
 /// [`super::trig::evaluate_special_angles`], simplified once more when it evaluates something),
-/// the Trigonometry step, the Logarithm step, the rational pass (see
+/// the shorter-form rewrites of `asin`/`acos` against `atan` and of `sign` against `abs` (see
+/// [`super::shorter_forms::shorter_forms`], kept only when they shorten the value), the
+/// Trigonometry step, the Logarithm step, the rational pass (see
 /// [`super::rational::pass`]), convert back, the split of every function of a complex constant
 /// into `re + im*i` (see [`super::complex_args::pass`], which re-simplifies the result once
 /// when it rewrote anything), the quotient-plus-remainder expansion of a sum with a quotient
@@ -325,6 +327,12 @@ fn simplify_pipeline(
     }
     if let Some(evaluated) = super::trig::evaluate_special_angles(&ex, &ctx) {
         ex = evaluated.simplify();
+    }
+    // The input decides whether to look: converting the value back costs every other request.
+    if super::shorter_forms::applies(&rewritten)
+        && let Some(shorter) = super::shorter_forms::shorter_forms(&ex, &ctx)
+    {
+        ex = shorter;
     }
     ex = match options.trig {
         TrigMode::Auto => ex,
