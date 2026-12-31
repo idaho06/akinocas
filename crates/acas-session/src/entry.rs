@@ -1,5 +1,6 @@
 //! Entries: one line of the algebra window — an expression or a comment — with its kind.
 
+use acas_expr::relation::is_condition;
 use acas_expr::{Expr, Head};
 
 use crate::provenance::Provenance;
@@ -23,7 +24,8 @@ pub enum Body {
 pub enum EntryKind {
     /// A plain expression (a relation nested inside, e.g. in a vector, counts as one).
     Expression,
-    /// A top-level relation (`=`, `≠`, `<`, `≤`, `>`, `≥`) or chained relation (`a < x < b`).
+    /// A top-level condition: a relation (`=`, `≠`, `<`, `≤`, `>`, `≥`), a chained relation
+    /// (`a < x < b`) or an `and`/`or` of conditions.
     Equation,
     /// A top-level definition (`:=`).
     Definition,
@@ -60,9 +62,7 @@ impl Entry {
     pub fn kind(&self) -> EntryKind {
         match self.expr() {
             None => EntryKind::Comment,
-            Some(Expr::Node(head, _)) if head.is_relation() || matches!(head, Head::Chain(_)) => {
-                EntryKind::Equation
-            }
+            Some(expr) if is_condition(expr) => EntryKind::Equation,
             Some(Expr::Node(Head::Define, _)) => EntryKind::Definition,
             Some(Expr::Node(Head::Declare, _)) => EntryKind::Declaration,
             Some(_) => EntryKind::Expression,

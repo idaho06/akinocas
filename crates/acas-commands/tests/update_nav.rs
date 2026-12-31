@@ -305,7 +305,12 @@ fn check_refuses_an_expression_that_is_not_a_relation() {
 fn check_applies_to_a_condition() {
     for input in ["x > 0 and y > 0", "x > 0 or y > 0", "0 < x < 3"] {
         let mut state = with_entries(&[input]);
-        run(&mut state, "algebra.check");
+        // The command starts an engine job, so it does not go through `run`.
+        update(
+            &mut state,
+            &Registry::builtin(),
+            Action::Run(CommandId::new("algebra.check")),
+        );
         assert_ne!(status(&state), "Check: not a relation", "{input}");
     }
 }

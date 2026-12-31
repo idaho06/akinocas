@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use acas_expr::build::{add, neg};
 use acas_expr::names::is_integer_parameter;
-use acas_expr::relation::is_relation_or_chain;
+use acas_expr::relation::is_condition;
 use acas_expr::{Expr, Head, Name, build, free_variables, names};
 
 use crate::PlotError;
@@ -361,9 +361,9 @@ fn classify_matrix(rows: &[Expr]) -> Result<CurveKind, PlotError> {
     point_set(rows).ok_or_else(|| PlotError::unsupported("a matrix"))
 }
 
-/// Whether `expr` can be one coordinate of a point: not a list and not a relation.
+/// Whether `expr` can be one coordinate of a point: not a list and not a condition.
 fn is_coordinate(expr: &Expr) -> bool {
-    !matches!(expr, Expr::Node(Head::Vector | Head::Matrix, _)) && !is_relation_or_chain(expr)
+    !matches!(expr, Expr::Node(Head::Vector | Head::Matrix, _)) && !is_condition(expr)
 }
 
 /// Whether `expr` is a 2-element vector of constants: one point of a point set.

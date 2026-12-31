@@ -8,8 +8,8 @@
 //! with the index of a binder around it (`a_k` in a `sum` over `k`) is one name whatever the
 //! index, and [`index_subscripts`] says so. A call `name(` of a name that is no function reads
 //! as a product too, and [`product_calls`] finds the ones the writer may not have meant. The
-//! words `and`, `or`, `xor` and `not` read as products of letters between operands — there are
-//! no boolean operators — and [`diagnose`] warns about them in both input modes.
+//! words `xor` and `not` read as products of letters between operands — `and` and `or` are
+//! operators, these are not — and [`diagnose`] warns about them in both input modes.
 
 use std::fmt;
 use std::ops::Range;
@@ -65,8 +65,8 @@ pub enum DiagnosticKind {
         /// The bound variable of the enclosing binder.
         index: String,
     },
-    /// A boolean word (`and`, `or`, `xor`, `not`) between operands reads as a product of
-    /// letters: there are no boolean operators.
+    /// A boolean word (`xor`, `not`) between operands reads as a product of letters: `and`
+    /// and `or` are operators, these words are not.
     BooleanWord {
         /// The word, as typed.
         word: String,
@@ -94,9 +94,14 @@ impl fmt::Display for DiagnosticKind {
             Self::IndexSubscript { name, index } => {
                 write!(f, "`{name}` is one name, the same for every `{index}`")
             }
-            Self::BooleanWord { word } => {
-                write!(f, "there are no boolean operators: `{word}` is a product")
-            }
+            Self::BooleanWord { word } => match word.as_str() {
+                "xor" => write!(f, "`xor` is a product: AkinoCAS has `and` and `or` only"),
+                "not" => write!(
+                    f,
+                    "`not` is a product: write the opposite relation, such as x <= 0 for x > 0"
+                ),
+                _ => write!(f, "`{word}` is a product"),
+            },
         }
     }
 }
@@ -212,16 +217,13 @@ fn subscript_or_log(input: &str, ctx: &ParseContext) -> Option<Diagnostic> {
     })
 }
 
-/// The boolean warnings of `input` read in `ctx`: one per distinct word `and`, `or`, `xor`
-/// or `not` that reads as a product of letters between operands. `and`, `or` and `xor` warn
-/// between two operands, `not` in front of one; an operand is a number, a name or a bracket,
-/// separated from the word by whitespace. A user-defined word stays silent, and so does one
-/// the input itself defines; an input that does not lex gives nothing.
+/// The boolean warnings of `input` read in `ctx`: one per distinct word `xor` or `not` that
+/// reads as a product of letters between operands. `xor` warns between two operands, `not` in
+/// front of one; an operand is a number, a name or a bracket, separated from the word by
+/// whitespace. A user-defined word stays silent, and so does one the input itself defines; an
+/// input that does not lex gives nothing.
 fn boolean_words(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
-    if !["and", "or", "xor", "not"]
-        .iter()
-        .any(|word| input.contains(word))
-    {
+    if !["xor", "not"].iter().any(|word| input.contains(word)) {
         return Vec::new();
     }
     let Ok(tokens) = lex(input, ctx.radix_in) else {
@@ -237,7 +239,7 @@ fn boolean_words(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
             continue;
         };
         let infix = match word.as_str() {
-            "and" | "or" | "xor" => true,
+            "xor" => true,
             "not" => false,
             _ => continue,
         };
@@ -255,7 +257,7 @@ fn boolean_words(input: &str, ctx: &ParseContext) -> Vec<Diagnostic> {
         let after_operand = scan
             .get(i + 1)
             .is_some_and(|a| a.space_before && is_operand_after(&a.kind));
-        // `and`, `or` and `xor` sit between their operands, `not` in front of its own.
+        // `xor` sits between its operands, `not` in front of its own.
         let warns = if infix {
             tok.space_before && before_operand && after_operand
         } else {

@@ -163,7 +163,11 @@ pub fn diagnostic(lang: Lang, kind: &DiagnosticKind) -> String {
             &english,
         ),
         DiagnosticKind::BooleanWord { word } => {
-            format_or(lang, "msg-warn-boolean", &[("word", word)], &english)
+            let id = match word.as_str() {
+                "xor" => "msg-warn-xor",
+                _ => "msg-warn-not",
+            };
+            format_or(lang, id, &[], &english)
         }
     }
 }

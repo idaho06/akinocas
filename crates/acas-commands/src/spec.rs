@@ -137,7 +137,8 @@ pub enum Applicability {
     NeedsExpression,
     /// A highlighted entry that holds a comment.
     NeedsComment,
-    /// A highlighted expression that is a relation (`=`, `<`, …).
+    /// A highlighted expression that is a condition: a relation (`=`, `<`, …), a chain or an
+    /// `and`/`or` of conditions.
     NeedsRelation,
 }
 

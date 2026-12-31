@@ -280,16 +280,10 @@ fn is_chain(expr: &Expr) -> bool {
     matches!(expr, Expr::Node(Head::Chain(_), _))
 }
 
-/// Whether `expr` is a relation or a chained relation: arithmetic never applies to either, so
-/// both may only sit where a relation may sit.
-pub fn is_relation_or_chain(expr: &Expr) -> bool {
-    is_relation(expr) || is_chain(expr)
-}
-
 /// Whether `expr` is a condition: a relation, a chained relation, or an `And`/`Or` node joining
 /// conditions.
 pub fn is_condition(expr: &Expr) -> bool {
-    is_relation_or_chain(expr) || is_and_or(expr)
+    is_relation(expr) || is_chain(expr) || is_and_or(expr)
 }
 
 /// Whether `expr` is an `And` or `Or` node.

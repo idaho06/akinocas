@@ -212,7 +212,8 @@ msg-warn-subscript = ¿querías el subíndice { $name }?
 msg-warn-subscripts = ¿querías los subíndices { $names } y { $last }?
 msg-warn-log-base = ¿querías `{ $call }`?
 msg-warn-index-subscript = `{ $name }` es un solo nombre, el mismo para todo `{ $index }`
-msg-warn-boolean = no hay operadores lógicos: `{ $word }` es un producto
+msg-warn-xor = `xor` es un producto: AkinoCAS solo tiene `and` y `or`
+msg-warn-not = `not` es un producto: escribe la relación opuesta, como x <= 0 para x > 0
 msg-warn-product = `{ $name }` no es una función, así que `{ $call }` es un producto
 msg-warn-define-first = `{ $name }` no es una función; defínela primero
 msg-warn-define-with = `{ $name }` no es una función; defínela con `{ $name }({ $args }) := …`
