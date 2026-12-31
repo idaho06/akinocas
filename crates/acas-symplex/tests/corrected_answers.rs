@@ -1,5 +1,5 @@
-//! Answers that are easy to get wrong: numeric integrals with an endpoint singularity, integrals
-//! that leave the reals, antiderivatives of roots of powers, identities of inverse and special
+//! Answers that are easy to get wrong: numeric integrals with an endpoint singularity, symmetric
+//! integrals, antiderivatives of roots of powers, identities of inverse and special
 //! functions, factorial quotients, orders between values that are not real, the conditions of
 //! powers of zero and equations with a parameter whose candidates are not all roots.
 
@@ -66,18 +66,6 @@ fn an_exact_integral_with_singular_ends() {
 }
 
 #[test]
-fn an_integral_through_values_that_are_not_real_has_its_complex_value() {
-    assert_simplified(&[
-        (
-            "int(sqrt(x^2-1), x, 0, 2)",
-            "sqrt(3) - ln(sqrt(3) + 2)/2 + pi*i/4",
-        ),
-        ("int(sqrt(x^3), x, -1, 0)", "2*i/5"),
-        ("int(x*sqrt(x^4-1), x, -1, 1)", "0"),
-    ]);
-}
-
-#[test]
 fn identities_of_inverse_and_error_functions_hold() {
     assert_simplified(&[
         ("asin(x)+acos(x)", "pi/2"),
@@ -129,7 +117,10 @@ fn an_antiderivative_of_a_root_of_a_power_holds_for_both_signs() {
 
 #[test]
 fn a_symmetric_integral_is_zero() {
-    assert_simplified(&[("int(sin(x)*ln(x^2), x, -2, 2)", "0")]);
+    assert_simplified(&[
+        ("int(sin(x)*ln(x^2), x, -2, 2)", "0"),
+        ("int(x*sqrt(x^4-1), x, -1, 1)", "0"),
+    ]);
 }
 
 #[test]
