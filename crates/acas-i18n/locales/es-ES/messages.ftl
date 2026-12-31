@@ -266,6 +266,7 @@ plot-a-declaration-9f420eb0 = una declaración
 plot-a-definition-677c3f0d = una definición
 plot-a-matrix-2e5214dd = una matriz
 plot-a-relation-ce0040e0 = una relación
+plot-a-region-with-or-4c420357 = una región con `or`
 plot-a-surface-4ec2155f = una superficie
 plot-a-vector-01f2ac83 = un vector
 plot-an-inequality-1e34e219 = una inecuación

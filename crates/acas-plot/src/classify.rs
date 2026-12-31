@@ -127,8 +127,8 @@ pub fn classify(expr: &Expr) -> Result<CurveKind, PlotError> {
         match head {
             Head::Define => return Err(PlotError::unsupported("a definition")),
             Head::Ne => return Err(PlotError::unsupported("an inequality")),
-            Head::And | Head::Or => return Err(PlotError::unsupported("a condition")),
-            Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_) => {
+            Head::Or => return Err(PlotError::unsupported("a region with `or`")),
+            Head::And | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_) => {
                 return classify_region(std::slice::from_ref(expr), &vars);
             }
             Head::Matrix => return classify_matrix(children),
@@ -161,13 +161,14 @@ fn first_variable(vars: &BTreeSet<Name>) -> Name {
         .unwrap_or_else(|| Name::new("x"))
 }
 
-/// Whether `expr` is an inequality (`<`, `<=`, `>` or `>=`) or a chain — the relations that make
-/// a lone expression or a list a region. `/=` is not one: classify refuses it.
+/// Whether `expr` is an inequality (`<`, `<=`, `>` or `>=`), a chain or an `and` — the
+/// conditions that make a lone expression or a list a region. `/=` is not one: classify
+/// refuses it.
 pub(crate) fn is_inequality_or_chain(expr: &Expr) -> bool {
     matches!(
         expr,
         Expr::Node(
-            Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_),
+            Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_) | Head::And,
             _
         )
     )
@@ -198,9 +199,9 @@ fn classify_region(items: &[Expr], vars: &BTreeSet<Name>) -> Result<CurveKind, P
 }
 
 /// One item of a region, expanded into the scalar relations it stands for: a chain splits into
-/// its two relations, a relation between two vectors holds element by element, and an equation
-/// counts toward the system rather than the conditions. Anything else — `/=` among them — is
-/// refused.
+/// its two relations, an `and` into its children, a relation between two vectors holds element
+/// by element, and an equation counts toward the system rather than the conditions. Anything
+/// else — `/=` or an `or` among them — is refused.
 fn expand_item(
     item: &Expr,
     conds: &mut Vec<Expr>,
@@ -210,6 +211,13 @@ fn expand_item(
         return Err(PlotError::unsupported("a vector"));
     };
     match head {
+        Head::And => {
+            for child in children {
+                expand_item(child, conds, equations)?;
+            }
+            Ok(())
+        }
+        Head::Or => Err(PlotError::unsupported("a region with `or`")),
         Head::Chain(kind) => {
             let [a, middle, b] = children.as_slice() else {
                 return Err(PlotError::unsupported("an inequality"));
