@@ -25,6 +25,13 @@ pub(crate) enum Level {
     Atom,
 }
 
+impl Level {
+    /// The level of a position that never needs parentheses: `Relation`, the loosest
+    /// level — nothing binds below it, so a printer never parenthesises an expression
+    /// written in such a position.
+    pub(crate) const LOOSEST: Level = Level::Relation;
+}
+
 /// The level at which `expr` binds on its own in both printers. A printer with extra forms at
 /// a tighter level than here — the LaTeX printer's scientific decimals and `a \bmod b` —
 /// overrides this.

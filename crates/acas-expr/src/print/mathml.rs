@@ -51,7 +51,7 @@ pub fn print_mathml_in(
         force: false,
         style: *style,
     };
-    printer.write_expr(expr, Level::Relation, false);
+    printer.write_expr(expr, Level::LOOSEST, false);
     printer.out.push_str("</math>");
     printer.out
 }
@@ -202,7 +202,7 @@ impl Printer<'_> {
         self.path.push(index);
         match expr {
             Expr::Sym(_) => self.write_node(expr, in_exp),
-            _ => self.write_loose(expr, Level::Relation, in_exp),
+            _ => self.write_loose(expr, Level::LOOSEST, in_exp),
         }
         self.path.pop();
     }
@@ -259,8 +259,8 @@ impl Printer<'_> {
                                 self.write_strict_child(1, b, Level::Power, in_exp);
                             } else {
                                 self.out.push_str("<mfrac>");
-                                self.write_child(0, a, Level::Relation, in_exp);
-                                self.write_child(1, b, Level::Relation, in_exp);
+                                self.write_child(0, a, Level::LOOSEST, in_exp);
+                                self.write_child(1, b, Level::LOOSEST, in_exp);
                                 self.out.push_str("</mfrac>");
                             }
                             self.out.push_str("</mrow>");
@@ -280,7 +280,7 @@ impl Printer<'_> {
                             self.out.push_str("<mrow><msup>");
                             self.write_base(0, a, in_exp);
                             // The exponent is never parenthesised.
-                            self.write_strict_child(1, b, Level::Relation, true);
+                            self.write_strict_child(1, b, Level::LOOSEST, true);
                             self.out.push_str("</msup></mrow>");
                         }
                         _ => self.write_list(children, in_exp),
@@ -342,7 +342,7 @@ impl Printer<'_> {
                             self.out.push_str("<mrow>");
                             self.write_child(0, lhs, Level::Sum, in_exp);
                             self.out.push_str("<mo>≔</mo>");
-                            self.write_child(1, rhs, Level::Relation, in_exp);
+                            self.write_child(1, rhs, Level::LOOSEST, in_exp);
                             self.out.push_str("</mrow>");
                         }
                         _ => self.write_list(children, in_exp),
@@ -367,7 +367,7 @@ impl Printer<'_> {
                         self.out.push_str("<mrow><mo>[</mo>");
                         // A list may hold equations, so its items print at relation level,
                         // without parentheses.
-                        self.write_items(children, Level::Relation, in_exp);
+                        self.write_items(children, Level::LOOSEST, in_exp);
                         self.out.push_str("<mo>]</mo></mrow>");
                     }
                     Head::Matrix => self.write_matrix(children, in_exp),
@@ -462,7 +462,7 @@ impl Printer<'_> {
             self.write_loose(u, Level::Product, in_exp);
             self.path.pop();
         } else {
-            self.write_loose(bound, Level::Relation, in_exp);
+            self.write_loose(bound, Level::LOOSEST, in_exp);
         }
         self.path.pop();
         self.path.pop();
@@ -688,27 +688,27 @@ impl Printer<'_> {
         match (name, args) {
             ("sqrt", [a]) => {
                 self.out.push_str("<mrow><msqrt>");
-                self.write_child(0, a, Level::Relation, in_exp);
+                self.write_child(0, a, Level::LOOSEST, in_exp);
                 self.out.push_str("</msqrt></mrow>");
             }
             ("abs", [a]) => {
                 self.out.push_str("<mrow><mo>|</mo>");
-                self.write_child(0, a, Level::Relation, in_exp);
+                self.write_child(0, a, Level::LOOSEST, in_exp);
                 self.out.push_str("<mo>|</mo></mrow>");
             }
             ("floor", [a]) => {
                 self.out.push_str("<mrow><mo>⌊</mo>");
-                self.write_child(0, a, Level::Relation, in_exp);
+                self.write_child(0, a, Level::LOOSEST, in_exp);
                 self.out.push_str("<mo>⌋</mo></mrow>");
             }
             ("ceil", [a]) => {
                 self.out.push_str("<mrow><mo>⌈</mo>");
-                self.write_child(0, a, Level::Relation, in_exp);
+                self.write_child(0, a, Level::LOOSEST, in_exp);
                 self.out.push_str("<mo>⌉</mo></mrow>");
             }
             ("log", [x, b]) => {
                 self.out.push_str("<mrow><msub><mi>log</mi>");
-                self.write_child(1, b, Level::Relation, in_exp);
+                self.write_child(1, b, Level::LOOSEST, in_exp);
                 self.out
                     .push_str("</msub><mo>&#x2061;</mo><mrow><mo>(</mo>");
                 self.write_child(0, x, Level::Sum, in_exp);
@@ -717,13 +717,13 @@ impl Printer<'_> {
             ("comb", [n, k]) => {
                 self.out
                     .push_str("<mrow><mo>(</mo><mfrac linethickness=\"0\">");
-                self.write_child(0, n, Level::Relation, in_exp);
-                self.write_child(1, k, Level::Relation, in_exp);
+                self.write_child(0, n, Level::LOOSEST, in_exp);
+                self.write_child(1, k, Level::LOOSEST, in_exp);
                 self.out.push_str("</mfrac><mo>)</mo></mrow>");
             }
             ("BesselJ", [n, z]) => {
                 self.out.push_str("<mrow><msub><mi>J</mi>");
-                self.write_child(0, n, Level::Relation, in_exp);
+                self.write_child(0, n, Level::LOOSEST, in_exp);
                 self.out
                     .push_str("</msub><mo>&#x2061;</mo><mrow><mo>(</mo>");
                 self.write_child(1, z, Level::Sum, in_exp);
@@ -744,7 +744,7 @@ impl Printer<'_> {
             }
             ("conj", [a]) => {
                 self.out.push_str("<mrow><mover>");
-                self.write_child(0, a, Level::Relation, in_exp);
+                self.write_child(0, a, Level::LOOSEST, in_exp);
                 self.out.push_str("<mo>‾</mo></mover></mrow>");
             }
             _ => {
@@ -762,7 +762,7 @@ impl Printer<'_> {
                 // The equation of `solve` (child 0) prints at relation level, so it is not
                 // parenthesised; every other function's arguments print at sum level.
                 let first = if is_solve_function(name) {
-                    Level::Relation
+                    Level::LOOSEST
                 } else {
                     Level::Sum
                 };
@@ -828,7 +828,7 @@ impl Printer<'_> {
                 Some(condition) => {
                     self.out
                         .push_str("<mrow><mtext>if</mtext><mspace width=\"0.333em\"/>");
-                    self.write_child(i + 1, condition, Level::Relation, in_exp);
+                    self.write_child(i + 1, condition, Level::LOOSEST, in_exp);
                     self.out.push_str("</mrow>");
                 }
                 None => self.out.push_str("<mtext>otherwise</mtext>"),
@@ -908,8 +908,8 @@ impl Printer<'_> {
             }
             [f, x, a, b] => {
                 self.out.push_str("<mrow><msubsup><mo>∫</mo>");
-                self.write_child(2, a, Level::Relation, in_exp);
-                self.write_child(3, b, Level::Relation, in_exp);
+                self.write_child(2, a, Level::LOOSEST, in_exp);
+                self.write_child(3, b, Level::LOOSEST, in_exp);
                 self.out.push_str("</msubsup>");
                 self.write_child(0, f, Level::Product, in_exp);
                 self.out.push_str("<mspace width=\"0.1667em\"/><mi>d</mi>");
@@ -931,12 +931,12 @@ impl Printer<'_> {
                 match children.get(3) {
                     Some(dir @ Expr::Sym(name)) if matches!(name.as_str(), "left" | "right") => {
                         self.out.push_str("<msup>");
-                        self.write_child(2, p, Level::Relation, in_exp);
+                        self.write_child(2, p, Level::LOOSEST, in_exp);
                         self.write_direction(3, dir);
                         self.out.push_str("</msup>");
                     }
                     _ => {
-                        self.write_child(2, p, Level::Relation, in_exp);
+                        self.write_child(2, p, Level::LOOSEST, in_exp);
                     }
                 }
                 self.out.push_str("</mrow></munder>");
@@ -972,9 +972,9 @@ impl Printer<'_> {
                 self.out.push_str("</mo><mrow>");
                 self.write_variable(1, k, in_exp);
                 self.out.push_str("<mo>=</mo>");
-                self.write_child(2, a, Level::Relation, in_exp);
+                self.write_child(2, a, Level::LOOSEST, in_exp);
                 self.out.push_str("</mrow>");
-                self.write_child(3, b, Level::Relation, in_exp);
+                self.write_child(3, b, Level::LOOSEST, in_exp);
                 self.out.push_str("</munderover>");
                 self.write_child(0, f, Level::Product, in_exp);
                 self.out.push_str("</mrow>");

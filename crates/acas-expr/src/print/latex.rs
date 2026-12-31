@@ -24,7 +24,7 @@ pub fn print_latex(expr: &Expr) -> String {
 /// beyond `amsmath`.
 pub fn print_latex_in(expr: &Expr, style: &NumberStyle) -> String {
     let mut out = String::new();
-    write_expr(style, expr, Level::Relation, false, &mut out);
+    write_expr(style, expr, Level::LOOSEST, false, &mut out);
     out
 }
 
@@ -130,9 +130,9 @@ fn write_bare(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) 
                     write_expr(style, b, Level::Power, true, out);
                 } else {
                     let mut num = String::new();
-                    write_loose(style, a, Level::Relation, in_exp, &mut num);
+                    write_loose(style, a, Level::LOOSEST, in_exp, &mut num);
                     let mut den = String::new();
-                    write_loose(style, b, Level::Relation, in_exp, &mut den);
+                    write_loose(style, b, Level::LOOSEST, in_exp, &mut den);
                     write_frac(out, &num, &den);
                 }
             }),
@@ -144,7 +144,7 @@ fn write_bare(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) 
                 write_power_base(style, a, in_exp, out);
                 out.push_str("^{");
                 // The braces group the exponent, so it is never parenthesised.
-                write_loose(style, b, Level::Relation, true, out);
+                write_loose(style, b, Level::LOOSEST, true, out);
                 out.push('}');
             }),
             // The postfix transpose: a superscript sans-serif T, the operand parenthesised
@@ -183,7 +183,7 @@ fn write_bare(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) 
             Head::Define => write_binary(style, children, in_exp, out, |style, lhs, rhs, out| {
                 write_loose(style, lhs, Level::Sum, in_exp, out);
                 out.push_str(" := ");
-                write_loose(style, rhs, Level::Relation, in_exp, out);
+                write_loose(style, rhs, Level::LOOSEST, in_exp, out);
             }),
             Head::Fn(name) if is_solve_function(name.as_str()) => {
                 write_solve(style, name.as_str(), children, in_exp, out)
@@ -198,7 +198,7 @@ fn write_bare(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) 
                 let mut inner = String::new();
                 // A list may hold equations, so its items print at relation level, without
                 // parentheses.
-                write_items(style, children, Level::Relation, in_exp, &mut inner);
+                write_items(style, children, Level::LOOSEST, in_exp, &mut inner);
                 emit_delimited("[", "]", &inner, out);
             }
             Head::Matrix => write_matrix(style, children, in_exp, out),
@@ -250,9 +250,9 @@ fn write_declare(style: &NumberStyle, children: &[Expr], in_exp: bool, out: &mut
                 IntervalPrint::Range((open, lower), (close, upper)) => {
                     out.push_str("\\ ");
                     out.push(open);
-                    write_loose(style, lower, Level::Relation, in_exp, out);
+                    write_loose(style, lower, Level::LOOSEST, in_exp, out);
                     out.push_str(", ");
-                    write_loose(style, upper, Level::Relation, in_exp, out);
+                    write_loose(style, upper, Level::LOOSEST, in_exp, out);
                     out.push(close);
                 }
                 IntervalPrint::All => {}
@@ -432,40 +432,40 @@ fn write_fn(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out: &
     match (name, args) {
         ("sqrt", [a]) => {
             out.push_str("\\sqrt{");
-            write_loose(style, a, Level::Relation, in_exp, out);
+            write_loose(style, a, Level::LOOSEST, in_exp, out);
             out.push('}');
         }
         ("abs", [a]) => {
             out.push_str("\\left|");
-            write_loose(style, a, Level::Relation, in_exp, out);
+            write_loose(style, a, Level::LOOSEST, in_exp, out);
             out.push_str("\\right|");
         }
         ("floor", [a]) => {
             out.push_str("\\lfloor ");
-            write_loose(style, a, Level::Relation, in_exp, out);
+            write_loose(style, a, Level::LOOSEST, in_exp, out);
             out.push_str(" \\rfloor");
         }
         ("ceil", [a]) => {
             out.push_str("\\lceil ");
-            write_loose(style, a, Level::Relation, in_exp, out);
+            write_loose(style, a, Level::LOOSEST, in_exp, out);
             out.push_str(" \\rceil");
         }
         ("log", [x, b]) => {
             out.push_str("\\log_{");
-            write_loose(style, b, Level::Relation, in_exp, out);
+            write_loose(style, b, Level::LOOSEST, in_exp, out);
             out.push('}');
             write_paren_args(style, std::slice::from_ref(x), in_exp, out);
         }
         ("comb", [n, k]) => {
             out.push_str("\\binom{");
-            write_loose(style, n, Level::Relation, in_exp, out);
+            write_loose(style, n, Level::LOOSEST, in_exp, out);
             out.push_str("}{");
-            write_loose(style, k, Level::Relation, in_exp, out);
+            write_loose(style, k, Level::LOOSEST, in_exp, out);
             out.push('}');
         }
         ("BesselJ", [n, z]) => {
             out.push_str("J_{");
-            write_loose(style, n, Level::Relation, in_exp, out);
+            write_loose(style, n, Level::LOOSEST, in_exp, out);
             out.push('}');
             write_paren_args(style, std::slice::from_ref(z), in_exp, out);
         }
@@ -485,7 +485,7 @@ fn write_fn(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out: &
         }
         ("conj", [a]) => {
             out.push_str("\\overline{");
-            write_loose(style, a, Level::Relation, in_exp, out);
+            write_loose(style, a, Level::LOOSEST, in_exp, out);
             out.push('}');
         }
         _ => {
@@ -551,7 +551,7 @@ fn write_solve(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out
     write_operatorname(name, out);
     let mut inner = String::new();
     if let Some((eq, rest)) = args.split_first() {
-        write_loose(style, eq, Level::Relation, in_exp, &mut inner);
+        write_loose(style, eq, Level::LOOSEST, in_exp, &mut inner);
         if !rest.is_empty() {
             inner.push_str(", ");
         }
@@ -575,7 +575,7 @@ fn write_piecewise(style: &NumberStyle, children: &[Expr], in_exp: bool, out: &m
         match condition {
             Some(condition) => {
                 out.push_str("\\text{if } ");
-                write_loose(style, condition, Level::Relation, in_exp, out);
+                write_loose(style, condition, Level::LOOSEST, in_exp, out);
             }
             None => out.push_str("\\text{otherwise}"),
         }
@@ -641,9 +641,9 @@ fn write_integral(style: &NumberStyle, children: &[Expr], in_exp: bool, out: &mu
         }
         [f, x, a, b] => {
             out.push_str("\\int_{");
-            write_loose(style, a, Level::Relation, in_exp, out);
+            write_loose(style, a, Level::LOOSEST, in_exp, out);
             out.push_str("}^{");
-            write_loose(style, b, Level::Relation, in_exp, out);
+            write_loose(style, b, Level::LOOSEST, in_exp, out);
             out.push_str("} ");
             write_loose(style, f, Level::Product, in_exp, out);
             out.push_str(" \\, d");
@@ -659,7 +659,7 @@ fn write_limit(style: &NumberStyle, children: &[Expr], in_exp: bool, out: &mut S
     match children {
         [f, x, p] | [f, x, p, _] => {
             let mut point = String::new();
-            write_loose(style, p, Level::Relation, in_exp, &mut point);
+            write_loose(style, p, Level::LOOSEST, in_exp, &mut point);
             if let Some(dir) = children.get(3)
                 && let Expr::Sym(name) = dir
             {
@@ -689,9 +689,9 @@ fn write_big_op(style: &NumberStyle, op: &str, children: &[Expr], in_exp: bool, 
             out.push_str("_{");
             write_variable(style, k, in_exp, out);
             out.push('=');
-            write_loose(style, a, Level::Relation, in_exp, out);
+            write_loose(style, a, Level::LOOSEST, in_exp, out);
             out.push_str("}^{");
-            write_loose(style, b, Level::Relation, in_exp, out);
+            write_loose(style, b, Level::LOOSEST, in_exp, out);
             out.push_str("} ");
             write_loose(style, f, Level::Product, in_exp, out);
         }
@@ -704,7 +704,7 @@ fn write_big_op(style: &NumberStyle, op: &str, children: &[Expr], in_exp: bool, 
 fn write_variable(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) {
     match expr {
         Expr::Sym(name) => write_name(name.as_str(), out),
-        _ => write_loose(style, expr, Level::Relation, in_exp, out),
+        _ => write_loose(style, expr, Level::LOOSEST, in_exp, out),
     }
 }
 
