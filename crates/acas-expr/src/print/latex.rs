@@ -179,6 +179,10 @@ fn write_bare(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) 
                 }
                 _ => write_list(style, children, in_exp, out),
             },
+            // `\land` joins its children at relation level, `\lor` at `and` level, so an `or`
+            // inside an `and` gets parentheses.
+            Head::And => write_condition(style, children, " \\land ", Level::Relation, in_exp, out),
+            Head::Or => write_condition(style, children, " \\lor ", Level::And, in_exp, out),
             Head::Declare => write_declare(style, children, in_exp, out),
             Head::Define => write_binary(style, children, in_exp, out, |style, lhs, rhs, out| {
                 write_loose(style, lhs, Level::Sum, in_exp, out);
@@ -532,6 +536,23 @@ fn write_paren_args(style: &NumberStyle, args: &[Expr], in_exp: bool, out: &mut 
     let mut inner = String::new();
     write_items(style, args, Level::Sum, in_exp, &mut inner);
     emit_delimited("(", ")", &inner, out);
+}
+
+/// Appends an `And`/`Or` node: the children joined by `op`, each written at level `min`.
+fn write_condition(
+    style: &NumberStyle,
+    children: &[Expr],
+    op: &str,
+    min: Level,
+    in_exp: bool,
+    out: &mut String,
+) {
+    for (i, child) in children.iter().enumerate() {
+        if i > 0 {
+            out.push_str(op);
+        }
+        write_loose(style, child, min, in_exp, out);
+    }
 }
 
 /// Appends `items` at level `min`, separated by `, `.

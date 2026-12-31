@@ -226,6 +226,7 @@ impl<'a> Compiler<'a> {
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Define => {
                 Err(PlotError::unsupported("a relation"))
             }
+            Head::And | Head::Or => Err(PlotError::unsupported("a relation")),
         }
     }
 

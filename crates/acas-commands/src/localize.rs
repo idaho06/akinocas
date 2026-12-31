@@ -46,6 +46,7 @@ pub fn parse_kind(lang: Lang, kind: &ParseErrorKind) -> String {
             )
         }
         ParseErrorKind::ConditionNotRelation => plain("msg-parse-condition-not-relation"),
+        ParseErrorKind::NotACondition => plain("msg-parse-not-a-condition"),
         ParseErrorKind::NotImplemented { name } => format_or(
             lang,
             "msg-parse-not-implemented",

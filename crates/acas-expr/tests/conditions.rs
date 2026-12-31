@@ -174,8 +174,10 @@ fn latex_and_mathml_show_only_the_symbols() {
     for part in ["\\land", "\\lor", "(y"] {
         assert!(latex.contains(part), "{part} in {latex}");
     }
-    assert!(!latex.contains("and "), "{latex}");
-    assert!(!latex.contains("or "), "{latex}");
+    // The commands `\land` and `\lor` end in the letters of the words.
+    let rest = latex.replace("\\land", "").replace("\\lor", "");
+    assert!(!rest.contains("and"), "{latex}");
+    assert!(!rest.contains("or"), "{latex}");
 
     let mathml = print_mathml(&e, None, &MathTheme::default());
     for part in ["<mo>∧</mo>", "<mo>∨</mo>", "<mo>(</mo>"] {

@@ -127,6 +127,7 @@ pub fn classify(expr: &Expr) -> Result<CurveKind, PlotError> {
         match head {
             Head::Define => return Err(PlotError::unsupported("a definition")),
             Head::Ne => return Err(PlotError::unsupported("an inequality")),
+            Head::And | Head::Or => return Err(PlotError::unsupported("a condition")),
             Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_) => {
                 return classify_region(std::slice::from_ref(expr), &vars);
             }

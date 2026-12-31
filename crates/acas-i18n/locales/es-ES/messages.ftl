@@ -189,6 +189,7 @@ msg-parse-too-large = la expresión es demasiado grande para construirla
 msg-parse-limit-direction = la dirección de un límite debe ser left o right
 msg-parse-argument-count = { $name } no admite { $found } argumentos
 msg-parse-condition-not-relation = las condiciones de piecewise deben ser relaciones
+msg-parse-not-a-condition = `and` y `or` unen condiciones, como x > 0
 msg-parse-not-implemented = `{ $name }` no está implementada en AkinoCAS
 msg-lex-unexpected-character = carácter inesperado { $character }
 msg-lex-bad-number = número mal escrito

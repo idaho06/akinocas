@@ -336,6 +336,10 @@ impl Printer<'_> {
                         }
                         _ => self.write_list(children, in_exp),
                     },
+                    // `∧` joins its children at relation level, `∨` at `and` level, so an `or`
+                    // inside an `and` gets parentheses. The words never appear in MathML.
+                    Head::And => self.write_condition(children, "∧", Level::Relation, in_exp),
+                    Head::Or => self.write_condition(children, "∨", Level::And, in_exp),
                     Head::Declare => self.write_declare(children, in_exp),
                     Head::Define => match children {
                         [lhs, rhs] => {
@@ -795,6 +799,19 @@ impl Printer<'_> {
             }
             self.write_child(i, item, min, in_exp);
         }
+    }
+
+    /// Appends an `And`/`Or` node: the children joined by `<mo>op</mo>`, each written at
+    /// level `min`.
+    fn write_condition(&mut self, children: &[Expr], op: &str, min: Level, in_exp: bool) {
+        self.out.push_str("<mrow>");
+        for (i, child) in children.iter().enumerate() {
+            if i > 0 {
+                self.token("mo", op);
+            }
+            self.write_child(i, child, min, in_exp);
+        }
+        self.out.push_str("</mrow>");
     }
 
     /// Fallback for a node whose arity is not the normal one (never reached for normal-form

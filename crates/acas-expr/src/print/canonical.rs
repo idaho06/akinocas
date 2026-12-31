@@ -116,6 +116,10 @@ fn write_bare(style: &NumberStyle, expr: &Expr, out: &mut String) {
                 }
                 _ => write_list(style, children, out),
             },
+            // `and` joins its children at relation level, `or` at `and` level, so an `or`
+            // inside an `and` gets parentheses.
+            Head::And => write_condition(style, children, " and ", Level::Relation, out),
+            Head::Or => write_condition(style, children, " or ", Level::And, out),
             Head::Declare => write_declare(style, children, out),
             Head::Define => write_binary(style, children, out, |style, target, rhs, out| {
                 write_expr(style, target, Level::Sum, out);
@@ -311,6 +315,16 @@ fn write_calculus(style: &NumberStyle, keyword: &str, children: &[Expr], out: &m
         args = rest;
     }
     write_call(style, keyword, args, out);
+}
+
+/// Appends an `And`/`Or` node: the children joined by `op`, each written at level `min`.
+fn write_condition(style: &NumberStyle, children: &[Expr], op: &str, min: Level, out: &mut String) {
+    for (i, child) in children.iter().enumerate() {
+        if i > 0 {
+            out.push_str(op);
+        }
+        write_expr(style, child, min, out);
+    }
 }
 
 /// Appends `items` at level `min`, separated by `, `.

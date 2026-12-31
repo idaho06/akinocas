@@ -30,7 +30,7 @@ pub fn is_normal_form(expr: &Expr) -> bool {
 fn node_ok(head: &Head, children: &[Expr]) -> bool {
     match head {
         // Rule 2: n-ary and flat (no child with the same head).
-        Head::Add | Head::Mul => {
+        Head::Add | Head::Mul | Head::And | Head::Or => {
             children.len() >= 2
                 && !children
                     .iter()

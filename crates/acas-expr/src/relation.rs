@@ -30,35 +30,52 @@ pub(crate) struct RelationError {
 /// - `·` and `/` (relation on the left of `/`): both sides multiplied or divided. For `=` any
 ///   factor. For an inequality or `≠` the factor must be a non-zero number (a numeric literal,
 ///   its negation, or products and quotients of those); a negative number flips an inequality.
-/// - `expr / relation`: only for `=`. `relation ^ expr`: only for `=`; a relation or
-///   chain as the exponent is `RelationOperand`.
+/// - `expr / relation`: only for `=`. `relation ^ expr`: only for `=`; a relation,
+///   chain or `and`/`or` as the exponent is `RelationOperand`.
 /// - A one-argument function of a relation, and the transpose of one: only for `=`.
 /// - `solve(eq, unknowns)`: the equation (or system) stays an argument; a relation among
 ///   the unknowns is `RelationOperand`.
 /// - `maximize(f, constraints)` and `minimize(f, constraints)`: the constraints (child 1)
-///   stay an argument — a relation, a chain or a vector of them; a relation as the objective
-///   (child 0) is `RelationOperand`.
+///   stay an argument — a relation, a chain, an `and`/`or` or a vector of them; a relation
+///   as the objective (child 0) is `RelationOperand`.
 /// - `piecewise(v1, c1, v2, c2, …)`: the conditions (the odd children, 0-based — the 2nd,
-///   4th, … argument) stay relations; a relation in a value position is `RelationOperand`.
-/// - A chained relation is not a relation, but like one it stays only on its own, in a
-///   vector, on the right of `:=` or as `solve`'s equation argument or an optimization
-///   function's constraints argument; anywhere else it is `RelationOperand`.
+///   4th, … argument) stay conditions; a condition in a value position is `RelationOperand`.
+/// - An `and`/`or` node joins conditions: every child must be a relation, a chain or another
+///   `and`/`or`; the first child that is none is `NotACondition`.
+/// - A chained relation and an `and`/`or` node are not relations, but like one they stay only
+///   on their own, in a vector, on the right of `:=`, as `solve`'s equation argument, as an
+///   optimization function's constraints argument, as a piecewise condition or as a child of
+///   `and`/`or`; anywhere else they are `RelationOperand`.
 /// - Anything else with a relation inside is `RelationOperand`.
 ///
 /// On error, the child at fault is reported in the [`RelationError`].
 pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, RelationError> {
     if head.is_relation() {
-        // A relation whose side is itself a relation or a chain: `(a < b) = c`, `(a < b < c) = d`.
+        // A relation whose side is itself a relation, a chain or an `and`/`or`:
+        // `(a < b) = c`, `(a < b < c) = d`.
         return no_relation_child(head, children);
     }
-    // A chain is not a relation, but like one it may only sit where a relation may sit without
-    // arithmetic applying to it: in a vector, on the right of `:=`, as `solve`'s equation
-    // argument, as an optimization function's constraints argument. Anywhere else the chain
-    // child is `RelationOperand`.
-    let chain_stays = matches!(head, Head::Vector | Head::Define)
+    // An `and`/`or` node joins conditions: every child must be one, and the node is built as
+    // it is — arithmetic never applies to a condition.
+    if matches!(head, Head::And | Head::Or) {
+        return match children.iter().position(|c| !is_condition(c)) {
+            Some(i) => Err(RelationError {
+                kind: ParseErrorKind::NotACondition,
+                child: i,
+            }),
+            None => Ok(Expr::Node(head, children)),
+        };
+    }
+    // A chain or an `and`/`or` node is not a relation, but like one it may only sit where a
+    // relation may sit without arithmetic applying to it: in a vector, on the right of `:=`,
+    // as `solve`'s equation argument, as an optimization function's constraints argument, or
+    // as a piecewise condition (the piecewise arm checks the value positions). Anywhere else
+    // the child is `RelationOperand`.
+    let condition_stays = matches!(head, Head::Vector | Head::Define)
         || matches!(&head, Head::Fn(name) if is_solve_function(name.as_str()))
-        || matches!(&head, Head::Fn(name) if is_optimize_function(name.as_str()));
-    if !chain_stays && let Some(i) = children.iter().position(is_chain) {
+        || matches!(&head, Head::Fn(name) if is_optimize_function(name.as_str()))
+        || matches!(&head, Head::Fn(name) if is_piecewise_function(name.as_str()));
+    if !condition_stays && let Some(i) = children.iter().position(|c| is_chain(c) || is_and_or(c)) {
         return Err(RelationError {
             kind: ParseErrorKind::RelationOperand,
             child: i,
@@ -185,8 +202,8 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
         Head::Fn(name) if is_solve_function(name.as_str()) => {
             match <[Expr; 2]>::try_from(children) {
                 Ok([eq, unknowns]) => {
-                    // A relation or a chain among the unknowns is refused.
-                    if is_relation_or_chain(&unknowns) {
+                    // A condition among the unknowns is refused.
+                    if is_condition(&unknowns) {
                         return Err(RelationError {
                             kind: ParseErrorKind::RelationOperand,
                             child: 1,
@@ -198,12 +215,12 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
             }
         }
         // `maximize(f, constraints)` and `minimize(f, constraints)`: the constraints
-        // (child 1) are an argument, so a relation or a chain stays as it is — alone or in a
-        // vector; a relation or a chain as the objective (child 0) is refused.
+        // (child 1) are an argument, so a condition stays as it is — alone or in a
+        // vector; a condition as the objective (child 0) is refused.
         Head::Fn(name) if is_optimize_function(name.as_str()) => {
             match <[Expr; 2]>::try_from(children) {
                 Ok([objective, constraints]) => {
-                    if is_relation_or_chain(&objective) {
+                    if is_condition(&objective) {
                         return Err(RelationError {
                             kind: ParseErrorKind::RelationOperand,
                             child: 0,
@@ -214,13 +231,13 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
                 Err(children) => no_relation_child(Head::Fn(name), children),
             }
         }
-        // `piecewise(v1, c1, …)`: the conditions (odd children) stay relations, so they are
-        // arguments as they are; a relation in a value position (even child) is refused.
+        // `piecewise(v1, c1, …)`: the conditions (odd children) stay conditions, so they are
+        // arguments as they are; a condition in a value position (even child) is refused.
         Head::Fn(name) if is_piecewise_function(name.as_str()) => {
             match children
                 .iter()
                 .enumerate()
-                .find(|(i, c)| i % 2 == 0 && is_relation(c))
+                .find(|(i, c)| i % 2 == 0 && is_condition(c))
             {
                 Some((i, _)) => Err(RelationError {
                     kind: ParseErrorKind::RelationOperand,
@@ -269,6 +286,17 @@ pub fn is_relation_or_chain(expr: &Expr) -> bool {
     is_relation(expr) || is_chain(expr)
 }
 
+/// Whether `expr` is a condition: a relation, a chained relation, or an `And`/`Or` node joining
+/// conditions.
+pub fn is_condition(expr: &Expr) -> bool {
+    is_relation_or_chain(expr) || is_and_or(expr)
+}
+
+/// Whether `expr` is an `And` or `Or` node.
+fn is_and_or(expr: &Expr) -> bool {
+    matches!(expr, Expr::Node(Head::And | Head::Or, _))
+}
+
 /// If `expr` is a relation node, its head and both sides.
 fn relation_parts(expr: &Expr) -> Option<(Head, &Expr, &Expr)> {
     let Expr::Node(head, children) = expr else {
@@ -307,10 +335,10 @@ fn relation_children(children: &[Expr]) -> Vec<(usize, Head)> {
         .collect()
 }
 
-/// Passes a non-relation node through unchanged, rejecting it when a direct child is a relation
-/// or a chain; the first such child is at fault.
+/// Passes a non-relation node through unchanged, rejecting it when a direct child is a
+/// condition — a relation, a chain or an `and`/`or`; the first such child is at fault.
 fn no_relation_child(head: Head, children: Vec<Expr>) -> Result<Expr, RelationError> {
-    match children.iter().position(is_relation_or_chain) {
+    match children.iter().position(is_condition) {
         Some(i) => Err(RelationError {
             kind: ParseErrorKind::RelationOperand,
             child: i,

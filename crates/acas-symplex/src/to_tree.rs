@@ -194,6 +194,12 @@ fn node(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree, Co
         Head::Eq | Head::Ne | Head::Gt | Head::Ge | Head::Lt | Head::Le => {
             relation(head, children, indices)
         }
+        Head::And => Ok(ExprTree::And {
+            args: children_trees(children, indices)?,
+        }),
+        Head::Or => Ok(ExprTree::Or {
+            args: children_trees(children, indices)?,
+        }),
         // A chain is mapped over its parts by the operations, so it never reaches the engine.
         Head::Chain(_) => Err(ConvertError::Unsupported(text!(
             "msg-engine-tree-chain",
