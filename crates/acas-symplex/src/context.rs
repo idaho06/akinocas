@@ -58,6 +58,7 @@ pub(crate) fn from_ex(ex: &Ex) -> Result<Expr, EngineError> {
 /// own text, for the log; a divergence reads "this diverges" unless the caller keeps the
 /// integral's own text (see [`crate::ops::approximate`]).
 pub(crate) fn math(e: SymplexError) -> EngineError {
+    let no_answer = || EngineError::Math(text!("msg-engine-no-answer", "no answer was found"));
     match e.kind() {
         ErrorKind::Unsupported => EngineError::Unsupported(text!(
             "msg-engine-no-method",
@@ -79,7 +80,7 @@ pub(crate) fn math(e: SymplexError) -> EngineError {
                 "the declarations of {name} contradict each other",
                 name
             )),
-            None => EngineError::Math(text!("msg-engine-no-answer", "no answer was found")),
+            None => no_answer(),
         },
         ErrorKind::Divergent => {
             EngineError::Math(text!("msg-engine-this-diverges", "this diverges"))
@@ -90,7 +91,7 @@ pub(crate) fn math(e: SymplexError) -> EngineError {
                 "there is no numeric value while {name} is free",
                 name
             )),
-            None => EngineError::Math(text!("msg-engine-no-answer", "no answer was found")),
+            None => no_answer(),
         },
         ErrorKind::Singular => {
             EngineError::Math(text!("msg-engine-singular", "the matrix is singular"))
@@ -105,11 +106,9 @@ pub(crate) fn math(e: SymplexError) -> EngineError {
         ErrorKind::Infinite => {
             EngineError::Math(text!("msg-engine-infinite-value", "the value is infinite"))
         }
-        ErrorKind::Undetermined | ErrorKind::NotConverged => {
-            EngineError::Math(text!("msg-engine-no-answer", "no answer was found"))
-        }
+        ErrorKind::Undetermined | ErrorKind::NotConverged => no_answer(),
         ErrorKind::Internal => EngineError::Internal(e.to_string()),
-        _ => EngineError::Math(text!("msg-engine-no-answer", "no answer was found")),
+        _ => no_answer(),
     }
 }
 
