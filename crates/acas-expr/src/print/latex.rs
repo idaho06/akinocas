@@ -473,6 +473,12 @@ fn write_fn(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out: &
             out.push('}');
             write_paren_args(style, std::slice::from_ref(z), in_exp, out);
         }
+        ("LambertW", [z, k]) => {
+            out.push_str("W_{");
+            write_loose(style, k, Level::LOOSEST, in_exp, out);
+            out.push('}');
+            write_paren_args(style, std::slice::from_ref(z), in_exp, out);
+        }
         ("gamma", [a]) => {
             out.push_str("\\Gamma");
             write_paren_args(style, std::slice::from_ref(a), in_exp, out);

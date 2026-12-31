@@ -733,6 +733,14 @@ impl Printer<'_> {
                 self.write_child(1, z, Level::Sum, in_exp);
                 self.out.push_str("<mo>)</mo></mrow></mrow>");
             }
+            ("LambertW", [z, k]) => {
+                self.out.push_str("<mrow><msub><mi>W</mi>");
+                self.write_child(1, k, Level::LOOSEST, in_exp);
+                self.out
+                    .push_str("</msub><mo>&#x2061;</mo><mrow><mo>(</mo>");
+                self.write_child(0, z, Level::Sum, in_exp);
+                self.out.push_str("<mo>)</mo></mrow></mrow>");
+            }
             ("gamma", [a]) => {
                 self.out
                     .push_str("<mrow><mi>Γ</mi><mo>&#x2061;</mo><mrow><mo>(</mo>");

@@ -349,6 +349,12 @@ fn fn_node(name: &Name, children: &[Expr], indices: &[&str]) -> Result<ExprTree,
             name: "besselj".to_owned(),
             args,
         }),
+        // A branch of the Lambert W function is an application of `lambertw`, the principal one
+        // a node of its own.
+        "LambertW" if args.len() == 2 => Ok(ExprTree::Apply {
+            name: "lambertw".to_owned(),
+            args,
+        }),
         // symplex rebuilds an application of this name as its binomial node, whose sums it
         // closes. A call of numbers alone stays unknown to it: the integer pass values the
         // ones of a bounded size, and symplex computes any other without a bound. So does a

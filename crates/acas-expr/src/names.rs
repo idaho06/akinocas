@@ -509,7 +509,8 @@ pub(crate) fn needs_parentheses(name: &str) -> bool {
 
 /// Whether the built-in function `name` accepts `n` arguments. `false` for names that
 /// are not built-in functions. `lim` takes 3, or 4 for a one-sided limit with a direction:
-/// `lim(f, x, p, left|right)`; `vector` takes 3, 4 or 5 (`vector(expr, k, n)`,
+/// `lim(f, x, p, left|right)`; `LambertW` takes 1 or 2 (`LambertW(z, k)` is the branch `k`);
+/// `vector` takes 3, 4 or 5 (`vector(expr, k, n)`,
 /// `vector(expr, k, a, b)`, `vector(expr, k, a, b, step)`); `iterates` takes 3 or 4
 /// (`iterates(f, x, x0)`, `iterates(f, x, x0, n)`); `iterate` exactly 4
 /// (`iterate(f, x, x0, n)`); `solve` exactly 2 (`solve(eq, x)`, `solve(eq, [x, y])`);
@@ -520,7 +521,7 @@ pub(crate) fn needs_parentheses(name: &str) -> bool {
 /// exactly 1, like every built-in not listed above.
 pub fn builtin_accepts(name: &str, n: usize) -> bool {
     match name {
-        "log" => (1..=2).contains(&n),
+        "log" | "LambertW" => (1..=2).contains(&n),
         "comb" | "perm" | "cross" | "mod" | "BesselJ" | "Beta" | "KroneckerDelta" | "Polygamma" => {
             n == 2
         }

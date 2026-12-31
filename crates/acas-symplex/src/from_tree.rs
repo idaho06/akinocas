@@ -258,6 +258,9 @@ fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
     } else if name == "besselj" && args.len() == 2 {
         // The engine's Bessel function of the first kind reads back as `BesselJ`.
         Ok(func("BesselJ", kids(args)?))
+    } else if name == "lambertw" && args.len() == 2 {
+        // A branch of the Lambert W function reads back as `LambertW`, like the principal one.
+        Ok(func("LambertW", kids(args)?))
     } else if let Some(dir) = one_sided_limit(name)
         && args.len() == 3
     {
