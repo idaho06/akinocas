@@ -16,12 +16,10 @@ use std::collections::BTreeSet;
 
 use acas_engine::{
     Capability, Domain, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind,
-    SimplifyOptions,
 };
 use acas_expr::build::{add, div, eq, int, mul, neg, node, sym, vector};
 use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head, Name};
-use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::context::Context;
 use symplex::errors::{ErrorKind, SymplexError};
@@ -34,8 +32,8 @@ use super::declared::{Declared, check_solutions, declared_answer};
 use super::identity;
 use super::log_constants::present_value;
 use crate::context::{
-    declare, declare_except, declare_forced, free_names, from_ex, has_free_variable, math,
-    new_context, single_var, target_vars, to_ex,
+    declare, declare_except, declare_forced, free_names, from_ex, math, new_context, single_var,
+    target_vars, to_ex,
 };
 use crate::present::{contains_sym, present};
 
@@ -420,8 +418,6 @@ struct BuiltEquation {
     equation_ex: Ex,
     /// The unknown as a symbol of `ctx`.
     var: Ex,
-    /// Whether the one-`abs` path keeps the unknown real (see [`solve_equation`]).
-    real_abs: bool,
 }
 
 /// Builds the input of a single-equation solve (see [`BuiltEquation`]): a fresh context with
@@ -437,8 +433,7 @@ fn build_equation(
     settings: &EvalSettings,
 ) -> Result<BuiltEquation, EngineError> {
     let ctx = new_context();
-    let real_abs = abs_calls(expr) == 1 && settings.domain == Domain::Real;
-    if real_abs {
+    if abs_calls(expr) == 1 && settings.domain == Domain::Real {
         match Declared::of(settings, unknown) {
             Some(declared) if declared.narrows() => {
                 declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
@@ -454,7 +449,6 @@ fn build_equation(
         ctx,
         equation_ex,
         var,
-        real_abs,
     })
 }
 
@@ -519,8 +513,8 @@ pub(crate) fn single_analysis(
 /// [`nested_periodic`]) with no principal root is echoed unsolved rather than answered with no
 /// solutions (see [`echo_entry`]).
 /// An equation with exactly one `abs` call in the real domain keeps the unknown real (see
-/// [`build_equation`]), so symplex solves both branches; every root is checked against the
-/// equation (see [`checked_abs_roots`]).
+/// [`build_equation`]), so symplex solves both branches and drops the candidates that fail the
+/// equation.
 pub(crate) fn solve_equation(
     expr: &Expr,
     vars: &[Name],
@@ -548,7 +542,6 @@ pub(crate) fn solve_equation(
     let ctx = &built.ctx;
     let equation_ex = &built.equation_ex;
     let var = &built.var;
-    let real_abs = built.real_abs;
     let simplified = equation_ex.simplify();
     // An identity `0 = 0` answers the values of the unknown where the typed equation holds.
     if simplified.is_zero_structural() {
@@ -578,14 +571,6 @@ pub(crate) fn solve_equation(
                 return echo_response(&equation_ast, equation_ex, var);
             }
         },
-    };
-    let roots = if real_abs {
-        match checked_abs_roots(&equation_ast, unknown, roots, settings)? {
-            Some(roots) => roots,
-            None => return echo_response(&equation_ast, equation_ex, var),
-        }
-    } else {
-        roots
     };
     // The roots against the request's own declaration of the unknown and the equation's
     // conditions (see [`super::declared`], [`super::conditions`]).
@@ -1236,37 +1221,6 @@ fn abs_calls(expr: &Expr) -> usize {
     };
     let own = matches!(head, Head::Fn(name) if name.as_str() == "abs");
     usize::from(own) + children.iter().map(abs_calls).sum::<usize>()
-}
-
-/// The roots of an equation with one absolute value that satisfy the equation, each tried in
-/// `left - right`: a numeric root that leaves a non-zero number is extraneous (`abs(x) = x - 2`)
-/// and dropped; a root that leaves anything else — a symbolic root such as `a + 1` of
-/// `abs(x - 1) = a`, which fails for `a < 0` — cannot be told from a valid one, so `None`
-/// asks for the echo instead of a possibly wrong answer.
-fn checked_abs_roots(
-    equation_ast: &Equation,
-    unknown: &str,
-    roots: Vec<Ex>,
-    settings: &EvalSettings,
-) -> Result<Option<Vec<Ex>>, EngineError> {
-    let residual = match equation_ast {
-        Equation::Sides(l, r) => add(vec![(*l).clone(), neg((*r).clone())]),
-        Equation::Whole(e) => (*e).clone(),
-    };
-    let mut kept = Vec::new();
-    for root in roots {
-        let value = present(from_ex(&root)?);
-        let at_root = acas_expr::substitute(&residual, &[(sym(unknown), value.clone())]);
-        let (simplified, _) =
-            super::simplify::simplify(&at_root, &SimplifyOptions::default(), settings)?;
-        let left = super::simplify::numeric_value(&simplified);
-        match left {
-            Some(n) if n.numer().sign() == Sign::NoSign => kept.push(root),
-            Some(_) if !has_free_variable(&value) => {}
-            _ => return Ok(None),
-        }
-    }
-    Ok(Some(kept))
 }
 
 /// One solution entry `name = value`, presented.
