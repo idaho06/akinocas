@@ -411,13 +411,13 @@ fn matrix_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 /// The built input of a single-equation solve, handed to the special-values analysis (see
 /// [`super::special_values::solve_warning`]) so the analysis reads the same equation in the
 /// same context.
-struct BuiltEquation {
+pub(crate) struct BuiltEquation {
     /// The context the equation's names are declared in.
     ctx: Context,
     /// The equation as `lhs - rhs`.
-    equation_ex: Ex,
+    pub(crate) equation_ex: Ex,
     /// The unknown as a symbol of `ctx`.
-    var: Ex,
+    pub(crate) var: Ex,
 }
 
 /// Builds the input of a single-equation solve (see [`BuiltEquation`]): a fresh context with
@@ -426,7 +426,7 @@ struct BuiltEquation {
 /// complex, `abs(x - 1) = 3` is a circle symplex cannot list. A request that declares the
 /// unknown with a range or integer gets it plain real instead: symplex would enforce the
 /// declaration silently and drop roots the filter counts.
-fn build_equation(
+pub(crate) fn build_equation(
     expr: &Expr,
     unknown: &str,
     equation_ast: &Equation<'_>,
@@ -604,7 +604,7 @@ pub(crate) fn solve_equation(
 /// The roots of `equation_ex = 0`, empty when there is no solution. `None` when symplex
 /// refuses the equation and our own polynomial roots find none either, or when the roots can
 /// only be written with one of symplex's own symbols.
-fn found_roots(equation_ex: &Ex, var: &Ex) -> Result<Option<Vec<Ex>>, EngineError> {
+pub(crate) fn found_roots(equation_ex: &Ex, var: &Ex) -> Result<Option<Vec<Ex>>, EngineError> {
     let roots = roots_as_written(equation_ex, var)?;
     if roots.as_deref().is_none_or(readable) {
         return Ok(roots);

@@ -4,11 +4,13 @@
 //! refuses the equation (see [`super::solve::solve_equation`]), and answers one
 //! `unknown = piecewise(root, condition)` entry per root (see [`answer`]).
 
-use acas_engine::{EngineError, EngineOutput, EngineResponse, EvalSettings, VarDomain};
+use std::collections::BTreeSet;
+
+use acas_engine::{Assumption, EngineError, EngineOutput, EngineResponse, EvalSettings, VarDomain};
 use acas_expr::build::func;
 use acas_expr::names::{COMPLEX_PART_FUNCTIONS, PIECEWISE_FUNCTION};
 use acas_expr::relation::is_condition;
-use acas_expr::{Expr, Head};
+use acas_expr::{Expr, Head, Name};
 use symplex::context::Context;
 use symplex::expr::Ex;
 use symplex::tree::ExprTree;
@@ -21,8 +23,8 @@ use super::check::{self, Verdict};
 use super::declared::declared_answer;
 use super::log_constants::present_value;
 use super::solve::{
-    Equation, SolveFindings, echo_entry, echo_with, presented_entry, readable, single_analysis,
-    solution_entry,
+    Equation, SolveFindings, build_equation, echo_entry, echo_with, found_roots, presented_entry,
+    readable, single_analysis, solution_entry,
 };
 use super::tidy_conditions::tidy;
 
@@ -38,7 +40,8 @@ struct Member {
 /// The conditional roots of `equation_ex = 0` in `var`, answered like the plain roots are
 /// (see [`super::solve::solve_equation`]): `Some` of the response when the set `solve_as_set`
 /// gives has an accepted shape (see [`members`]), `None` when it does not, so the caller echoes
-/// the equation instead. A condition that mentions the unknown means not solved, as does a root
+/// the equation instead; when declaring its letters positive would solve it (see
+/// [`solved_with_positive`]), the echo carries the advice to declare signs. A condition that mentions the unknown means not solved, as does a root
 /// that is not `readable`. A condition holding a call of `re`, `im` or `phase` cannot be read:
 /// the equation echoes back with the advice to declare signs, or is not solved when every
 /// letter it names has a declared sign (see [`unreadable_echo`]). Every other condition is
@@ -57,9 +60,13 @@ pub(crate) fn answer(
 ) -> Result<Option<EngineResponse>, EngineError> {
     let ctx = var.context();
     let Some(members) = read_members(equation_ex, var, unknown, &ctx) else {
-        return Ok(None);
+        let names = undeclared_letters([expr], unknown, settings);
+        if !solved_with_positive(&names, expr, unknown, equation_ast, settings) {
+            return Ok(None);
+        }
+        return signs_advice(&names, equation_ast, equation_ex, var).map(Some);
     };
-    match unreadable_echo(&members, equation_ast, equation_ex, var, settings)? {
+    match unreadable_echo(&members, unknown, equation_ast, equation_ex, var, settings)? {
         Unreadable::None => {}
         Unreadable::Advise(response) => return Ok(Some(response)),
         Unreadable::Unsolved => return Ok(None),
@@ -126,6 +133,7 @@ enum Unreadable {
 /// declare signs, naming the letters the request does not declare positive or negative.
 fn unreadable_echo(
     members: &[Member],
+    unknown: &str,
     equation_ast: &Equation<'_>,
     equation_ex: &Ex,
     var: &Ex,
@@ -139,18 +147,64 @@ fn unreadable_echo(
     if unreadable.is_empty() {
         return Ok(Unreadable::None);
     }
-    let mut undeclared: Vec<&str> = unreadable
-        .iter()
-        .flat_map(|condition| free_names(condition))
-        .filter(|name| !declares_sign(name, settings))
-        .collect();
-    undeclared.sort_unstable();
-    undeclared.dedup();
-    if undeclared.is_empty() {
+    let names = undeclared_letters(unreadable, unknown, settings);
+    if names.is_empty() {
         return Ok(Unreadable::Unsolved);
     }
-    let first = undeclared[0].to_owned();
-    let names = undeclared.join(", ");
+    signs_advice(&names, equation_ast, equation_ex, var).map(Unreadable::Advise)
+}
+
+/// The free letters of `exprs`, the unknown left out, that the request does not declare positive
+/// or negative, in alphabetical order.
+fn undeclared_letters<'a>(
+    exprs: impl IntoIterator<Item = &'a Expr>,
+    unknown: &str,
+    settings: &EvalSettings,
+) -> Vec<&'a str> {
+    let names: BTreeSet<&str> = exprs.into_iter().flat_map(free_names).collect();
+    names
+        .into_iter()
+        .filter(|name| *name != unknown && !declares_sign(name, settings))
+        .collect()
+}
+
+/// Whether the equation has roots once the letters `names` are declared positive. symplex
+/// leaves some equations unsolved only because a sign is unknown (`x*ln(x) = a`), and its set
+/// does not tell them from the ones it cannot solve at all.
+fn solved_with_positive(
+    names: &[&str],
+    expr: &Expr,
+    unknown: &str,
+    equation_ast: &Equation<'_>,
+    settings: &EvalSettings,
+) -> bool {
+    if names.is_empty() {
+        return false;
+    }
+    let mut declared = settings.clone();
+    declared
+        .assumptions
+        .retain(|assumption| !names.contains(&assumption.var.as_str()));
+    declared
+        .assumptions
+        .extend(names.iter().map(|name| Assumption {
+            var: Name::new(*name),
+            domain: VarDomain::Positive,
+        }));
+    build_equation(expr, unknown, equation_ast, &declared)
+        .and_then(|built| found_roots(&built.equation_ex, &built.var))
+        .is_ok_and(|roots| roots.is_some_and(|roots| !roots.is_empty()))
+}
+
+/// The equation shown back with the advice to declare the signs of `names`.
+fn signs_advice(
+    names: &[&str],
+    equation_ast: &Equation<'_>,
+    equation_ex: &Ex,
+    var: &Ex,
+) -> Result<EngineResponse, EngineError> {
+    let first = names.first().copied().unwrap_or_default().to_owned();
+    let names = names.join(", ");
     let warning = text!(
         "msg-engine-depends-on-signs",
         "the solutions depend on the values of {names}; declaring their signs, such as {first} > 0, may solve this",
@@ -158,7 +212,7 @@ fn unreadable_echo(
         first
     );
     let entry = echo_entry(equation_ast, equation_ex, var)?;
-    Ok(Unreadable::Advise(echo_with(&entry, warning)))
+    Ok(echo_with(&entry, warning))
 }
 
 /// The roots with their conditions decided: each condition presented, tidied (see [`tidy`])
