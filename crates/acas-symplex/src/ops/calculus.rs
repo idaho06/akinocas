@@ -408,8 +408,10 @@ const FALLBACK_WARNING: &str = "Integral taken as F(b) - F(a) with no check for 
 /// and no `piecewise` in it mentions `var` in a condition. The candidate `F(hi) - F(lo)` (see
 /// [`definite_from`]) is simplified once (see [`simplified_once`]) and refused — the integral
 /// stays unevaluated — when that answer contains `inf`, `zoo` or `nan`, or a power of the
-/// literal zero (see [`refused`]). `Ok(None)` when the fallback does not apply, `Ok(Some)` with
-/// the answer otherwise.
+/// literal zero (see [`refused`]). A candidate that holds the imaginary unit `i` while neither
+/// the body nor the bounds do gets the expanded form of [`real_form`] when that form holds no
+/// `i`, no undefined value and no unevaluated node. `Ok(None)` when the fallback does not apply,
+/// `Ok(Some)` with the answer otherwise.
 fn fallback(
     body: &Expr,
     var: &Expr,
@@ -445,6 +447,9 @@ fn fallback(
     let candidate = simplified_once(&definite_from(&antiderivative, var, lo, hi), settings)?;
     if refused(&candidate) {
         return Ok(None);
+    }
+    if let Some(form) = real_form(&candidate, body, lo, hi, settings)? {
+        return Ok(Some(form));
     }
     Ok(Some(candidate))
 }
@@ -695,6 +700,38 @@ fn simplified_once(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineE
 /// zero (`0^(n + 1)` at a zero bound, undefined for a negative exponent).
 fn refused(expr: &Expr) -> bool {
     expr.any(|node| is_special_constant(node) || zero_base_pow(node))
+}
+
+/// The real form of the fallback candidate, when expanding cancels its imaginary unit: the
+/// candidate holds `i` but neither the integrand nor the bounds do, so the `i` comes from the
+/// antiderivative's logarithms of negative and imaginary arguments, and expanding the logarithms
+/// ([`Ex::expand_log`]), distributing the products ([`Ex::expand`]) and simplifying
+/// ([`Ex::simplify`]) in the declared context (see [`setup`]) lets the imaginary parts cancel —
+/// `a^2*ln(2*a*i)*i/2 - a^2*ln(-(2*a))*i/2` becomes `pi*a^2/4`. The expanded form replaces the
+/// candidate only when it holds no `i`, no undefined value (see [`undefined`]) and no unevaluated
+/// node (see [`holds_binder`]); `Ok(None)` otherwise, and the candidate stays.
+fn real_form(
+    candidate: &Expr,
+    body: &Expr,
+    lo: &Expr,
+    hi: &Expr,
+    settings: &EvalSettings,
+) -> Result<Option<Expr>, EngineError> {
+    if !contains_sym(candidate, "i")
+        || contains_sym(body, "i")
+        || contains_sym(lo, "i")
+        || contains_sym(hi, "i")
+    {
+        return Ok(None);
+    }
+    let (_ctx, parts) = setup(candidate, &[candidate], settings)?;
+    let Ok(form) = from_ex(&parts[0].expand_log().expand().simplify()) else {
+        return Ok(None);
+    };
+    if contains_sym(&form, "i") || undefined(&form) || holds_binder(&form) {
+        return Ok(None);
+    }
+    Ok(Some(form))
 }
 
 /// Anchors a piecewise antiderivative at `x = 1` when a value of a branch after the first
