@@ -49,8 +49,8 @@ pub(crate) fn eval(
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
-    // The children are already walked, so a sum or product in the default value has become
-    // the conditional piecewise of [`eval_sum_or_product`] by now.
+    // The children are already walked, so a sum, product or integral in the default value has
+    // become the conditional piecewise of [`eval_sum_or_product`] or [`eval_integral`] by now.
     if matches!(&expr, Expr::Node(head, _) if super::piecewise::is_piecewise_head(head)) {
         return Ok(super::piecewise::collapse_repeated_default(expr));
     }
@@ -226,8 +226,9 @@ fn order_above_cap() -> EngineError {
 /// integrand when it differs: a value answers, a proven divergence is answered by the first of
 /// [`divergent_answer`] and [`classify`] that applies, and a refusal is answered by the first
 /// of these that applies, each skipping the rest: the constant-factor divergence warning (see
-/// [`constant_factor_divergence`]), the `F(b) - F(a)` fallback (see [`fallback`]), and the
-/// shifted-parameter retry (see [`shifted_answer`]).
+/// [`constant_factor_divergence`]), the conditional closed form (see [`conditional_answer`]),
+/// tried only when a parameter is free in the integrand or the bounds, the `F(b) - F(a)`
+/// fallback (see [`fallback`]), and the shifted-parameter retry (see [`shifted_answer`]).
 fn eval_integral(
     node: &Expr,
     settings: &EvalSettings,
@@ -285,6 +286,20 @@ fn eval_integral(
                     )? {
                         warnings.push(warning);
                         return Ok(node.clone());
+                    }
+                    // A value symplex knows only under a condition on a parameter: the plain
+                    // attempt refuses it, and a second integration answers it as a piecewise
+                    // (see [`conditional_answer`]). That integration cannot help when no
+                    // parameter is free in the integrand or the bounds.
+                    let mut free = free_variables(body);
+                    free.extend(free_variables(lo));
+                    free.extend(free_variables(hi));
+                    if free.iter().any(|n| n != name)
+                        && let Some(answer) = conditional_answer(
+                            node, &parts[0], &sym, &parts[1], &parts[2], settings,
+                        )?
+                    {
+                        return Ok(answer);
                     }
                     if let Some(answer) = fallback(body, var, lo, hi, settings)? {
                         warnings.push(Text::new("msg-engine-fallback", FALLBACK_WARNING));
@@ -402,6 +417,27 @@ fn bound_value(expr: &Expr) -> Option<BoundValue> {
 /// The warning a fallback answer carries: the antiderivative is taken at the bounds with no
 /// check for singularities between them, and declaring the symbols gives a checked answer.
 const FALLBACK_WARNING: &str = "Integral taken as F(b) - F(a) with no check for singularities between the bounds; declare the symbols (e.g. a positive) for a checked answer";
+
+/// The conditional closed form of a definite integral the plain attempt of [`attempt_definite`]
+/// refused. symplex knows such a value only under a condition on a parameter: the piecewise it
+/// builds — `piecewise(value, condition, the integral)` — holds the unevaluated integral in its
+/// default, so `try_integrate_definite` refuses it and `integrate_definite` returns it.
+/// [`conditional_closed_form`] keeps that shape and puts the node itself as the default, so the
+/// answer carries no warning. `Ok(None)` when the integration returns no such piecewise or its
+/// result does not convert.
+fn conditional_answer(
+    node: &Expr,
+    integrand: &Ex,
+    sym: &Ex,
+    lo: &Ex,
+    hi: &Ex,
+    settings: &EvalSettings,
+) -> Result<Option<Expr>, EngineError> {
+    let Ok(converted) = from_ex(&integrand.integrate_definite(sym, lo, hi)) else {
+        return Ok(None);
+    };
+    Ok(conditional_closed_form(node, &converted, settings))
+}
 
 /// The `F(b) - F(a)` fallback for a definite integral `[body, var, lo, hi]` that symplex left
 /// unevaluated: the antiderivative at the bounds. Eligible only
@@ -891,11 +927,11 @@ fn eval_sum_or_product(
     finish(node, &result)
 }
 
-/// The conditional closed form of a sum or product, when `converted` is one: a
-/// `piecewise(value, condition, default)` call whose value holds no binder (a real closed form)
-/// and whose default is a node of `node`'s head. The answer is that piecewise with `node` as
-/// the default, so the sum or product stays exactly as it was walked; [`finish`] would drop the
-/// closed form, that default being a binder node. The condition gains each nonzero
+/// The conditional closed form of a sum, product or definite integral, when `converted` is one:
+/// a `piecewise(value, condition, default)` call whose value holds no binder (a real closed
+/// form) and whose default is a node of `node`'s head. The answer is that piecewise with `node`
+/// as the default, so the node stays exactly as it was walked; [`finish`] would drop the closed
+/// form, that default being a binder node. The condition gains each nonzero
 /// requirement of the value it does not already imply (see [`defined_where`]): the closed form
 /// must be defined where its condition holds.
 fn conditional_closed_form(node: &Expr, converted: &Expr, settings: &EvalSettings) -> Option<Expr> {
@@ -918,7 +954,7 @@ fn conditional_closed_form(node: &Expr, converted: &Expr, settings: &EvalSetting
         return None;
     }
     // Tidied here as well as in the answer: simplifying an answer again must build the same
-    // condition it already holds, or the sum in its default nests a second piecewise.
+    // condition it already holds, or the node in its default nests a second piecewise.
     let condition =
         super::tidy_conditions::tidy(&defined_where(value, condition, settings), settings);
     Some(Expr::Node(
