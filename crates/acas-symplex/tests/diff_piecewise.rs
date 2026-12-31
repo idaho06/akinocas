@@ -167,3 +167,13 @@ fn a_point_outside_every_case_adds_nothing() {
         "piecewise(2*x, x > 0)"
     );
 }
+
+#[test]
+fn the_bounds_of_an_and_condition_or_a_chain_are_breakpoints() {
+    for text in [
+        "diff(piecewise(x^2, x > 0 and x < 1, 0), x)",
+        "diff(piecewise(x^2, 0 < x < 1, 0), x)",
+    ] {
+        assert_values(text, &[("0", "0"), ("1/2", "1"), ("1", "nan"), ("2", "0")]);
+    }
+}

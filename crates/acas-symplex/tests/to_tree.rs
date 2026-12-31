@@ -622,3 +622,23 @@ fn a_final_else_value_has_the_condition_true() {
 fn a_condition_that_is_not_a_relation_is_malformed() {
     malformed(&func("piecewise", vec![sym("a"), sym("x"), sym("b")]));
 }
+
+#[test]
+fn a_chain_as_a_piecewise_condition_is_the_and_of_its_relations() {
+    let chain = node(
+        Head::Chain(acas_expr::ChainKind::LtLe),
+        vec![int(0), sym("x"), int(3)],
+    );
+    let below = node(Head::Lt, vec![int(0), sym("x")]);
+    let above = node(Head::Le, vec![sym("x"), int(3)]);
+    let tree = conv(&func("piecewise", vec![int(1), chain]));
+    let T::Piecewise { pieces } = &tree else {
+        panic!("{tree:?}");
+    };
+    assert_eq!(
+        pieces[0].1,
+        T::And {
+            args: vec![conv(&below), conv(&above)]
+        }
+    );
+}

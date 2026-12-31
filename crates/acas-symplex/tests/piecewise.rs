@@ -214,3 +214,66 @@ fn the_innermost_first_order_keeps_an_undefined_condition_as_typed() {
         }
     }
 }
+
+// ---- Conditions joined by `and` and `or` ----
+
+#[test]
+fn simplify_decides_and_keeps_and_or_conditions() {
+    for (input, expected) in [
+        ("piecewise(1, 2 > 1 and 3 > 1, 0)", "1"),
+        ("piecewise(1, 2 > 1 and 1 > 3, 0)", "0"),
+        ("piecewise(1, 1 > 2 or 3 > 1, 0)", "1"),
+        ("piecewise(1, 0 < 1 < 3, 0)", "1"),
+        (
+            "piecewise(x + x, x > 0 and x < 1, 0)",
+            "piecewise(2*x, x > 0 and x < 1, 0)",
+        ),
+    ] {
+        assert_eq!(canonical_one(run_simplify(input)), expected, "{input}");
+    }
+}
+
+#[test]
+fn an_undefined_side_in_an_and_condition_decides_nothing() {
+    let input = "piecewise(1, 0/0 = 0/0 and x > 0, 0)";
+    let got = run_simplify(input).unwrap_or_else(|e| panic!("{input}: {e:?}"));
+    assert_eq!(got.results.len(), 1, "{got:?}");
+    assert_eq!(
+        print_canonical(&got.results[0]),
+        print_canonical(&typed(input))
+    );
+}
+
+#[test]
+fn operations_work_on_each_side_of_an_and_condition() {
+    let ops: [fn(&str) -> EngineOp; 4] = [
+        |text| EngineOp::Simplify {
+            expr: typed(text),
+            options: SimplifyOptions::default(),
+        },
+        |text| EngineOp::Expand {
+            expr: typed(text),
+            vars: Vec::new(),
+        },
+        |text| EngineOp::Factor {
+            expr: typed(text),
+            amount: FactorAmount::Rational,
+            vars: Vec::new(),
+        },
+        |text| EngineOp::Approximate {
+            expr: typed(text),
+            digits: 10,
+        },
+    ];
+    let (left, right) = ("x + x > 0", "(x + 1)^2 > 0");
+    for op in ops {
+        let alone = |text: &str| {
+            let out = run_default(op(text)).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+            print_canonical(&out.results[0])
+        };
+        assert_eq!(
+            alone(&format!("{left} and {right}")),
+            format!("{} and {}", alone(left), alone(right))
+        );
+    }
+}

@@ -206,3 +206,11 @@ fn a_conditional_sum_simplifies_to_itself() {
         assert_eq!(simplify(&once), once, "{input}");
     }
 }
+
+#[test]
+fn a_closed_form_that_holds_under_an_and_condition_is_a_piecewise() {
+    let got = simplify("sum(x^k/k, k, 1, inf)");
+    assert!(got.starts_with("piecewise(-ln(1 - x), "), "{got}");
+    assert!(got.contains(" and "), "{got}");
+    assert!(got.ends_with(", sum(x^k/k, k, 1, inf))"), "{got}");
+}
