@@ -73,9 +73,10 @@ gives the built-in function names, constants, Greek names and the session's **us
   `int` or `lim` over a variable that occurs in them; with several arguments, which do not parse,
   the warning says how to define the function. A name that a library topic defines is named with
   its topic instead. A run of four or more letters that splits into single letters warns whatever
-  the parentheses hold (`range(x^3)`), and so do `ilog`, `nsolve` and `rsolve`. The words `and`,
-  `or`, `xor` and `not` between operands are products too, and the input carries the warning "there
-  are no boolean operators".
+  the parentheses hold (`range(x^3)`), and so do `ilog`, `nsolve` and `rsolve`. The words `and`
+  and `or` are not names: a whole name token that is one of them is the operator (R7), so `candor`
+  is a product of letters and `x_and` is one name. The words `xor` and `not` between operands are
+  products, and the input carries a warning.
 - **N3** In character mode a name containing `_` is never split: `v_0`, `my_rate` are single names.
   Its subscript is part of the name, not an index: inside a `sum`, `prod`, `vector` or `lim` over
   `k`, `a_k` is the same for every `k`, and the input carries a warning.
@@ -183,12 +184,12 @@ gives the built-in function names, constants, Greek names and the session's **us
   terms until one repeats an earlier one, the repeat included (compared exactly, or at the `digits` precision under approXimate; an error after 1 000 terms); `solve(eq, x)`,
   `solve(eq, [x, y])` and `solve([eq1, eq2], [x, y])` give the list of solutions (`[]` when there is none) or, for a system, its solution vector; `factor(u)` and `expand(u)` give the Factor (Rational) and
   Expand result. The unknown of `solve` is required. `[]` is the empty list.
-- **F6b** `piecewise(v1, c1, v2, c2, …)`: the value of the first pair whose condition `c` (a relation) holds; an odd argument count adds a final `else` value. The conditions are read at relation
+- **F6b** `piecewise(v1, c1, v2, c2, …)`: the value of the first pair whose condition `c` (a relation, a chain or an `and`/`or` of them, R7) holds; an odd argument count adds a final `else` value. The conditions are read at relation
   level, as `solve`'s equation is. `sum` and `int` answer it for a parameter with a special case (`sum(r^n,n,1,m)` is `piecewise(m, r = 1, …)`).
 - **F6c** `maximize(f, constraints)` and `minimize(f, constraints)`: the linear objective `f` at its best under linear constraints, one relation or chain or a list of them, read at
   relation level. The answer is a list of the optimal corner points followed by the value, `[[x = 4, y = 0], 12]`; `inf` or `-inf` when the objective is unbounded, and `[]` when no
   point meets the constraints. Every free name is an unknown, so there are no parameters; an unbounded answer lists them. No unknown is taken as non-negative unless a constraint or a declaration says so. Coefficients are rational numbers.
-- **F6d** Inequality systems: `solve` of a list of relations, or of a chain, answers where all hold. In one unknown the pieces come as for one inequality (`1 < x^2 < 4`); in several
+- **F6d** Inequality systems: `solve` of a list of relations, of a chain or of an `and` answers where all hold, and of an `or` where one of them does (one unknown only). `/=` solves in one unknown inside a list or a condition. In one unknown the pieces come as for one inequality (`1 < x^2 < 4`); in several
   unknowns a linear system answers one entry per corner point, `[x = 0, y = 4]`. A relation between lists of equal length holds element by element (`A . [x, y] <= b`).
 - **F7** Reserved names: a function name that is reserved but not implemented (`grad`, `numerator`, `random`, …) is a function name in every position, like `sin`, and any use of it
   is the error "`name` is not implemented in AkinoCAS"; in character mode it takes part in the longest match (N2). It cannot be defined or declared. `chi` is a function only before `(`
@@ -197,7 +198,7 @@ gives the built-in function names, constants, Greek names and the session's **us
   different kind: input spellings only, recognised solely directly before `(` (with or without a space), and only while the user has not defined that name — they are not reserved, the
   user can define them, and a definition wins. In character mode the spelling is recognised at the end of a letter run before `(` (`xtg(x)` = `x·call tan(x)`); anywhere else the letters
   stay letters (`tg` = `t·g`, `sen x` = `s·e·n·x`). An undefined spelling parses as the canonical function, so replies and files print `sin`, `tan`, `cot`; a user-defined `tg` keeps its
-  typed name like any user function, canonical text included. Statistics, finance, the Boolean operators and the utility-file functions are not reserved:
+  typed name like any user function, canonical text included. Statistics, finance and the utility-file functions are not reserved:
   F1 still reads `name(` of an unknown name as a product.
 - **F5** Built-in function names in v1:
   - elementary: `sqrt`, `exp`, `ln`, `log`, `abs`, `sign`, `floor`, `ceil`;
@@ -252,7 +253,9 @@ From lowest to highest:
 | Level | Operators | Assoc. |
 |---|---|---|
 | 1 | `:=` (only at top level) | — |
-| 2 | `=` `/=` `<` `<=` `>` `>=` | non-assoc. (`a<b<c` = error) |
+| 1a | `or` `∨` (conditions only, R7) | left |
+| 1b | `and` `∧` (conditions only, R7) | left |
+| 2 | `=` `/=` `<` `<=` `>` `>=` | non-assoc. (`a<b<c` is a chain, R6) |
 | 3 | binary `+` `-` | left |
 | 4 | `*` `·` `/`, **and implicit multiplication in `normal` mode** | left |
 | 4b | **implicit multiplication in `tight` mode** (with or without space) | left |
@@ -367,6 +370,14 @@ From lowest to highest:
   inequality (`abs(x) < 3` → `-3 < x < 3`). Other chains (`a < b > c`, `a = b = c`, `a > b > c`)
   stay errors ("relations cannot be chained"). A chain is not a relation for R3: arithmetic on it is
   "a relation cannot be used here". Simplify and the other commands work on its three parts.
+- **R7** **Conditions.** `and` and `or` (also typed `∧` and `∨`) join conditions: relations, chains
+  and other `and`/`or`. `and` binds tighter than `or`, and both bind looser than relations:
+  `x > 0 or y > 0 and z > 0` is `x > 0 or (y > 0 and z > 0)`. An operand that is no condition
+  (`a and b`, `x > 0 and 3`) is an error, and so is arithmetic on a condition. The words are
+  reserved, in lower case only; there is no `not` or `xor`. A condition goes where a relation goes: a
+  line, a list, the right side of `:=`, the equation of `solve`, the constraints of `maximize` and
+  `minimize`, and the conditions of `piecewise` and `if`, where a chain counts too. The canonical
+  text uses the words; the entries, the preview, LaTeX and MathML show `∧` and `∨`.
 
 ## 8. Canonical form (storage format)
 

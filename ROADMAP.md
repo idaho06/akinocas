@@ -80,7 +80,7 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Numeric methods** beyond the library: splines and Romberg integration.
 - **`i` as an ordinary name** (an index) outside the complex domain, and `?` as a list element.
   A name that shadows a definition says which entry defines it.
-- **Boolean operators** in conditions.
+- **Regions with `or`** in plots.
 - **Numeric values of integrals that cancel near a point**: `approximate` has none for
   `atanh(x)/x`, `x^2/(1-cos(x))` or `(1-x/tan(x))/x^2` from 0 to 1.
 - **Constants that are not real in inequalities**: `t + acos(2) > 2t + acos(2)` answers `t < 0`,
@@ -90,7 +90,7 @@ frozen. Anything that would break either of them waits for 2.0.
 
 ## Messages and the window
 
-- **Clearer messages**: `and` and `or` say that they are read as letters, an inverse of a
+- **Clearer messages**: an inverse of a
   non-square matrix says why it stays as typed, `normal` also points to `normal_cdf`, and a
   parameter warning appears once.
 - **A `check` entry shows what was tested**, not only `true` or `false`.

@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Conditions join with `and` and `or` (also `∧` and `∨`), which are now reserved words: in
+  `piecewise` and `if`, in `solve`, `check`, the constraints of `maximize` and `minimize`, and
+  plots of regions. A plot refuses a region with `or`.
+- `check` and `piecewise` accept a chain such as `0 < x < 3`.
+- `solve` handles `/=` inside a list or a condition in one unknown: `abs(x) <= 1 and x /= 1`.
+
+### Changed
+
+- Sums whose closed form holds under a combined condition answer it: `sum(x^k/k, k, 1, inf)` is
+  `-ln(1 - x)` where `abs(x) <= 1 and x /= 1`.
+- Conditions in answers are shorter: `y >= 0` for `y > 0 or y = 0`, `x /= 2` for `x - 1 /= 1`.
+
 ## 1.4.0 — 2026-12-31
 
 ### Added
