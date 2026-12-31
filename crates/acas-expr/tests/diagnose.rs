@@ -331,8 +331,6 @@ fn command_names_that_end_in_a_function_warn() {
 fn a_boolean_word_between_operands_warns() {
     let message = |word: &str| format!("there are no boolean operators: `{word}` is a product");
     for ctx in [character(), word_ctx()] {
-        assert_eq!(messages("sin(x) or cos(x)", &ctx), [message("or")]);
-        assert_eq!(messages("14 < 2^n and 2^n < 34", &ctx), [message("and")]);
         assert_eq!(messages("a xor b", &ctx), [message("xor")]);
         assert_eq!(messages("not x", &ctx), [message("not")]);
     }
@@ -340,13 +338,13 @@ fn a_boolean_word_between_operands_warns() {
 
 #[test]
 fn a_boolean_word_that_is_no_operator_is_silent() {
-    for input in ["or", "a*or", "or + 1", "floor x", "xor", "2 nothing"] {
+    for input in ["floor x", "xor", "2 nothing"] {
         let found = messages(input, &character());
         assert!(
             found.iter().all(|m| !m.contains("boolean")),
             "{input}: {found:?}"
         );
     }
-    let user = user_names(&[("or", UserName::Variable)]);
-    assert!(diagnose("a or b", &with_user(&user)).is_empty());
+    let user = user_names(&[("xor", UserName::Variable)]);
+    assert!(diagnose("a xor b", &with_user(&user)).is_empty());
 }

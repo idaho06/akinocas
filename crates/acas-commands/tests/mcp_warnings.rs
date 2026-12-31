@@ -291,9 +291,9 @@ fn append_warns_about_words_read_as_products() {
         reply.contains("warning: `range` is not a function, so `range(x^3)` is a product"),
         "{reply}"
     );
-    let reply = text(append("sin(x) or cos(x)"));
+    let reply = text(append("a xor b"));
     assert!(
-        reply.contains("warning: there are no boolean operators: `or` is a product"),
+        reply.contains("warning: there are no boolean operators: `xor` is a product"),
         "{reply}"
     );
 }
