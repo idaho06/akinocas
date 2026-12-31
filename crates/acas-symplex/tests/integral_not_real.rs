@@ -70,6 +70,20 @@ fn a_parameter_does_not_hide_that_the_value_is_not_real() {
 }
 
 #[test]
+fn a_value_written_without_the_imaginary_unit_warns_too() {
+    for (text, expected) in [
+        ("int(sqrt(1-x), x, 1, a)", "-(2*(1 - a)^(3/2)/3)"),
+        ("int(ln(1-x), x, 1, a)", "-((1 - a)*ln(1 - a)) - a + 1"),
+    ] {
+        assert_eq!(
+            simplify(&["a > 1"], text),
+            (expected.to_owned(), Some(NOT_REAL.to_owned())),
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn a_numeric_value_that_leaves_the_reals_warns() {
     for (text, expected, warns) in [
         ("int(ln(x), x, -1, 1)", "-2 + 3.141592654*i", true),

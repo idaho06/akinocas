@@ -61,3 +61,20 @@ fn an_integral_without_a_conditional_value_stays() {
     let (answer, _) = simplify(&[], text);
     assert!(!answer.contains("piecewise"), "{answer}");
 }
+
+#[test]
+fn a_possible_pole_inside_the_interval_is_not_hidden_by_a_condition() {
+    // With `a` between 0 and 1 the integrand has a pole in the interval.
+    for text in [
+        "int(1/(x^2 - a^2), x, 0, 1)",
+        "int(1/(x^2 - a^2)^2, x, 0, 1)",
+        "int(1/(a*x - 1)^2, x, 0, 1)",
+        "int(1/(x - a)^2, x, 0, 1)",
+    ] {
+        let (answer, warning) = simplify(&[], text);
+        assert!(
+            answer.starts_with("int(") || warning.is_some(),
+            "{text}: {answer}"
+        );
+    }
+}

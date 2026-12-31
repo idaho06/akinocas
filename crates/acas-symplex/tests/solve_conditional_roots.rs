@@ -182,6 +182,19 @@ fn an_equation_solved_only_with_declared_signs_asks_for_them() {
 }
 
 #[test]
+fn a_declared_range_is_not_contradicted_by_the_advice() {
+    let (_, open) = solve(&[], "sqrt(x) + x = a", "x");
+    assert!(open.is_some_and(|warning| warning.contains("a > 0")));
+    for range in ["a < -1", "a <= 0", "a < 0"] {
+        let (_, warning) = solve(&[range], "sqrt(x) + x = a", "x");
+        assert!(
+            !warning.as_deref().unwrap_or_default().contains("a > 0"),
+            "{range}: {warning:?}"
+        );
+    }
+}
+
+#[test]
 fn over_the_complex_numbers_the_condition_cannot_be_read() {
     let settings = EvalSettings {
         domain: Domain::Complex,
