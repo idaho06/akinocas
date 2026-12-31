@@ -66,14 +66,14 @@ fn an_exact_integral_with_singular_ends() {
 }
 
 #[test]
-fn an_integral_through_values_that_are_not_real_stays() {
+fn an_integral_through_values_that_are_not_real_has_its_complex_value() {
     assert_simplified(&[
-        ("int(sqrt(x^2-1), x, 0, 2)", "int(sqrt(x^2 - 1), x, 0, 2)"),
-        ("int(sqrt(x^3), x, -1, 0)", "int(sqrt(x^3), x, -1, 0)"),
         (
-            "int(x*sqrt(x^4-1), x, -1, 1)",
-            "int(x*sqrt(x^4 - 1), x, -1, 1)",
+            "int(sqrt(x^2-1), x, 0, 2)",
+            "sqrt(3) - ln(sqrt(3) + 2)/2 + pi*i/4",
         ),
+        ("int(sqrt(x^3), x, -1, 0)", "2*i/5"),
+        ("int(x*sqrt(x^4-1), x, -1, 1)", "0"),
     ]);
 }
 

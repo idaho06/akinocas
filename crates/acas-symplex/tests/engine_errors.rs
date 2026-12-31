@@ -53,9 +53,7 @@ fn a_divergent_sum_says_that_it_diverges() {
 #[test]
 fn a_value_with_a_free_variable_has_no_number() {
     assert_eq!(
-        math_message(approximate(
-            "int((2 + 3*x^(2/3) + 5*sqrt(x^3))/sqrt(x^3), x)"
-        )),
+        math_message(approximate("int(asin(x)/x, x)")),
         "there is no numeric value while x is free"
     );
 }
