@@ -59,3 +59,21 @@ fn a_value_with_a_free_variable_has_no_number() {
         "there is no numeric value while x is free"
     );
 }
+
+#[test]
+fn eigenvalues_that_cannot_all_be_found_say_so() {
+    // The companion matrix of a general quintic.
+    let matrix = "[[-a_4, -a_3, -a_2, -a_1, -a_0], [1, 0, 0, 0, 0], [0, 1, 0, 0, 0], \
+                  [0, 0, 1, 0, 0], [0, 0, 0, 1, 0]]";
+    for name in ["eigenvalues", "eigenvectors"] {
+        let op = EngineOp::Simplify {
+            expr: typed(&format!("{name}({matrix})")),
+            options: SimplifyOptions::default(),
+        };
+        assert_eq!(
+            math_message(run_default(op)),
+            "not all of the eigenvalues can be found",
+            "{name}"
+        );
+    }
+}

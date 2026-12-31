@@ -52,6 +52,7 @@ msg-engine-diverges = la integral diverge
 msg-engine-diverges-at = la integral diverge en { $name } = { $points }
 msg-engine-diverges-factor = { $warning } si el factor constante no es cero
 msg-engine-element = { $name }: elemento { $index }: { $detail }
+msg-engine-eigenvalues-missing = no se pueden hallar todos los autovalores
 msg-engine-equation-domain = el dominio de la ecuación
 msg-engine-every-point = todos los puntos entre ellos son óptimos
 msg-engine-face-unbounded = la cara óptima no está acotada; hay otros puntos óptimos
