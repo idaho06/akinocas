@@ -24,8 +24,7 @@ use super::conditions::{cut_by_domain, domain_sets, intersect_all, with_paramete
 use super::declared::Declared;
 use super::inequality::{SetPieces, cut_pieces, pieces_answer, relation_context, relation_set};
 use super::simplify::joined_options;
-use super::solve::echo;
-use super::solve::system_inequality_refusal;
+use super::solve::{echo, system_inequality_refusal};
 
 /// Solves a lone chain `a < x < b` (any of the four kinds) as a relation system of one item,
 /// the chain itself — its two relations, `x > a` (or `x >= a`) and `x < b` (or `x <= b`),
@@ -135,26 +134,21 @@ pub(crate) fn condition_set(
     unknown: &str,
 ) -> Result<(SetEx, Option<Text>), EngineError> {
     match expr {
-        // A list and an `and` hold as every item does: the intersection of the items' sets.
-        Expr::Node(Head::Vector | Head::And, items) => {
+        // A list and an `and` hold as every item does, an `or` as any item does: the items'
+        // sets intersected in the first case, united in the second.
+        Expr::Node(head @ (Head::Vector | Head::And | Head::Or), items) => {
             let (sets, warning) = parts_sets(items, ctx, var, unknown)?;
             let Some((first, rest)) = sets.split_first() else {
                 return Err(EngineError::Internal(
                     "solve: a joined condition has at least one item".into(),
                 ));
             };
-            Ok((intersect_all(first.clone(), rest), warning))
-        }
-        // An `or` holds as any item does: the union of the items' sets.
-        Expr::Node(Head::Or, items) => {
-            let (sets, warning) = parts_sets(items, ctx, var, unknown)?;
-            let Some((first, rest)) = sets.split_first() else {
-                return Err(EngineError::Internal(
-                    "solve: a joined condition has at least one item".into(),
-                ));
+            let combined = if *head == Head::Or {
+                rest.iter().fold(first.clone(), |acc, set| acc.union(set))
+            } else {
+                intersect_all(first.clone(), rest)
             };
-            let united = rest.iter().fold(first.clone(), |acc, set| acc.union(set));
-            Ok((united, warning))
+            Ok((combined, warning))
         }
         // `u /= v` holds where `u - v` is below or above zero.
         Expr::Node(Head::Ne, children) => {
