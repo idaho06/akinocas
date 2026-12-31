@@ -7,7 +7,7 @@ use acas_engine::{
     Branch, Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, LogMode, OpKind,
     SimplifyOptions, TrigMode,
 };
-use acas_expr::build::neg;
+use acas_expr::build::{add, fact, int, neg};
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -69,18 +69,57 @@ pub(crate) fn simplify_collect(
     Ok((result, warnings))
 }
 
-/// A Simplify request's output: [`simplify`]'s one result and its warning, no note.
+/// A Simplify request's output: [`simplify`]'s one result and its warning, no note. A request
+/// that holds a factorial and no `gamma` call gets every `gamma(u)` in the result as the
+/// factorial of `u - 1` (see [`gamma_as_factorial`]).
 pub(crate) fn run(
     expr: &Expr,
     options: &SimplifyOptions,
     settings: &EvalSettings,
 ) -> EngineResponse {
     let (result, warning) = simplify(expr, options, settings)?;
+    let result = if holds_factorial_without_gamma(expr) {
+        gamma_as_factorial(result, settings)?
+    } else {
+        result
+    };
     Ok(EngineOutput {
         results: vec![result],
         note: None,
         warning,
     })
+}
+
+/// Whether `expr` holds a factorial node and no `gamma` call — the condition under which
+/// [`gamma_as_factorial`] rewrites the answer's `gamma` calls into factorials.
+fn holds_factorial_without_gamma(expr: &Expr) -> bool {
+    let factorial = expr.any(|node| matches!(node, Expr::Node(Head::Factorial, _)));
+    let gamma =
+        expr.any(|node| matches!(node, Expr::Node(Head::Fn(name), _) if name.as_str() == "gamma"));
+    factorial && !gamma
+}
+
+/// The answer with every `gamma(u)` written as the factorial of `u - 1`, simplified (see
+/// [`minus_one_simplified`]): the request holds a factorial and no `gamma` call, so the answer
+/// reads in factorials too.
+fn gamma_as_factorial(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    expr.try_map_bottom_up(|node| match node {
+        Expr::Node(Head::Fn(name), children) if name.as_str() == "gamma" => {
+            match <[Expr; 1]>::try_from(children) {
+                Ok([u]) => Ok(fact(minus_one_simplified(&u, settings)?)),
+                Err(children) => Ok(Expr::Node(Head::Fn(name), children)),
+            }
+        }
+        other => Ok(other),
+    })
+}
+
+/// `u - 1` simplified and presented, the factorial argument [`gamma_as_factorial`] writes for
+/// `gamma(u)`: `gamma(n + 1)` reads `n!`, `gamma(n)` reads `(n - 1)!`.
+fn minus_one_simplified(u: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let ctx = declared_context(u, settings)?;
+    let diff = add(vec![u.clone(), neg(int(1))]);
+    Ok(present(from_ex(&to_ex(&ctx, &diff)?.simplify())?))
 }
 
 /// The distinct warning texts collected during the walk, joined by `"; "`; `None` when the
