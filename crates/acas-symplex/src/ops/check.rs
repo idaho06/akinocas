@@ -24,7 +24,8 @@ use super::declared::{Declared, complex_for};
 use super::matrix::{holds_list, is_matrix};
 use super::same_shape_cells;
 use crate::context::{
-    declare_forced, declared_context, free_names, has_free_variable, new_context, single_var, to_ex,
+    declare_forced, declared_context, free_names, has_free_variable, new_context, proved_not_real,
+    single_var, to_ex,
 };
 
 /// The note for a relation with an undefined side.
@@ -461,7 +462,9 @@ fn check_ne(
 /// left unevaluated) is undecided with "could not decide". Between numbers: a NaN side is
 /// undecided with [`UNDEFINED`]; with a free variable, [`decide_declared`] decides what it can
 /// prove, else "could not decide"; without one, symplex's `True`/`False` is the
-/// verdict, else equal sides decide (see [`proves_zero`]) or it is "could not decide".
+/// verdict, else equal sides decide (see [`proves_zero`]) or it is "could not decide". A side
+/// proved not real (see [`proved_not_real`]) makes the relation false whatever the other side:
+/// only real values are ordered, and the difference of the sides can lose what is not real.
 fn check_order(
     expr: &Expr,
     lhs: &Expr,
@@ -483,6 +486,9 @@ fn check_order(
     };
     if incomparable(&lhs_ex, &rhs_ex) {
         return Ok(Verdict::Undecided(infinite_note()));
+    }
+    if proved_not_real(&lhs_ex) || proved_not_real(&rhs_ex) {
+        return Ok(Verdict::False);
     }
     if has_free_variable(expr) {
         return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, ctx, settings));

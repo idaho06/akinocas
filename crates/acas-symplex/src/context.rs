@@ -187,6 +187,13 @@ pub(crate) fn to_ex_in(ctx: &Context, expr: &Expr, indices: &[&str]) -> Result<E
     Ok(ctx.from_tree(&tree))
 }
 
+/// Whether `ex` is proved not real: the imaginary part of [`Ex::as_real_imag`], simplified,
+/// is proved nonzero. [`Ex::is_real`] stays `None` for a value such as `sqrt(-p)` with `p`
+/// declared positive, so the imaginary part decides instead.
+pub(crate) fn proved_not_real(ex: &Ex) -> bool {
+    ex.as_real_imag().1.simplify().is_zero() == Some(false)
+}
+
 /// The distinct names of every `Sym` leaf in `expr`, except the constants — bound variables
 /// included: the names the declaration pass declares.
 pub(crate) fn all_names(expr: &Expr) -> BTreeSet<&str> {

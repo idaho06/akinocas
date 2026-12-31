@@ -16,7 +16,9 @@ use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
 use symplex::{Interval, IntervalKind};
 
-use crate::context::{declare, declare_forced, declared_in_request, from_ex, new_context, to_ex};
+use crate::context::{
+    declare, declare_forced, declared_in_request, from_ex, new_context, proved_not_real, to_ex,
+};
 use crate::present::{infinity, present};
 
 use super::conditions::{cut_by_domain, domain_sets, has_conditions, with_parameter_conditions};
@@ -144,7 +146,13 @@ fn inequality_pieces(
     settings: &EvalSettings,
 ) -> EngineResponse {
     let ctx = relation_context(expr, unknown, settings)?;
-    let f = to_ex(&ctx, l)? - to_ex(&ctx, r)?;
+    let l_ex = to_ex(&ctx, l)?;
+    let r_ex = to_ex(&ctx, r)?;
+    // An order relation with a side proved not real has no solutions.
+    if proved_not_real(&l_ex) || proved_not_real(&r_ex) {
+        return no_solutions();
+    }
+    let f = l_ex - r_ex;
     let var = ctx.symbol(unknown);
     let set = relation_set(&f, &var, head)?;
     let declaration = Declared::of(settings, unknown);
