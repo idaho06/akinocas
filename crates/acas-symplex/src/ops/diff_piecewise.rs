@@ -102,7 +102,6 @@ fn condition_breakpoints(
         return Ok(Some(vec![]));
     };
     if !head.is_relation() || sides.len() != 2 {
-        // An `And`, `Or` or chain: the breakpoints of all of its relations.
         if matches!(head, Head::And | Head::Or | Head::Chain(_)) {
             let mut points = Vec::new();
             for relation in super::piecewise::relations_of(condition) {

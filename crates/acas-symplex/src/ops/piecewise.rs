@@ -77,39 +77,23 @@ pub(crate) fn holds_undefined(expr: &Expr, settings: &EvalSettings) -> bool {
 }
 
 /// Whether a condition between numbers holds; `None` when it has a free variable or Check
-/// cannot tell. An `And` is false when a part is false and true when all are true; an `Or` is
-/// true when a part is true and false when all are false; a chain is the `And` of its
-/// relations; otherwise the parts undecided leave the condition undecided.
+/// cannot tell. An `And`/`Or` node combines the verdicts of its children (see
+/// [`super::combine_verdicts`]), a chain is the `And` of its relations, and any other condition
+/// is decided by Check.
 pub(crate) fn decide(condition: &Expr, settings: &EvalSettings) -> Option<bool> {
     if has_free_variable(condition) {
         return None;
     }
     match condition {
-        Expr::Node(Head::And, children) => {
-            let mut all_true = true;
-            for child in children {
-                match decide(child, settings) {
-                    Some(false) => return Some(false),
-                    Some(true) => {}
-                    None => all_true = false,
-                }
-            }
-            all_true.then_some(true)
-        }
-        Expr::Node(Head::Or, children) => {
-            let mut all_false = true;
-            for child in children {
-                match decide(child, settings) {
-                    Some(true) => return Some(true),
-                    Some(false) => {}
-                    None => all_false = false,
-                }
-            }
-            all_false.then_some(false)
+        Expr::Node(head @ (Head::And | Head::Or), children) => {
+            super::combine_verdicts(head, children.iter().map(|child| decide(child, settings)))
         }
         Expr::Node(Head::Chain(_), _) => {
             let relations = relations_of(condition);
-            decide(&Expr::Node(Head::And, relations), settings)
+            super::combine_verdicts(
+                &Head::And,
+                relations.iter().map(|relation| decide(relation, settings)),
+            )
         }
         _ => match super::check::decide(condition, settings).ok()? {
             super::check::Verdict::True => Some(true),

@@ -418,25 +418,19 @@ fn piecewise_condition(condition: &Expr, indices: &[&str]) -> Result<ExprTree, C
         Expr::Node(head, _) if head.is_relation() => to_tree_in(condition, indices),
         Expr::Node(Head::Chain(_), _) => {
             let relations = crate::ops::piecewise::relations_of(condition);
-            let args = relations
-                .iter()
-                .map(|relation| to_tree_in(relation, indices))
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(ExprTree::And { args })
+            Ok(ExprTree::And {
+                args: children_trees(&relations, indices)?,
+            })
         }
-        Expr::Node(Head::And, children) => {
+        Expr::Node(head @ (Head::And | Head::Or), children) => {
             let args = children
                 .iter()
                 .map(|child| piecewise_condition(child, indices))
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok(ExprTree::And { args })
-        }
-        Expr::Node(Head::Or, children) => {
-            let args = children
-                .iter()
-                .map(|child| piecewise_condition(child, indices))
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(ExprTree::Or { args })
+            Ok(match head {
+                Head::And => ExprTree::And { args },
+                _ => ExprTree::Or { args },
+            })
         }
         _ => Err(ConvertError::Malformed(format!(
             "piecewise condition must be a relation, got {condition:?}"

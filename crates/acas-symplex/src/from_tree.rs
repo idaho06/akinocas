@@ -16,6 +16,7 @@ use num_rational::BigRational;
 use symplex::tree::ExprTree;
 
 use crate::ConvertError;
+use crate::present::flatten;
 use crate::to_tree::{BINOMIAL, BINOMIAL_HELD, PRODUCT_HELD, SUM_HELD};
 
 /// Converts a symplex tree to an expression.
@@ -375,13 +376,7 @@ fn and_or(head: Head, name: &str, args: &[ExprTree]) -> Result<Expr, ConvertErro
     if !converted.iter().all(is_condition) {
         return Ok(opaque(name, converted));
     }
-    let mut flat = Vec::with_capacity(converted.len());
-    for child in converted {
-        match child {
-            Expr::Node(ref child_head, children) if *child_head == head => flat.extend(children),
-            other => flat.push(other),
-        }
-    }
+    let flat = flatten(converted, &head);
     Ok(Expr::Node(head, flat))
 }
 

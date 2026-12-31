@@ -147,13 +147,33 @@ pub(crate) fn same_shape_cells<'a>(
     }
 }
 
+/// The verdict of an `And`/`Or` condition from its parts' verdicts, `None` undecided: an `And`
+/// is `Some(false)` as soon as one part is false and `Some(true)` when all are true; an `Or` is
+/// `Some(true)` as soon as one part is true and `Some(false)` when all are false. A part left
+/// undecided leaves the condition undecided unless another part already decides it.
+pub(crate) fn combine_verdicts(
+    head: &Head,
+    verdicts: impl Iterator<Item = Option<bool>>,
+) -> Option<bool> {
+    // The verdict one part alone decides the condition with: false for an `And`, true for an `Or`.
+    let short_circuit = matches!(head, Head::Or);
+    let mut undecided = false;
+    for verdict in verdicts {
+        match verdict {
+            Some(value) if value == short_circuit => return Some(value),
+            Some(_) => {}
+            None => undecided = true,
+        }
+    }
+    (!undecided).then_some(!short_circuit)
+}
+
 /// Applies `f` side by side wherever a relation sits, so no relation collapses to
 /// True/False and every one keeps the head the user typed: both sides of a binary
-/// relation and the three parts of a chained relation are mapped, the children of an
-/// `And`/`Or` are mapped recursively by this same structural map, and the entries of a
-/// vector and the rows of a matrix are mapped recursively by this same structural map, so
-/// a relation inside a vector or matrix is split into its sides exactly like one at the top
-/// level. Any other expression goes to `f` whole.
+/// relation and the three parts of a chained relation are mapped, and the children of an
+/// `And`/`Or`, the entries of a vector and the rows of a matrix are mapped recursively by
+/// this same structural map, so a relation inside a condition, a vector or a matrix is split
+/// into its sides exactly like one at the top level. Any other expression goes to `f` whole.
 pub(crate) fn per_side(
     expr: &Expr,
     f: impl Fn(&Expr) -> Result<Expr, EngineError>,

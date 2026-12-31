@@ -281,9 +281,9 @@ pub(crate) fn product(factors: Vec<Expr>) -> Expr {
     }
 }
 
-/// Flattens children that are nodes of `head` into the result (rule 5): no `Add` inside an `Add`,
-/// no `Mul` inside a `Mul`.
-fn flatten(children: Vec<Expr>, head: &Head) -> Vec<Expr> {
+/// Flattens children that are nodes of `head` into the result: no child keeps the parent's
+/// head.
+pub(crate) fn flatten(children: Vec<Expr>, head: &Head) -> Vec<Expr> {
     let mut flat = Vec::with_capacity(children.len());
     for child in children {
         match child {
