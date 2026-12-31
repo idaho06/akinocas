@@ -46,7 +46,10 @@ fn each_name_is_a_known_function_with_its_arity() {
     for (name, n) in SPECIAL {
         assert!(is_builtin_function(name), "{name}");
         assert!(builtin_accepts(name, n), "{name}/{n}");
-        assert!(!builtin_accepts(name, n + 1), "{name}/{}", n + 1);
+        // `LambertW` alone takes an optional second argument, its branch.
+        let most = if name == "LambertW" { n + 1 } else { n };
+        assert!(builtin_accepts(name, most), "{name}/{most}");
+        assert!(!builtin_accepts(name, most + 1), "{name}/{}", most + 1);
         assert!(!builtin_accepts(name, 0), "{name}/0");
     }
 }
@@ -114,4 +117,22 @@ fn the_bessel_function_is_written_with_its_order_as_an_index() {
     assert!(latex.starts_with("J_{n}"), "{latex}");
     let mathml = acas_expr::print_mathml(&call, None, &acas_expr::MathTheme::default());
     assert!(mathml.contains("<msub><mi>J</mi>"), "{mathml}");
+}
+
+#[test]
+fn a_branch_of_the_lambert_function_is_written_as_an_index() {
+    let call = parse_ok("LambertW(x, -1)", &char_ctx());
+    assert_eq!(call, func("LambertW", vec![sym("x"), neg(int(1))]));
+    assert_eq!(print_canonical(&call), "LambertW(x, -1)");
+    let latex = acas_expr::print_latex(&call);
+    assert!(latex.starts_with("W_{-1}"), "{latex}");
+    let mathml = acas_expr::print_mathml(&call, None, &acas_expr::MathTheme::default());
+    assert!(mathml.contains("<msub><mi>W</mi>"), "{mathml}");
+}
+
+#[test]
+fn the_principal_branch_has_no_index() {
+    let call = parse_ok("LambertW(x)", &char_ctx());
+    let latex = acas_expr::print_latex(&call);
+    assert!(!latex.contains("_{"), "{latex}");
 }
