@@ -160,6 +160,28 @@ fn a_condition_that_cannot_be_read_asks_for_the_signs() {
 }
 
 #[test]
+fn an_equation_solved_only_with_declared_signs_asks_for_them() {
+    for (text, names) in [
+        ("x*ln(x) = a", "a"),
+        ("p*x = -ln(x)", "p"),
+        ("p*x = -log(x, 10)", "p"),
+    ] {
+        let (results, warning) = solve(&[], text, "x");
+        assert_eq!(results.len(), 1, "{text}: {results:?}");
+        assert_eq!(
+            warning,
+            Some(format!(
+                "the solutions depend on the values of {names}; declaring their signs, such as \
+                 {names} > 0, may solve this"
+            )),
+            "{text}"
+        );
+    }
+    assert_roots(&["a > 0"], "x*ln(x) = a", "x", &["x = e^LambertW(a)"]);
+    assert_roots(&["p > 0"], "p*x = -ln(x)", "x", &["x = LambertW(p)/p"]);
+}
+
+#[test]
 fn over_the_complex_numbers_the_condition_cannot_be_read() {
     let settings = EvalSettings {
         domain: Domain::Complex,
