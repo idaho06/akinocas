@@ -1023,14 +1023,17 @@ fn branch_real_gives_the_real_cube_root_and_integral() {
     let integral = json!({"expr": "1/(x-1)^(2/3)", "var": "x", "lower": "0", "upper": "3"});
     assert_eq!(
         chat.ok("integrate", integral.clone()),
-        "3*2^(1/3) - 3/2 - 3*sqrt(3)*i/2"
+        "3*2^(1/3) - 3/2 - 3*sqrt(3)*i/2\nwarning: the integrand is not real on part of the interval"
     );
     let mut real = integral;
     real["branch"] = json!("real");
     assert_eq!(chat.ok("integrate", real), "3*2^(1/3) + 3");
     // The branch reaches the other calculus tools too: ∫ of the real cube root over [-8, 0].
     let cube_root = json!({"expr": "x^(1/3)", "var": "x", "lower": "-8", "upper": "0"});
-    assert_eq!(chat.ok("integrate", cube_root.clone()), "6 + 6*sqrt(3)*i");
+    assert_eq!(
+        chat.ok("integrate", cube_root.clone()),
+        "6 + 6*sqrt(3)*i\nwarning: the integrand is not real on part of the interval"
+    );
     let mut real = cube_root;
     real["branch"] = json!("real");
     assert_eq!(chat.ok("integrate", real), "-12");

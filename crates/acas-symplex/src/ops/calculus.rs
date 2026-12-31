@@ -7,7 +7,7 @@
 use acas_i18n::Text;
 use std::collections::BTreeSet;
 
-use acas_engine::{EngineError, EvalSettings, VarDomain};
+use acas_engine::{Domain, EngineError, EvalSettings, VarDomain};
 use acas_expr::build::{add, int, mul, neg, sym};
 use acas_expr::exact_number;
 use acas_expr::free_variables;
@@ -28,10 +28,12 @@ use super::divergence::{
 use super::matrix::{holds_list, is_matrix};
 use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
-    all_names, declare_forced, declared_context, free_names, from_ex, new_context, to_ex, to_ex_in,
+    all_names, declare_forced, declared_context, free_names, from_ex, new_context, proved_not_real,
+    to_ex, to_ex_in,
 };
 use crate::present::{
     contains_sym, holds_binder, infinity, is_special_constant, is_undefined_constant, is_zero,
+    request_holds_no_i,
 };
 use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 
@@ -228,7 +230,11 @@ fn order_above_cap() -> EngineError {
 /// of these that applies, each skipping the rest: the constant-factor divergence warning (see
 /// [`constant_factor_divergence`]), the conditional closed form (see [`conditional_answer`]),
 /// tried only when a parameter is free in the integrand or the bounds, the `F(b) - F(a)`
-/// fallback (see [`fallback`]), and the shifted-parameter retry (see [`shifted_answer`]).
+/// fallback (see [`fallback`]), and the shifted-parameter retry (see [`shifted_answer`]). A
+/// plain value in the real domain carries the not-real warning when it is proved not real and
+/// neither the integrand nor a bound holds the imaginary unit (see [`not_real_warning`]); an
+/// integral that stays unevaluated, a divergence, a conditional answer and the fallback carry
+/// none.
 fn eval_integral(
     node: &Expr,
     settings: &EvalSettings,
@@ -258,14 +264,26 @@ fn eval_integral(
         }
         Some((lo, hi)) => {
             match attempt_definite(&parts[0], &sym, &parts[1], &parts[2])? {
-                DefiniteOutcome::Value(expr) => Ok(expr),
+                DefiniteOutcome::Value(expr) => {
+                    if let Some(warning) = not_real_warning(&expr, body, lo, hi, settings, &ctx) {
+                        warnings.push(warning);
+                    }
+                    Ok(expr)
+                }
                 DefiniteOutcome::Divergent => {
                     if let Some(answer) = divergent_answer(body, name.as_str(), lo, hi, settings)? {
                         return Ok(answer);
                     }
                     let divergence = classify(body, name.as_str(), lo, hi, settings)?;
                     match divergence.outcome {
-                        Outcome::Value(answer) => Ok(answer),
+                        Outcome::Value(answer) => {
+                            if let Some(warning) =
+                                not_real_warning(&answer, body, lo, hi, settings, &ctx)
+                            {
+                                warnings.push(warning);
+                            }
+                            Ok(answer)
+                        }
                         Outcome::Warning(warning) => {
                             warnings.push(warning);
                             Ok(node.clone())
@@ -329,6 +347,44 @@ fn eval_integral(
             }
         }
     }
+}
+
+/// The warning a definite integral's plain value carries when the value is proved not real in
+/// the real domain: the integrand is not real on part of the interval, so the value leaves the
+/// reals. The numeric path of Approximate shares this text (see [`super::approximate`]).
+pub(crate) fn integrand_not_real_warning() -> Text {
+    Text::new(
+        "msg-engine-integrand-not-real",
+        "the integrand is not real on part of the interval",
+    )
+}
+
+/// The not-real warning for a definite integral's plain `value`, when the real domain asks for
+/// it: the value is proved not real and neither the integrand `body` nor a bound `lo`, `hi`
+/// holds the imaginary unit. The written form decides nothing either way — a real value can
+/// be written with `i` (the exact value of a real integral of a rational function), and a
+/// not-real one can be written without it (`(-a)^(3/2)` with `a` declared positive) — so the
+/// converted value's imaginary part is the cheap test: a real value's is zero, and the
+/// simplifying proof of [`proved_not_real`] runs only when the value holds the imaginary
+/// unit, which keeps real integrals fast. `None` in the complex domain, when the request
+/// holds `i`, when the value's imaginary part is zero, and when the value is not proved not
+/// real or does not convert back in `ctx`.
+fn not_real_warning(
+    value: &Expr,
+    body: &Expr,
+    lo: &Expr,
+    hi: &Expr,
+    settings: &EvalSettings,
+    ctx: &Context,
+) -> Option<Text> {
+    if settings.domain != Domain::Real || !request_holds_no_i(body, lo, hi) {
+        return None;
+    }
+    let ex = to_ex(ctx, value).ok()?;
+    if ex.as_real_imag().1.is_zero() == Some(true) {
+        return None;
+    }
+    proved_not_real(&ex).then(integrand_not_real_warning)
 }
 
 /// The indefinite integral of `integrand` by `attempt`, retried once with the integrand
@@ -513,8 +569,9 @@ enum End<'a> {
 /// declarations — declared `Positive` for an open end and `NonNegative` for a closed one; every
 /// other symbol keeps its declarations and `b` does not occur in it. The shifted integral runs the
 /// same evaluation (see [`eval_integral`], retries included); its answer is accepted only when
-/// that evaluation produced an answer (not the echo) without a warning — the fallback's answer
-/// is the only warned one — and with no calculus node left in it, and, for a closed end, only
+/// that evaluation produced an answer (not the echo) without a warning — a warned answer (the
+/// fallback's, or a plain value proved not real, see [`not_real_warning`]) is refused — and
+/// with no calculus node left in it, and, for a closed end, only
 /// when the answer also holds at `s = 0` (the closed end admits the point where the integral
 /// may diverge: `b >= 1` lets `b = 1`, where ∫₁^∞ 1/x diverges, so symplex refusing the
 /// non-negative shifted symbol is what keeps that case an echo). The accepted answer is unshifted

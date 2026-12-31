@@ -449,6 +449,14 @@ pub(crate) fn contains_sym(expr: &Expr, name: &str) -> bool {
     expr.any(|node| matches!(node, Expr::Sym(n) if n.as_str() == name))
 }
 
+/// Whether the integrand `body` and the bounds `lo` and `hi` of a definite integral hold no
+/// imaginary unit `i` — the request side of the not-real check: a value written with `i` warns
+/// only when the request itself is written without it, so `int(i*x, x, 0, 1)` answers `i/2`
+/// with no warning.
+pub(crate) fn request_holds_no_i(body: &Expr, lo: &Expr, hi: &Expr) -> bool {
+    !contains_sym(body, "i") && !contains_sym(lo, "i") && !contains_sym(hi, "i")
+}
+
 /// The rule 6b comparison of two monomials by `names`: higher exponent first.
 fn compare_exponents(
     a: &BTreeMap<String, BigInt>,

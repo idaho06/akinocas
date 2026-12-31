@@ -4,7 +4,7 @@
 mod common;
 use common::*;
 
-use acas_engine::{Domain, EngineOp, EvalSettings, SimplifyOptions};
+use acas_engine::{Branch, Domain, EngineOp, EvalSettings, SimplifyOptions};
 
 const NOT_REAL: &str = "the integrand is not real on part of the interval";
 
@@ -71,17 +71,48 @@ fn a_parameter_does_not_hide_that_the_value_is_not_real() {
 
 #[test]
 fn a_numeric_value_that_leaves_the_reals_warns() {
-    for (text, warning) in [
-        ("int(ln(x), x, -1, 1)", Some(NOT_REAL.to_owned())),
-        ("int(1/(x^3 - 3*x + 1), x, 2, 3)", None),
-        ("int(ln(x), x, 1, 2)", None),
+    for (text, expected, warns) in [
+        ("int(ln(x), x, -1, 1)", "-2 + 3.141592654*i", true),
+        ("2*int(ln(x), x, -1, 1)", "-4 + 6.283185307*i", true),
+        // No antiderivative is known: the value is numeric only.
+        (
+            "int(sqrt(sin(x)), x, 0, 2*pi)",
+            "2.396280469 + 2.396280469*i",
+            true,
+        ),
+        ("int(1/(x^3 - 3*x + 1), x, 2, 3)", "0.1337033879", false),
+        ("int(ln(x), x, 1, 2)", "0.3862943611", false),
+        ("sqrt(-2) + int(x, x, 0, 1)", "0.5 + 1.414213562*i", false),
     ] {
         let op = EngineOp::Approximate {
             expr: typed(text),
             digits: 10,
         };
-        assert_eq!(answer(op, EvalSettings::default()).2, warning, "{text}");
+        assert_eq!(
+            answer(op, EvalSettings::default()),
+            (
+                vec![expected.to_owned()],
+                None,
+                warns.then(|| NOT_REAL.to_owned())
+            ),
+            "{text}"
+        );
     }
+}
+
+#[test]
+fn a_real_answer_under_the_real_branch_does_not_warn() {
+    let op = EngineOp::Simplify {
+        expr: typed("int(x^(1/3), x, -8, 0)"),
+        options: SimplifyOptions {
+            branch: Branch::Real,
+            ..SimplifyOptions::default()
+        },
+    };
+    assert_eq!(
+        answer(op, EvalSettings::default()),
+        (vec!["-12".to_owned()], None, None)
+    );
 }
 
 #[test]

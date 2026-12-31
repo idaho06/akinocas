@@ -57,7 +57,10 @@ pub(crate) fn simplify(
 }
 
 /// [`simplify`], with the walk's warnings unjoined: each text the walk collected, in the order
-/// it arose, duplicates included — the callers merge them (see [`joined_warnings`]).
+/// it arose, duplicates included — the callers merge them (see [`joined_warnings`]). An integral
+/// warns that it leaves the reals from its principal value; when the finished result holds no
+/// `i`, as with real roots for the branch, that warning would contradict the answer and is
+/// dropped.
 pub(crate) fn simplify_collect(
     expr: &Expr,
     options: &SimplifyOptions,
@@ -66,6 +69,10 @@ pub(crate) fn simplify_collect(
     let mut warnings = Vec::new();
     let walked = walk(expr, settings, &mut warnings)?;
     let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
+    if !warnings.is_empty() && !present::contains_sym(&result, "i") {
+        let not_real = super::calculus::integrand_not_real_warning();
+        warnings.retain(|warning| warning.as_str() != not_real.as_str());
+    }
     Ok((result, warnings))
 }
 

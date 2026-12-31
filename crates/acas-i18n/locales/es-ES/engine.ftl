@@ -5,6 +5,7 @@ msg-engine-math = error matemático: { $detail }
 msg-engine-too-large = resultado demasiado grande: { $detail }
 msg-engine-timeout = se ha agotado el tiempo
 msg-engine-cancelled = cancelado
+msg-engine-integrand-not-real = el integrando no es real en parte del intervalo
 msg-engine-internal = error interno del motor: { $detail }
 msg-engine-expansion = la expansión ha recorrido más de { $max } nodos
 msg-engine-recursive = definición recursiva de { $name }
