@@ -986,7 +986,7 @@ fn index_terms(body: &Expr, index: &Name, lower: &Expr, upper: &Expr) -> Option<
 }
 
 /// Whether some vector of `expr` has a condition among its elements.
-fn lists_a_relation(expr: &Expr) -> bool {
+fn lists_a_condition(expr: &Expr) -> bool {
     expr.any(|node| {
         matches!(node, Expr::Node(Head::Vector, items)
             if items.iter().any(is_condition))
@@ -1088,7 +1088,7 @@ pub(crate) fn waiting_binder(
     // Equations in a list do not add or multiply into anything, so such a node stays too.
     let terms = typed
         .first()
-        .filter(|body| !super::lists::holds_open_binder(body, index) && !lists_a_relation(body))
+        .filter(|body| !super::lists::holds_open_binder(body, index) && !lists_a_condition(body))
         .and_then(|body| index_terms(body, index, lower, upper));
     let Some(terms) = terms else {
         return Ok(Some(IndexCall::Held));
