@@ -281,3 +281,15 @@ fn a_quoted_number_still_counts_as_a_number_in_a_product() {
         r#"x cdot "1F""#
     );
 }
+
+#[test]
+fn a_function_name_has_its_subscripts() {
+    assert_snapshot!(table(&[
+        "Z_rlc(R, L)", "angle_between(u, v)", "f_1(x)^2", "Z_rlc(w) := w",
+    ]), @r#"
+    Z_rlc(R, L)  =>  Z_{"rlc"} left ( R , L right )
+    angle_between(u, v)  =>  "angle"_{"between"} left ( u , v right )
+    f_1(x)^2  =>  {f_{1} left ( x right )}^{2}
+    Z_rlc(w) := w  =>  Z_{"rlc"} left ( w right ) ≔ w
+    "#);
+}
