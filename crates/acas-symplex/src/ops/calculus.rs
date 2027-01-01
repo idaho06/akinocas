@@ -44,10 +44,11 @@ use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 /// was; a definite integral symplex refuses may instead get the `F(b) - F(a)` fallback answer
 /// (see [`fallback`]), which pushes [`FALLBACK_WARNING`] to `warnings`. A binder holding a
 /// `piecewise` with an undefined condition stays exactly as typed (see [`super::piecewise`]).
-/// A `piecewise` call drops the unreachable cases of a `piecewise` call in its default value
+/// `nested` says that the node is below a binder. A `piecewise` call drops the unreachable cases of a `piecewise` call in its default value
 /// (see [`super::piecewise::collapse_repeated_default`]).
 pub(crate) fn eval(
     expr: Expr,
+    nested: bool,
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
@@ -72,10 +73,10 @@ pub(crate) fn eval(
         Expr::Node(head, children)
             if head.is_binder() && children.first().is_some_and(is_matrix) =>
         {
-            eval_elementwise(&expr, head, children, settings, warnings)
+            eval_elementwise(&expr, head, children, nested, settings, warnings)
         }
         Expr::Node(Head::Diff, children) => eval_diff(&expr, children, settings, warnings),
-        Expr::Node(Head::Integral, _) => eval_integral(&expr, settings, warnings),
+        Expr::Node(Head::Integral, _) => eval_integral(&expr, nested, settings, warnings),
         Expr::Node(Head::Limit, children) => eval_limit(&expr, children, settings),
         Expr::Node(Head::Taylor, children) => eval_taylor(&expr, children, settings),
         Expr::Node(Head::Sum, children) => eval_sum_or_product(&expr, children, true, settings),
@@ -95,6 +96,7 @@ fn eval_elementwise(
     node: &Expr,
     head: &Head,
     children: &[Expr],
+    nested: bool,
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
@@ -111,7 +113,7 @@ fn eval_elementwise(
         let element_node = Expr::Node(head.clone(), element_children);
         // A list element maps again inside, where the failing element is named at that inner
         // level, so only a plain element's error gets this level's index.
-        let result = eval(element_node, settings, warnings).map_err(|error| {
+        let result = eval(element_node, nested, settings, warnings).map_err(|error| {
             if is_matrix(element) {
                 error
             } else {
@@ -226,7 +228,8 @@ fn order_above_cap() -> EngineError {
 /// [`anchor_at_one`]). A definite integral runs the single attempt of [`attempt_definite`], on
 /// the integrand and, unless that gave a value or proved divergence, on the simplified
 /// integrand when it differs: a value answers, with the condition under which it is defined
-/// (see [`where_defined`]), a proven divergence is answered by the first of
+/// (see [`where_defined`]; not when `nested` says the node is below a binder, where the condition
+/// would keep the outer operation from working on the value), a proven divergence is answered by the first of
 /// [`divergent_answer`] and [`classify`] that applies, and a refusal is answered by the first
 /// of these that applies, each skipping the rest: the constant-factor divergence warning (see
 /// [`constant_factor_divergence`]), the conditional closed form (see [`conditional_answer`]),
@@ -234,6 +237,7 @@ fn order_above_cap() -> EngineError {
 /// fallback (see [`fallback`]), and the shifted-parameter retry (see [`shifted_answer`]).
 fn eval_integral(
     node: &Expr,
+    nested: bool,
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
@@ -263,7 +267,11 @@ fn eval_integral(
             match attempt_definite(&parts[0], &sym, &parts[1], &parts[2])? {
                 DefiniteOutcome::Value(expr) => {
                     let value = answered(expr, body, lo, hi, settings, &ctx, warnings)?;
-                    Ok(where_defined(node, value, name, settings))
+                    if nested {
+                        Ok(value)
+                    } else {
+                        Ok(where_defined(node, value, name, settings))
+                    }
                 }
                 DefiniteOutcome::Divergent => {
                     if let Some(answer) = divergent_answer(body, name.as_str(), lo, hi, settings)? {
@@ -613,7 +621,7 @@ fn fallback(
     }
     let indefinite = Expr::Node(Head::Integral, vec![body.clone(), var.clone()]);
     let mut sink = Vec::new();
-    let antiderivative = eval_integral(&indefinite, settings, &mut sink)?;
+    let antiderivative = eval_integral(&indefinite, true, settings, &mut sink)?;
     // A condition on the integration variable would be left dangling in a definite answer.
     if holds_binder(&antiderivative)
         || super::diff_piecewise::holds_piecewise_mentioning(&antiderivative, name.as_str())
@@ -703,7 +711,7 @@ fn shifted_answer(
     });
     let shifted_node = substitute(node, &[(sym(param), shifted)]);
     let mut sink = Vec::new();
-    let result = eval_integral(&shifted_node, &shifted_settings, &mut sink)?;
+    let result = eval_integral(&shifted_node, true, &shifted_settings, &mut sink)?;
     if result == shifted_node || !sink.is_empty() || holds_binder(&result) {
         return Ok(None);
     }

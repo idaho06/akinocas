@@ -67,7 +67,7 @@ pub(crate) fn simplify_collect(
     settings: &EvalSettings,
 ) -> Result<(Expr, Vec<Text>), EngineError> {
     let mut warnings = Vec::new();
-    let walked = walk(expr, settings, &mut warnings)?;
+    let walked = walk(expr, false, settings, &mut warnings)?;
     let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
     let not_real = super::calculus::integrand_not_real_warning();
     if warnings.iter().any(|w| w.as_str() == not_real.as_str()) && !is_complex(&result, settings) {
@@ -155,7 +155,7 @@ pub(crate) fn joined_options(warnings: impl IntoIterator<Item = Option<Text>>) -
     joined_warnings(&warnings.into_iter().flatten().collect::<Vec<_>>())
 }
 
-/// Walks `expr` bottom-up (children first), running on every node the calculus pass, then —
+/// Walks `expr` bottom-up (children first; `nested` says that `expr` is below a binder), running on every node the calculus pass, then —
 /// for a binder node — the integer evaluation of its value, then the matrix pass, then the
 /// integer pass. The calculus pass collects its warnings in `warnings`. A sum/product whose
 /// body holds a generic matrix call over the index is decided before the walk descends into
@@ -163,24 +163,25 @@ pub(crate) fn joined_options(warnings: impl IntoIterator<Item = Option<Text>>) -
 /// [`super::calculus::index_call`]).
 fn walk(
     expr: &Expr,
+    nested: bool,
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     if let Some(decided) = super::calculus::index_call(expr, settings) {
-        return decide(expr, decided, settings, warnings);
+        return decide(expr, decided, nested, settings, warnings);
     }
     let Expr::Node(head, children) = expr else {
         return Ok(expr.clone());
     };
     let children = children
         .iter()
-        .map(|child| walk(child, settings, warnings))
+        .map(|child| walk(child, nested || head.is_binder(), settings, warnings))
         .collect::<Result<Vec<_>, _>>()?;
     let walked = Expr::Node(head.clone(), children);
     if let Some(decided) = super::calculus::waiting_binder(expr, &walked, settings, warnings)? {
-        return decide(expr, decided, settings, warnings);
+        return decide(expr, decided, nested, settings, warnings);
     }
-    passes(walked, head.is_binder(), settings, warnings)
+    passes(walked, head.is_binder(), nested, settings, warnings)
 }
 
 /// The value of a binder node `expr` that [`walk`] does not evaluate as a whole: the node as
@@ -188,11 +189,12 @@ fn walk(
 fn decide(
     expr: &Expr,
     decided: IndexCall,
+    nested: bool,
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
-    match decided.combine(|term| walk(term, settings, warnings))? {
-        Some(combined) => passes(combined, true, settings, warnings),
+    match decided.combine(|term| walk(term, true, settings, warnings))? {
+        Some(combined) => passes(combined, true, nested, settings, warnings),
         None => Ok(expr.clone()),
     }
 }
@@ -204,10 +206,11 @@ fn decide(
 fn passes(
     node: Expr,
     binder: bool,
+    nested: bool,
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
-    let node = super::calculus::eval(node, settings, warnings)?;
+    let node = super::calculus::eval(node, nested, settings, warnings)?;
     let node = if binder {
         super::integers::evaluate(&node, settings).unwrap_or(node)
     } else {
