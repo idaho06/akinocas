@@ -18,7 +18,8 @@ inspired by Derive, the MS-DOS CAS of the 1990s.
 - **Plots** of functions, parametric curves, implicit curves and regions of inequalities, with a keyboard cross, zoom and
   trace; export as SVG or PNG.
 - **Parts:** select a piece of an expression with the arrows and a command rewrites only that piece.
-- **Files:** sessions as `.acas` files, a LaTeX export, and copy as text, LaTeX, MathML or an image.
+- **Files:** sessions as `.acas` files, a LaTeX export, and copy as text, LaTeX, MathML,
+  a LibreOffice formula or an image.
 - **Library:** ready-made definitions by topic, from triangles to optics and finance. Pick one in
   the Library menu and its functions and constants are in your session; Help ▸ Library lists them.
 - **Guided demos:** Help ▸ Demos lists seven bundled tours — Algebra, Arithmetic, Calculus,
@@ -41,6 +42,7 @@ an example. You can rebind keys in `keymap.toml`.
 | `↑` `↓` | highlight another entry; `→` selects inside it |
 | `P` | plot the highlighted entry |
 | `F3`, `F4` | copy the highlighted entry to the author line (`F4` in parentheses) |
+| `Ctrl+C` | copy the highlighted entry in the format chosen in File ▸ Preferences |
 | `Ctrl+P`, `F10` | the command palette, the menu bar |
 
 Each command opens a form with its options, and `Enter` runs it with the defaults. What you can
@@ -56,10 +58,10 @@ errors from the underlying maths library, the command line and the MCP server ar
 
 ## Install
 
-- **Windows 10 and 11 (x64):** run `akinocas-1.4.0-setup.exe`. It installs for your user without
+- **Windows 10 and 11 (x64):** run `akinocas-1.5.0-setup.exe`. It installs for your user without
   administrator rights, adds a Start menu entry and opens `.acas` files. The installer is not signed,
   so SmartScreen may ask you to confirm ("More info", then "Run anyway").
-- **Linux (x86-64):** make `akinocas-1.4.0-x86_64.AppImage` executable and run it. It needs a
+- **Linux (x86-64):** make `akinocas-1.5.0-x86_64.AppImage` executable and run it. It needs a
   desktop with Wayland or X11 and a Vulkan or OpenGL driver.
 
 ## Build from source
