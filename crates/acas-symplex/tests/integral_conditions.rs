@@ -5,6 +5,7 @@ mod common;
 use common::*;
 
 use acas_engine::{EngineOp, EvalSettings, SimplifyOptions};
+use acas_expr::Name;
 
 fn simplify_in(settings: EvalSettings, text: &str) -> (String, Option<String>) {
     let op = EngineOp::Simplify {
@@ -114,16 +115,46 @@ fn a_denominator_that_never_vanishes_adds_no_condition() {
 
 #[test]
 fn an_integral_inside_another_operation_adds_no_condition() {
-    // A single point of the outer variable changes nothing there, and the condition would keep
-    // the outer operation from working on the value.
+    // The condition belongs to an answer. Inside a larger expression it would keep the outer
+    // operation from working on the value.
     for text in [
         "int(int(sqrt(x^2+y^2), x, 0, 1), y, 0, 1)",
         "diff(int(sqrt(x^2+a^2), x, 0, 1), a)",
         "sum(int(sqrt(x^2+a^2), x, 0, 1), k, 1, 2)",
+        "2*int(sqrt(x^2+a^2), x, 0, 1)",
+        "int(x/(x^2+a^2), x, 0, 1) = 1",
+        "[int(1/sqrt(c*x), x, 1, 4), 1]",
     ] {
         let (answer, _) = simplify(&[], text);
         assert!(!answer.contains("/= 0"), "{text}: {answer}");
     }
+}
+
+#[test]
+fn an_integral_in_a_difference_cancels_against_its_value() {
+    assert_eq!(
+        simplify(&[], "int(1/sqrt(c*x), x, 1, 4) - 2/sqrt(c)"),
+        ("0".to_owned(), None)
+    );
+}
+
+#[test]
+fn an_equation_with_an_integral_is_solved() {
+    let text = "int(1/sqrt(c*x), x, 1, 4) = 1";
+    let op = EngineOp::Solve {
+        expr: typed(text),
+        vars: vec![Name::new("c")],
+    };
+    let (results, _, _) = answer(op, EvalSettings::default());
+    assert_eq!(results, ["c = 4"], "{text}");
+}
+
+#[test]
+fn a_check_of_an_integral_against_its_value_is_decided() {
+    let text = "int(1/sqrt(c*x), x, 1, 4) = 2/sqrt(c)";
+    let (results, note, _) = answer(EngineOp::Check(typed(text)), EvalSettings::default());
+    assert_eq!(results, ["true"], "{text}");
+    assert_eq!(note.as_deref(), Some("holds only where c /= 0"), "{text}");
 }
 
 #[test]
