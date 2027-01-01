@@ -360,6 +360,8 @@ fn commands_say_what_they_apply_to() {
         ("link.prev", NeedsComment),
         ("entry.copy_text", NeedsEntry),
         ("entry.copy_latex", NeedsEntry),
+        ("entry.copy_mathml", NeedsFormula),
+        ("entry.copy_starmath", NeedsFormula),
         ("entry.move_up", NeedsEntry),
         ("entry.move_down", NeedsEntry),
         ("entry.reevaluate", NeedsExpression),

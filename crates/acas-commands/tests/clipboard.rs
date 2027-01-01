@@ -96,6 +96,37 @@ fn copy_as_libreoffice_formula_needs_an_expression() {
     assert!(run(&mut state, "entry.copy_starmath").is_empty());
 }
 
+#[test]
+fn a_declaration_is_copied_as_a_libreoffice_formula() {
+    let mut state = with_entries(&["p :∈ Real (0, ∞)"]);
+    assert_eq!(
+        run(&mut state, "entry.copy_starmath"),
+        [Effect::CopyText(
+            "p : in setR ~ left ( 0 , infinity right )".to_string()
+        )]
+    );
+}
+
+#[test]
+fn a_declaration_is_copied_as_mathml() {
+    let mut state = with_entries(&["p :∈ Real (0, ∞)"]);
+    let expr = state
+        .session
+        .by_position(1)
+        .unwrap()
+        .expr()
+        .unwrap()
+        .clone();
+    assert_eq!(
+        run(&mut state, "entry.copy_mathml"),
+        [Effect::CopyText(print_mathml(
+            &expr,
+            None,
+            &MathTheme::default()
+        ))]
+    );
+}
+
 // ---------------------------------------------------------------- copy session as text
 
 #[test]
