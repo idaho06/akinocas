@@ -146,17 +146,24 @@ fn an_integral_inside_an_expression_is_its_value() {
 
 #[test]
 fn a_letter_bound_outside_the_integral_is_not_warned_about() {
-    for text in [
-        "int(int(sqrt(x^2+y^2), x, 0, 1), y, 0, 1)",
-        "diff(int(sqrt(x^2+a^2), x, 0, 1), a)",
-    ] {
-        for (answer, warning) in [simplify(&[], text), simplify_in_steps(text)] {
-            assert!(!answer.contains("piecewise"), "{text}: {answer}");
-            assert!(
-                !warning.unwrap_or_default().contains("holds only where"),
-                "{text}"
-            );
-        }
+    let text = "int(int(sqrt(x^2+y^2), x, 0, 1), y, 0, 1)";
+    for (answer, warning) in [simplify(&[], text), simplify_in_steps(text)] {
+        assert!(!answer.contains("piecewise"), "{answer}");
+        assert!(!warning.unwrap_or_default().contains("holds only where"));
+    }
+    let text = "iterate(int(1/sqrt(u*x), x, 1, 4), u, 2, 1)";
+    assert_eq!(simplify(&[], text).1, None, "{text}");
+}
+
+#[test]
+fn a_derivative_of_an_integral_still_depends_on_its_letter() {
+    let text = "diff(int(sqrt(x^2+a^2), x, 0, 1), a)";
+    for (_, warning) in [simplify(&[], text), simplify_in_steps(text)] {
+        assert_eq!(
+            warning.as_deref(),
+            Some("holds only where a /= 0"),
+            "{text}"
+        );
     }
 }
 
@@ -170,9 +177,40 @@ fn an_equation_with_an_integral_is_solved() {
             expr: typed(text),
             vars: vec![Name::new("c")],
         };
-        let (results, _, _) = answer(op, EvalSettings::default());
+        let (results, _, warning) = answer(op, EvalSettings::default());
         assert_eq!(results, ["c = 4"], "{text}");
+        // The unknown is what is asked for, so nothing is said of its values.
+        assert_eq!(warning, None, "{text}");
     }
+}
+
+#[test]
+fn an_equation_with_an_integral_warns_about_its_parameters_alone() {
+    let solve = |text: &str, vars: &[&str]| {
+        let op = EngineOp::Solve {
+            expr: typed(text),
+            vars: vars.iter().map(|name| Name::new(*name)).collect(),
+        };
+        answer(op, EvalSettings::default()).2
+    };
+    let text = "int(1/sqrt(c*x), x, 1, 4) = 1";
+    assert_eq!(solve(text, &[]), None, "{text}");
+    let text = "int(1/sqrt(c*x), x, 1, 4) < 1";
+    assert_eq!(solve(text, &["c"]), None, "{text}");
+    let text = "int(1/sqrt(b*x), x, 1, 4) = c";
+    assert_eq!(
+        solve(text, &["c"]).as_deref(),
+        Some("holds only where b /= 0"),
+        "{text}"
+    );
+    let text = "solve(int(1/sqrt(c*x), x, 1, 4) = 1, c)";
+    assert_eq!(simplify(&[], text), ("[c = 4]".to_owned(), None), "{text}");
+    let op = EngineOp::SolveGeneral {
+        expr: typed("int(1/sqrt(c*x), x, 1, 4) = 1"),
+        var: Some(Name::new("c")),
+        interval: None,
+    };
+    assert_eq!(answer(op, EvalSettings::default()).2, None);
 }
 
 #[test]
