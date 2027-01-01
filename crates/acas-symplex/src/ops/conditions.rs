@@ -437,6 +437,15 @@ pub(crate) enum Verdict {
 }
 
 impl Kind {
+    /// The relation head the kind's condition reads as against 0: `≥`, `>` or `≠`.
+    pub(crate) fn relation_head(self) -> Head {
+        match self {
+            Kind::NonNegative => Head::Ge,
+            Kind::Positive => Head::Gt,
+            Kind::NonZero => Head::Ne,
+        }
+    }
+
     /// Whether `value` certainly has the sign the kind requires of a condition's argument.
     fn holds(self, value: &Ex) -> bool {
         match self {

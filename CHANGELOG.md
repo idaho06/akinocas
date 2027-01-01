@@ -33,6 +33,9 @@
   `a > 0` declared, and its warning says so. `x^x = c` is shown unsolved.
 - A definite integral of a circle arc with a symbolic radius is written with `pi`: the area
   `int(sqrt(a^2 - x^2), x, 0, a)` with `a` positive is `pi*a^2/4`.
+- `check` says that `<`, `<=`, `>` or `>=` holds only when its sides are real and defined for every
+  value, as `solve` does: `sqrt(x) + 1 > sqrt(x)` depends on `x`, and is `true` with `x >= 0`
+  declared. Identities of fractions still hold with `>=` and `<=`.
 - Errors of the maths library are reported in AkinoCAS's own words, and in Spanish in the Spanish
   interface. A divergent integral names where it diverges: `int(1/(t - sin(t)), t, 0, 1)` says
   "the integral diverges at t = 0".

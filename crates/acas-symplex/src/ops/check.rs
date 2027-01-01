@@ -4,14 +4,18 @@
 //! undecided verdict. A relation with a free variable is decided by a proof that the sides are
 //! equal (see [`proves_zero`]) or by what the request's declarations prove — the sign of the
 //! sides' difference, then the declared range of the one variable (see [`decide_declared`],
-//! [`check_eq`]) — and stays undecided when neither proves it or its negation. A condition
-//! joined by `and`/`or`, and a chain, is decided from its parts (see [`decide_joined`]), the
-//! declared range of the one free variable cutting the solution sets of the condition and its
-//! opposite when the parts leave it open (see [`by_condition`]). A vector or matrix has no
-//! symplex tree, so list relations are decided from the shapes.
+//! [`check_eq`]) — and stays undecided when neither proves it or its negation. An order (`<`,
+//! `≤`, `>`, `≥`) is true only when its sides are also proved real for every declared
+//! value, and defined unless they are equal (see [`where_real`]). A condition joined by `and`/`or`, and a chain, is
+//! decided from its parts (see [`decide_joined`]), the declared range of the one free variable
+//! cutting the solution sets of the condition and its opposite when the parts leave it open (see
+//! [`by_condition`]). A vector or matrix has no symplex tree, so list relations are decided from
+//! the shapes.
+
+use std::collections::BTreeSet;
 
 use acas_engine::{Capability, EngineError, EvalSettings, OpKind};
-use acas_expr::build::eq;
+use acas_expr::build::{eq, int, sym};
 use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head};
 use acas_i18n::Text;
@@ -20,6 +24,7 @@ use symplex::eq::Equation;
 use symplex::expr::{Ex, SetEx};
 use symplex::tree::ExprTree;
 
+use super::conditions::{self, Condition, Kind, condition_sets, intersect_all};
 use super::declared::{Declared, complex_for};
 use super::matrix::{holds_list, is_matrix};
 use super::same_shape_cells;
@@ -192,17 +197,22 @@ fn range_setup<'a>(
     let name = single_var(&free_names(expr))?;
     let ctx = new_context();
     declare_forced(&ctx, expr, settings, name, &[Assumption::Real]).ok()?;
-    let range = match Declared::of(settings, name) {
-        Some(declared) => declared.interval(&ctx)?,
-        None => {
-            // `Declared::of` returns `None` for an undeclared name and a complex one alike.
-            if complex_for(settings, name) {
-                return None;
-            }
-            ctx.reals()
-        }
-    };
+    let range = declared_range(&ctx, name, settings)?;
     Some((ctx, range, name))
+}
+
+/// The declared range of `name` as a set of `ctx`, else the reals; `None` when it is declared
+/// complex.
+fn declared_range(
+    ctx: &symplex::context::Context,
+    name: &str,
+    settings: &EvalSettings,
+) -> Option<SetEx> {
+    match Declared::of(settings, name) {
+        Some(declared) => declared.interval(ctx),
+        // `Declared::of` returns `None` for an undeclared name and a complex one alike.
+        None => (!complex_for(settings, name)).then(|| ctx.reals()),
+    }
 }
 
 /// The set step of a joined condition its parts leave undecided: the context and range of
@@ -461,7 +471,8 @@ fn check_ne(
 /// order. A side that merely holds a list where a scalar is expected (a node the matrix pass
 /// left unevaluated) is undecided with "could not decide". Between numbers: a NaN side is
 /// undecided with [`UNDEFINED`]; with a free variable, [`decide_declared`] decides what it can
-/// prove, else "could not decide"; without one, symplex's `True`/`False` is the
+/// prove, and what holds is true only where the sides are real and defined (see [`where_real`]) —
+/// equal sides, which agree with `=`, need only be real; without one, symplex's `True`/`False` is the
 /// verdict, else equal sides decide (see [`proves_zero`]) or it is "could not decide". A side
 /// proved not real (see [`proved_not_real`]) makes the relation false whatever the other side:
 /// only real values are ordered, and the difference of the sides can lose what is not real.
@@ -491,7 +502,15 @@ fn check_order(
         return Ok(Verdict::False);
     }
     if has_free_variable(expr) {
-        return Ok(decide_declared(expr, &lhs_ex, &rhs_ex, ctx, settings));
+        let verdict = decide_declared(expr, &lhs_ex, &rhs_ex, ctx, settings);
+        if !matches!(verdict, Verdict::True) {
+            return Ok(verdict);
+        }
+        let mut conditions = conditions::of(expr);
+        if proves_zero(expr, &(lhs_ex - rhs_ex), ctx) {
+            conditions.retain(|condition| condition.kind != Kind::NonZero);
+        }
+        return Ok(where_real(&conditions, settings));
     }
     let simplified = to_ex(ctx, expr)?.simplify();
     match simplified.to_tree() {
@@ -555,6 +574,92 @@ fn decide_declared(
         of_equal_sides(head)
     } else {
         by_range(expr, settings).unwrap_or_else(undecided)
+    }
+}
+
+/// The verdict of an order that holds wherever its sides are real and defined: true when the
+/// declarations prove `conditions` for every value (see [`condition_proved`]), else what the
+/// solution sets of the ones left open give — all together when they share their one variable,
+/// so that conditions excluding each other are found, and one by one otherwise.
+fn where_real(conditions: &[Condition], settings: &EvalSettings) -> Verdict {
+    let open: Vec<&Condition> = conditions
+        .iter()
+        .filter(|condition| {
+            has_free_variable(&condition.argument) && !condition_proved(condition, settings)
+        })
+        .collect();
+    let names: BTreeSet<&str> = open
+        .iter()
+        .flat_map(|condition| free_names(&condition.argument))
+        .collect();
+    if let Some(name) = single_var(&names) {
+        return by_condition_sets(&open, name, settings);
+    }
+    let mut verdict = Verdict::True;
+    for condition in open {
+        let alone = single_var(&free_names(&condition.argument))
+            .map(|name| by_condition_sets(&[condition], name, settings));
+        match alone {
+            Some(Verdict::True) => {}
+            // The values where one condition fails settle the verdict whatever the others say.
+            Some(Verdict::False) => return Verdict::False,
+            Some(Verdict::Undecided(note)) if note != could_not_decide() => {
+                return Verdict::Undecided(note);
+            }
+            _ => verdict = Verdict::Undecided(could_not_decide()),
+        }
+    }
+    verdict
+}
+
+/// Whether the declarations prove the condition: its relation to 0 decided by
+/// [`decide_declared`]. One that does not convert is not proved.
+fn condition_proved(condition: &Condition, settings: &EvalSettings) -> bool {
+    let (argument, zero) = (&condition.argument, int(0));
+    let relation = Expr::Node(
+        condition.kind.relation_head(),
+        vec![argument.clone(), zero.clone()],
+    );
+    let Ok(ctx) = declared_context(&relation, settings) else {
+        return false;
+    };
+    let Ok(Some((lhs, rhs))) = convert_sides(argument, &zero, &ctx) else {
+        return false;
+    };
+    matches!(
+        decide_declared(&relation, &lhs, &rhs, &ctx, settings),
+        Verdict::True
+    )
+}
+
+/// The declared range of `name` against the solution sets of `conditions`, all in that one
+/// variable: true when every set holds the range, false when they leave nothing of it, and
+/// undecided otherwise — naming the variable when a set leaves out a part of the range. The
+/// context holds the request's declarations, so that `2n + 1` has no zero for an integer `n`.
+fn by_condition_sets(conditions: &[&Condition], name: &str, settings: &EvalSettings) -> Verdict {
+    let undecided = || Verdict::Undecided(could_not_decide());
+    let variable = sym(name);
+    let Ok(ctx) = declared_context(&variable, settings) else {
+        return undecided();
+    };
+    let Some(range) = declared_range(&ctx, name, settings) else {
+        return undecided();
+    };
+    let Ok((sets, skipped)) =
+        condition_sets(conditions.iter().copied(), &ctx, &ctx.symbol(name), name)
+    else {
+        return undecided();
+    };
+    if intersect_all(range.clone(), &sets).is_empty() == Some(true) {
+        return Verdict::False;
+    }
+    let held: Vec<Option<bool>> = sets.iter().map(|set| range.is_subset(set)).collect();
+    if held.contains(&Some(false)) {
+        Verdict::Undecided(depends_note(&variable))
+    } else if skipped.is_none() && held.iter().all(|held| *held == Some(true)) {
+        Verdict::True
+    } else {
+        undecided()
     }
 }
 
