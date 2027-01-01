@@ -95,6 +95,13 @@ fn an_order_whose_sides_are_real_throughout_is_true() {
             (&["x < 0"], "1/x + 1 > 1/x"),
             (&["x > 0", "y > 0"], "sqrt(x*y) + 1 > sqrt(x*y)"),
             (&["n integer"], "1/(2n + 1) + 1 > 1/(2n + 1)"),
+            // Equal sides agree with `=`, which leaves out where they are undefined.
+            (&[], "(x^2 - y^2)/(x - y) >= x + y"),
+            (&[], "(x^2 - 1)/(x - 1) <= x + 1"),
+            (
+                &["x > 0", "y > 0"],
+                "1/(sqrt(x) - sqrt(y)) >= (sqrt(x) + sqrt(y))/(x - y)",
+            ),
         ],
         "true",
     );
@@ -112,6 +119,7 @@ fn an_order_with_a_side_real_only_for_some_values_depends_on_them() {
             (&[], "acosh(x) + 1 > acosh(x)"),
             (&[], "sqrt(x) + a + 1 > sqrt(x) + a"),
             (&["x >= 0"], "ln(x) + 1 > ln(x)"),
+            (&[], "1/(sqrt(x) - sqrt(y)) >= (sqrt(x) + sqrt(y))/(x - y)"),
         ],
         "depends on x",
     );
