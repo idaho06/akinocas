@@ -212,7 +212,7 @@ fn mixed_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr
     let re = re.simplify();
     let im = im.simplify();
     if im.is_zero() != Some(true)
-        && let Some(re_value) = re.as_rational()
+        && let Some(re_value) = crate::num::rational(&re)
     {
         return rational_and_decimal_imag(&re_value, &im, digits);
     }

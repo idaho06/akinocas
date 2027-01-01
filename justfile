@@ -61,7 +61,7 @@ run:
 # Everything CI runs
 ci: fmt-check lint test deny
 
-# Everything to run before tagging a release; then `just appimage` on Linux and `just package` on Windows
+# Everything to run before tagging a release; then `just appimage` on Linux and `just package-signed` on Windows
 release-check: ci doc release
 
 # Build API docs
@@ -94,6 +94,16 @@ release:
 [windows]
 package: release notices
     & "{{iscc}}" /Q "/DAppVersion={{app_version}}" "/DSrc={{justfile_directory()}}" packaging/windows/akinocas.iss
+
+# The same installer, signed (Windows; also needs the Windows SDK's signtool and ACAS_SIGN_THUMBPRINT)
+[windows]
+package-signed: sign-check release notices
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging/windows/sign.ps1 -Version "{{app_version}}" -Iscc "{{iscc}}"
+
+# Fail early when the signing certificate or signtool is missing
+[windows]
+sign-check:
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging/windows/sign.ps1 -CheckOnly
 
 # The Linux AppImage, target/package/akinocas-<version>-x86_64.AppImage (Linux; needs Docker and cargo-about; builds on Debian 11 so it runs on older distributions)
 [linux]

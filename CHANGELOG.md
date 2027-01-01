@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `symplex` is updated to 0.66.0. More definite integrals have a value: `1/(x^2 + a*x + b)` and its
+  relatives with `a, b > 0` answer a `piecewise` with a value for each case, and
+  `(a^2 - x^2)^(3/2)` over `[0, a]` and `ln(x^2 - 1)` over `[0, 2]` are answered.
+- The areas of circle arcs with a radius declared positive, such as `int(sqrt(a^2 - x^2), x, 0, a)`,
+  answer without the "F(b) - F(a)" warning.
+- A definite integral whose value is undefined for some value of a parameter warns where it holds:
+  `int(sqrt(x^2 + a^2), x, 0, 1)` says "holds only where a /= 0".
+
+### Fixed
+
+- Roots and interval ends with logarithms that cancel are written as numbers:
+  `2^(x^2 - 6x - 5/2) = 16 sqrt(2)` gives `x = 7` and `x = -1`.
+- `2^(x^2 - 6x - 5/2) > 16 sqrt(2)` is solved; it ran out of time.
+
 ## 1.5.0 — 2027-01-01
 
 ### Added

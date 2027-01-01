@@ -14,8 +14,10 @@ acas-engine = { path = "../acas-engine" }
 acas-i18n = { path = "../acas-i18n", features = ["serde"] }
 acas-expr = { path = "../acas-expr" }
 num-bigint = "0.4.8"
+num-integer = "0.1.46"
 num-rational = "0.4.2"
-symplex = "=0.65.0"
+num-traits = "0.2.19"
+symplex = "=0.66.0"
 thiserror = "2.0.27"
 
 [dev-dependencies]

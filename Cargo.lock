@@ -179,7 +179,9 @@ dependencies = [
  "acas-plot",
  "insta",
  "num-bigint",
+ "num-integer",
  "num-rational",
+ "num-traits",
  "serde_json",
  "symplex",
  "thiserror 2.0.27",
@@ -4171,16 +4173,14 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "symplex"
-version = "0.65.0"
+version = "0.66.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0cc8a778f23859310e810dcc40bfd47b64bbddd7df99584d460b418e915a47f"
+checksum = "b2a686136b9da02151cbc4c2a8ed53324d1e7c62d42d1d9c8250ac5259fdc731"
 dependencies = [
  "astro-float",
  "bitflags 2.13.3",
  "num-bigint",
- "num-complex",
  "num-integer",
- "num-rational",
  "num-traits",
  "parking_lot",
  "rustc-hash 2.1.5",

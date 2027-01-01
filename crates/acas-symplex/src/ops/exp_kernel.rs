@@ -6,8 +6,8 @@
 use acas_expr::build::{mul, pow, sym};
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
+use num_integer::Integer;
 use num_rational::BigRational;
-use symplex::num_integer::Integer;
 
 use super::calculus::fresh_name;
 use super::simplify::{numeric_value, rational_literal};

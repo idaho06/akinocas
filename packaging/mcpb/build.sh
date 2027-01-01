@@ -12,7 +12,7 @@ windows_bin=target/package/akinocas.exe
 notices=target/THIRD-PARTY-NOTICES.html
 
 [ -f "$linux_bin" ] || { echo "error: $linux_bin is missing; run 'just appimage' to build it" >&2; exit 1; }
-[ -f "$windows_bin" ] || { echo "error: $windows_bin is missing; copy target\\release\\acas-app.exe there, built by 'just release' on Windows" >&2; exit 1; }
+[ -f "$windows_bin" ] || { echo "error: $windows_bin is missing; copy it there from the Windows checkout, where 'just package-signed' writes it" >&2; exit 1; }
 [ -f "$notices" ] || { echo "error: $notices is missing; run 'just notices' to generate it" >&2; exit 1; }
 
 stage=target/mcpb

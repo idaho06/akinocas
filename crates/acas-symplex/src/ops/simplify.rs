@@ -67,7 +67,7 @@ pub(crate) fn simplify_collect(
     settings: &EvalSettings,
 ) -> Result<(Expr, Vec<Text>), EngineError> {
     let mut warnings = Vec::new();
-    let walked = walk(expr, settings, &mut warnings)?;
+    let walked = walk(expr, &[], settings, &mut warnings)?;
     let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
     let not_real = super::calculus::integrand_not_real_warning();
     if warnings.iter().any(|w| w.as_str() == not_real.as_str()) && !is_complex(&result, settings) {
@@ -155,32 +155,34 @@ pub(crate) fn joined_options(warnings: impl IntoIterator<Item = Option<Text>>) -
     joined_warnings(&warnings.into_iter().flatten().collect::<Vec<_>>())
 }
 
-/// Walks `expr` bottom-up (children first), running on every node the calculus pass, then —
-/// for a binder node — the integer evaluation of its value, then the matrix pass, then the
-/// integer pass. The calculus pass collects its warnings in `warnings`. A sum/product whose
-/// body holds a generic matrix call over the index is decided before the walk descends into
-/// the body, which would evaluate the call once for general index values (see
-/// [`super::calculus::index_call`]).
+/// Walks `expr` bottom-up (children first; `bound` names the variables of the binders around it),
+/// running on every node the calculus pass, then — for a binder node — the integer evaluation of
+/// its value, then the matrix pass, then the integer pass. The calculus pass collects its
+/// warnings in `warnings`. A sum/product whose body holds a generic matrix call over the index is
+/// decided before the walk descends into the body, which would evaluate the call once for general
+/// index values (see [`super::calculus::index_call`]).
 fn walk(
     expr: &Expr,
+    bound: &[Name],
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     if let Some(decided) = super::calculus::index_call(expr, settings) {
-        return decide(expr, decided, settings, warnings);
+        return decide(expr, decided, bound, settings, warnings);
     }
     let Expr::Node(head, children) = expr else {
         return Ok(expr.clone());
     };
+    let inside = super::calculus::bound_inside(expr, bound);
     let children = children
         .iter()
-        .map(|child| walk(child, settings, warnings))
+        .map(|child| walk(child, &inside, settings, warnings))
         .collect::<Result<Vec<_>, _>>()?;
     let walked = Expr::Node(head.clone(), children);
     if let Some(decided) = super::calculus::waiting_binder(expr, &walked, settings, warnings)? {
-        return decide(expr, decided, settings, warnings);
+        return decide(expr, decided, bound, settings, warnings);
     }
-    passes(walked, head.is_binder(), settings, warnings)
+    passes(walked, head.is_binder(), bound, settings, warnings)
 }
 
 /// The value of a binder node `expr` that [`walk`] does not evaluate as a whole: the node as
@@ -188,11 +190,12 @@ fn walk(
 fn decide(
     expr: &Expr,
     decided: IndexCall,
+    bound: &[Name],
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
-    match decided.combine(|term| walk(term, settings, warnings))? {
-        Some(combined) => passes(combined, true, settings, warnings),
+    match decided.combine(|term| walk(term, bound, settings, warnings))? {
+        Some(combined) => passes(combined, true, bound, settings, warnings),
         None => Ok(expr.clone()),
     }
 }
@@ -204,10 +207,11 @@ fn decide(
 fn passes(
     node: Expr,
     binder: bool,
+    bound: &[Name],
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
-    let node = super::calculus::eval(node, settings, warnings)?;
+    let node = super::calculus::eval(node, bound, settings, warnings)?;
     let node = if binder {
         super::integers::evaluate(&node, settings).unwrap_or(node)
     } else {
@@ -445,7 +449,7 @@ pub(crate) fn real_value(node: &Expr, exp: &BigRational) -> Result<Expr, EngineE
     let root = base_ex.real_root(index).map_err(math)?;
     // `(real_root)^p` as a tree, so a large numerator `p` needs no i64.
     let power = ExprTree::Pow {
-        base: Box::new(root.to_tree()),
+        base: Box::new(root.to_tree().map_err(math)?),
         exp: Box::new(ExprTree::Num {
             numer: exp.numer().to_string(),
             denom: "1".to_owned(),

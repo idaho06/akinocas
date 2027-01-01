@@ -26,8 +26,8 @@ use std::borrow::Cow;
 use acas_engine::EvalSettings;
 use acas_expr::{Expr, Head};
 use num_bigint::{BigInt, Sign};
+use num_integer::Integer;
 use num_rational::BigRational;
-use symplex::num_integer::Integer;
 
 use super::lists::reduce_number;
 use super::simplify::rational_literal;

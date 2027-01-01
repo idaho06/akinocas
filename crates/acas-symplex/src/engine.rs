@@ -293,6 +293,10 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             !output.results.is_empty(),
         ));
     }
+    // A Check says where it holds in its note, which its integrals' warnings may only repeat.
+    if let Some(note) = &output.note {
+        warnings.retain(|warning| warning.as_str() != note.as_str());
+    }
     if !warnings.is_empty() {
         output.warning = ops::simplify::joined_warnings(&warnings);
     }
@@ -363,7 +367,7 @@ fn holds_where_text(conditions: String) -> Text {
 
 /// The warning naming where an answer holds: each of `values` once, in the session's angle
 /// unit, must not vanish. `None` when there is none.
-fn format_holds_where(
+pub(crate) fn format_holds_where(
     values: Vec<Expr>,
     rescaled: &BTreeSet<String>,
     radian: Option<&EvalSettings>,
@@ -713,6 +717,21 @@ fn refuse_absent_unknown(asked: &Expr, op: &EngineOp, plan: &OpPlan) -> Result<(
     ops::solve::refuse_absent_unknown(asked, op.expr(), vars)
 }
 
+/// The unknowns of a solving operation: the ones it names, or else every free variable of its
+/// expression, among which it chooses. None for any other operation.
+fn unknown_names(op: &EngineOp) -> Vec<Name> {
+    let named = match op {
+        EngineOp::Solve { vars, .. } => vars.clone(),
+        EngineOp::SolveGeneral { var, .. } => var.iter().cloned().collect(),
+        _ => return Vec::new(),
+    };
+    if named.is_empty() {
+        acas_expr::free_variables(op.expr()).into_iter().collect()
+    } else {
+        named
+    }
+}
+
 /// The operation with the lists, matrices and integrals of its expressions evaluated (see
 /// [`ops::evaluate_operands`]), as the plan's operand pass decides: the matrix arithmetic
 /// alone, or the `vector` lists first and then the calculus, whose warnings go to `warnings`.
@@ -722,17 +741,18 @@ fn evaluate_operands(
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<EngineOp, EngineError> {
+    let unknowns = unknown_names(&op);
     match plan.operand_pass {
         OperandPass::None => {}
         OperandPass::Matrix => {
             for expr in op.exprs_mut() {
-                *expr = ops::evaluate_operands(expr, settings, None)?;
+                *expr = ops::evaluate_operands(expr, &unknowns, settings, None)?;
             }
         }
         OperandPass::Full => {
             for expr in op.exprs_mut() {
                 let listed = ops::lists::evaluate_generators(expr, settings, warnings)?;
-                *expr = ops::evaluate_operands(&listed, settings, Some(warnings))?;
+                *expr = ops::evaluate_operands(&listed, &unknowns, settings, Some(warnings))?;
             }
         }
     }

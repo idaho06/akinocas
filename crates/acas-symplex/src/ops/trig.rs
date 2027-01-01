@@ -227,7 +227,7 @@ fn odd_function(name: &str) -> bool {
 fn call_value(ctx: &Context, call: &Expr) -> Option<Expr> {
     let tree = to_tree(call).ok()?;
     let value = ctx.from_tree(&tree).simplify();
-    from_tree(&value.to_tree()).ok()
+    from_tree(&value.to_tree().ok()?).ok()
 }
 
 /// The number of nodes of the tree: every leaf and every node counts one.
@@ -441,7 +441,7 @@ fn evaluated_call(ctx: &Context, call: &Expr) -> Option<Expr> {
     let arg = special_angle(call)?;
     let tree = to_tree(call).ok()?;
     let value = ctx.from_tree(&tree).eval().simplify();
-    let value = from_tree(&value.to_tree()).ok()?;
+    let value = from_tree(&value.to_tree().ok()?).ok()?;
     if angle_call_of(&value, arg) {
         return None;
     }

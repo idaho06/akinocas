@@ -218,8 +218,8 @@ fn constant_factor_gt_one(g: &Ex) -> bool {
     let Some(q) = g.as_rational() else {
         return false;
     };
-    // |numerator| > denominator, without pulling in a trait: `magnitude` is the BigUint.
-    q.numer().magnitude() > q.denom().magnitude()
+    // |numerator| > denominator.
+    q.numer().abs() > q.denom().abs()
 }
 
 /// Pulls the common non-numeric factor of a cancelled fraction's numerator out in our AST —

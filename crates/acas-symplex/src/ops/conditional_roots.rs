@@ -96,7 +96,7 @@ pub(crate) fn answer(
 /// unknown; `None` otherwise, which means the equation is not solved.
 fn read_members(equation_ex: &Ex, var: &Ex, unknown: &str, ctx: &Context) -> Option<Vec<Member>> {
     let set = equation_ex.solve_as_set(var);
-    let found = members(&set.to_tree(), ctx)?;
+    let found = members(&set.to_tree().ok()?, ctx)?;
     // A condition that mentions the unknown, or a root that cannot be written as input,
     // means the equation is not solved.
     for member in &found {

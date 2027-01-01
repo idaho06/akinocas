@@ -1,14 +1,17 @@
-//! The optional Simplify passes that trade a form for a shorter equal one: an `asin`/`acos` of
-//! a constant against a matching `atan`, and `sign(u)` against `abs(u)` of the same real `u`.
-//! [`applies`] tells from the input alone whether there is a call to look for.
+//! Passes that trade a form for a shorter equal one. The optional Simplify passes write an
+//! `asin`/`acos` of a constant against a matching `atan`, and `sign(u)` against `abs(u)` of the
+//! same real `u`; [`applies`] tells from the input alone whether there is a call to look for.
+//! [`presented_root`] serves the roots of an equation.
 
+use acas_engine::EngineError;
 use acas_expr::build::{add, div, func, int, neg, pow, sym};
 use acas_expr::{Expr, Head, substitute};
 use symplex::context::Context;
 use symplex::prelude::Ex;
 use symplex::tree::ExprTree;
 
-use crate::context::{free_names, from_ex, to_ex};
+use super::log_constants::present_value;
+use crate::context::{free_names, from_ex, new_context, to_ex};
 
 /// The calls each rewrite looks for, collected in one walk over the tree.
 #[derive(Default)]
@@ -132,6 +135,46 @@ pub(crate) fn shorter_forms(ex: &Ex, ctx: &Context) -> Option<Ex> {
     (simplified.count_ops() < ex.count_ops()).then_some(simplified)
 }
 
+/// A root or an interval end converted back and presented, with the logarithms that cancel taken
+/// out: `sqrt(64*ln(2)/ln(2))/2` is `4`. The roots of an equation in an exponent hold such
+/// quotients.
+pub(crate) fn presented_root(value: &Ex) -> Result<Expr, EngineError> {
+    Ok(cancelled_logarithms(present_value(from_ex(value)?)))
+}
+
+/// A presented constant `value` rebuilt in symplex, which cancels equal factors without merging
+/// logarithms; the rebuilt form is kept only when it holds fewer of them, and any other value as
+/// it is. A value with a symbol is left alone: its form can carry a condition of the root.
+fn cancelled_logarithms(value: Expr) -> Expr {
+    if calls(&value, "ln") == 0 || !free_names(&value).is_empty() {
+        return value;
+    }
+    let ctx = new_context();
+    match to_ex(&ctx, &value).and_then(|ex| from_ex(&ex)) {
+        Ok(rebuilt) => {
+            let rebuilt = present_value(rebuilt);
+            if calls(&rebuilt, "ln") < calls(&value, "ln") {
+                rebuilt
+            } else {
+                value
+            }
+        }
+        Err(_) => value,
+    }
+}
+
+/// The number of calls of the function `name` in `expr`.
+pub(crate) fn calls(expr: &Expr, name: &str) -> usize {
+    let Expr::Node(head, children) = expr else {
+        return 0;
+    };
+    let own = usize::from(matches!(head, Head::Fn(found) if found.as_str() == name));
+    own + children
+        .iter()
+        .map(|child| calls(child, name))
+        .sum::<usize>()
+}
+
 /// Whether `|c| < 1` is proved for the constant `c`: `c` is real and the evaluated comparison
 /// of its absolute value with 1 is true.
 fn abs_below_one(c: &Ex, ctx: &Context) -> bool {
@@ -139,5 +182,5 @@ fn abs_below_one(c: &Ex, ctx: &Context) -> bool {
         return false;
     }
     let comparison = c.abs().lt(&ctx.int(1)).eval();
-    matches!(comparison.to_tree(), ExprTree::BoolTrue)
+    matches!(comparison.to_tree(), Ok(ExprTree::BoolTrue))
 }

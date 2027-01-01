@@ -8,7 +8,7 @@ survey shows what AkinoCAS can do and what changes from one version to the next.
 
 ## Results
 
-AkinoCAS 1.5.0, with `symplex` 0.65.0, answers **191 of 393 problems (49%)**: 168 as typed and 23
+The AkinoCAS development version after 1.5.0, with `symplex` 0.66.0, answers **191 of 393 problems (49%)**: 168 as typed and 23
 after rewording.
 
 | Section | Problems | Pass | Reworded | Partly | Unevaluated | Error | Wrong | Missing |

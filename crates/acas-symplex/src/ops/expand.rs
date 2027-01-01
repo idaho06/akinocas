@@ -61,7 +61,7 @@ fn expand_one(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Result<Exp
         }
         None => ex.expand().to_tree(),
     };
-    let expanded = from_tree(&out)?;
+    let expanded = from_tree(&out.map_err(crate::context::math)?)?;
     // The engine leaves a large power of a product standing in a term; its factors' powers can
     // then fold and combine with other terms.
     let distributed = distribute_powers(&expanded);

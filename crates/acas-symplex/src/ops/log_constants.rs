@@ -12,8 +12,8 @@ use acas_engine::EvalSettings;
 use acas_expr::build::{add, div, func, neg};
 use acas_expr::{Expr, Head, print_canonical};
 use num_bigint::{BigInt, Sign};
+use num_integer::Integer;
 use num_rational::BigRational;
-use symplex::num_integer::Integer;
 
 use super::simplify::{numeric_value, rational_literal};
 use crate::context::{free_names, from_ex, new_context, to_ex, to_radians};

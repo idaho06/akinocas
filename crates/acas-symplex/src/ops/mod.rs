@@ -23,9 +23,10 @@
 //! [`inequality_system`], which solves a system of relations —
 //! in one unknown piece by piece, in several unknowns with the corner points of the region
 //! (see [`region`]), over the exact linear constraints of [`linear`], which [`optimize`]
-//! optimizes over too. [`shorter_forms`] holds the optional Simplify passes that trade a form
-//! for a shorter equal one: an `asin`/`acos` of a constant against a matching `atan`, and
-//! `sign(u)` against `abs(u)` of the same real `u`.
+//! optimizes over too. [`shorter_forms`] holds the passes that trade a form for a shorter equal
+//! one: the optional Simplify passes, an `asin`/`acos` of a constant against a matching `atan` and
+//! `sign(u)` against `abs(u)` of the same real `u`, and the presented form of the roots of an
+//! equation.
 
 pub(crate) mod angle_scale;
 pub(crate) mod approximate;
@@ -68,7 +69,7 @@ pub(crate) mod tidy_conditions;
 pub(crate) mod trig;
 
 use acas_engine::{EngineError, EvalSettings};
-use acas_expr::{Expr, Head};
+use acas_expr::{Expr, Head, Name};
 use acas_i18n::Text;
 
 /// `expr` with the value of every node the engine's tree cannot hold, children first: the matrix
@@ -76,50 +77,56 @@ use acas_i18n::Text;
 /// warnings there. Scalar parts keep their form: nothing is simplified, since cancelling a
 /// factor changes the solutions of an equation. A sum/product whose body holds a generic matrix
 /// call over the index is decided before the walk descends into the body, which would evaluate
-/// the call once for general index values (see [`calculus::index_call`]).
+/// the call once for general index values (see [`calculus::index_call`]). `bound` names the
+/// variables whose values the operation is not to speak of, such as the unknowns of a solve.
 pub(crate) fn evaluate_operands(
     expr: &Expr,
+    bound: &[Name],
     settings: &EvalSettings,
     mut calculus: Option<&mut Vec<Text>>,
 ) -> Result<Expr, EngineError> {
     fn go(
         expr: &Expr,
+        bound: &[Name],
         settings: &EvalSettings,
         calculus: &mut Option<&mut Vec<Text>>,
     ) -> Result<Expr, EngineError> {
         if let Some(decided) = calculus::index_call(expr, settings) {
-            return decide(expr, decided, settings, calculus);
+            return decide(expr, decided, bound, settings, calculus);
         }
         let Expr::Node(head, children) = expr else {
             return Ok(expr.clone());
         };
+        let inside = calculus::bound_inside(expr, bound);
         let children = children
             .iter()
-            .map(|child| go(child, settings, calculus))
+            .map(|child| go(child, &inside, settings, calculus))
             .collect::<Result<Vec<_>, _>>()?;
         let walked = Expr::Node(head.clone(), children);
         let mut unused = Vec::new();
         let warnings = calculus.as_deref_mut().unwrap_or(&mut unused);
         match calculus::waiting_binder(expr, &walked, settings, warnings)? {
-            Some(decided) => decide(expr, decided, settings, calculus),
-            None => passes(walked, settings, calculus),
+            Some(decided) => decide(expr, decided, bound, settings, calculus),
+            None => passes(walked, bound, settings, calculus),
         }
     }
 
     fn decide(
         expr: &Expr,
         decided: calculus::IndexCall,
+        bound: &[Name],
         settings: &EvalSettings,
         calculus: &mut Option<&mut Vec<Text>>,
     ) -> Result<Expr, EngineError> {
-        match decided.combine(|term| go(term, settings, calculus))? {
-            Some(combined) => passes(combined, settings, calculus),
+        match decided.combine(|term| go(term, bound, settings, calculus))? {
+            Some(combined) => passes(combined, bound, settings, calculus),
             None => Ok(expr.clone()),
         }
     }
 
     fn passes(
         node: Expr,
+        bound: &[Name],
         settings: &EvalSettings,
         calculus: &mut Option<&mut Vec<Text>>,
     ) -> Result<Expr, EngineError> {
@@ -128,13 +135,13 @@ pub(crate) fn evaluate_operands(
             return Ok(node);
         };
         let node = match calculus.as_deref_mut() {
-            Some(warnings) => calculus::eval(node, settings, warnings)?,
+            Some(warnings) => calculus::eval(node, bound, settings, warnings)?,
             None => node,
         };
         matrix::eval(node, settings)
     }
 
-    go(expr, settings, &mut calculus)
+    go(expr, bound, settings, &mut calculus)
 }
 
 /// The paired entries of two vectors of one length, or the paired cells, row by row, of two

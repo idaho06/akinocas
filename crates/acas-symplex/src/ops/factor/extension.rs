@@ -93,7 +93,7 @@ fn split_part(
         // The extension failed: the input comes back (an echo).
         return Ok(None);
     }
-    let res_tree = res.to_tree();
+    let res_tree = res.to_tree().map_err(crate::context::math)?;
     // Split the result into its factors: the numbers join the content, every other factor is
     // made monic by dividing out its leading coefficient in the variable.
     let factor_trees: Vec<&ExprTree> = match &res_tree {
