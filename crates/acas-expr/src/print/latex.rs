@@ -473,21 +473,18 @@ fn write_indexed(
 /// Appends a user call or an opaque node: the name, with its subscripts as a symbol's, then
 /// the parenthesised arguments.
 fn write_call(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
-    let (base, subscript) = match name.split_once('_') {
-        Some((base, subscript)) => (base, Some(subscript)),
-        None => (name, None),
-    };
-    // A word as a function name is an operator, where a word as a symbol is `\mathrm`.
-    if base.chars().count() == 1 || GREEK_NAMES.contains(&base) {
-        write_name_part(base, out);
-    } else {
-        write_operatorname(base, out);
-    }
-    if let Some(subscript) = subscript {
-        out.push_str("_{");
-        write_subscripted(subscript, out, write_name_part);
-        out.push('}');
-    }
+    let mut is_base = true;
+    write_subscripted(name, out, |part, out| {
+        // A word as a function name is an operator, where a word as a symbol is `\mathrm`.
+        let operator = std::mem::take(&mut is_base)
+            && part.chars().count() > 1
+            && !GREEK_NAMES.contains(&part);
+        if operator {
+            write_operatorname(part, out);
+        } else {
+            write_name_part(part, out);
+        }
+    });
     write_paren_args(style, args, in_exp, out);
 }
 
