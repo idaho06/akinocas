@@ -48,6 +48,8 @@
 
 ### Fixed
 
+- The LaTeX, MathML and LibreOffice forms of a name ending in `_`, such as the index of the
+  library's `fourier`, no longer hold an empty subscript, which broke the formula in LibreOffice.
 - `Ctrl+C` copies the highlighted entry in the window: the key did not reach the application.
 - A root in a denominator written as a power, such as `x^(-1/2)`, needs `x /= 0`: `solve` warns of it
   when `x` is a parameter.
