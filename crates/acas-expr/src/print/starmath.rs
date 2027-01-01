@@ -5,8 +5,8 @@
 
 use super::{
     IntervalPrint, Level, SumTerm, declaration_parts, factor_level, interval_print, is_frac,
-    is_int_one, is_negative_literal, leading_minus, level_of as base_level_of, piecewise_cases,
-    product_needs_dot, sum_term, write_decimal_point,
+    is_int_one, is_negative_literal, is_trailing_deg, leading_minus, level_of as base_level_of,
+    piecewise_cases, product_needs_dot, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::{GREEK_LETTERS, constant_letter, is_piecewise_function, is_solve_function};
@@ -288,20 +288,27 @@ fn write_after_minus(style: &NumberStyle, u: &Expr, in_exp: bool, out: &mut Stri
 
 /// Appends a `Mul`: the first factor at product level (a leading `Neg` stays bare), the
 /// rest at power level, separated by one space — or ` cdot ` when [`product_needs_dot`]
-/// says the separator is a visible one. Levels as in [`factor_level`].
+/// says the separator is a visible one. A trailing `deg` is the degree sign, with no separator.
+/// Levels as in [`factor_level`].
 fn write_product(style: &NumberStyle, factors: &[Expr], in_exp: bool, out: &mut String) {
     let mut prev_numeric = false;
     for (i, factor) in factors.iter().enumerate() {
         let mut text = String::new();
-        if in_exp && is_frac(factor) {
+        let degree_sign = is_trailing_deg(factors, i);
+        if degree_sign {
+            text.push('°');
+        } else if in_exp && is_frac(factor) {
             // An inline `a / b` factor is bracketed, so `(a / b) c` cannot read as
             // `a / (b c)`.
             write_wrapped(style, factor, in_exp, &mut text);
         } else {
             write_loose(style, factor, factor_level(i, factor), in_exp, &mut text);
         }
-        let numeric = text.starts_with(|c: char| c.is_ascii_digit());
-        if i > 0 {
+        // A number in a base above ten may be quoted.
+        let numeric = text
+            .trim_start_matches('"')
+            .starts_with(|c: char| c.is_ascii_digit());
+        if i > 0 && !degree_sign {
             let sep = if product_needs_dot(&factors[i - 1], factor, numeric, prev_numeric, in_exp) {
                 " cdot "
             } else {
