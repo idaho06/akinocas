@@ -8,10 +8,8 @@ use common::*;
 use acas_commands::Mode;
 use eframe::egui::{Event, Key, Modifiers, OutputCommand};
 
-/// Sends `Copy` and returns the texts put on the clipboard by the frame that handles it.
-fn copy(h: &mut App) -> Vec<String> {
-    h.event(Event::Copy);
-    h.step();
+/// The texts the last frame put on the clipboard.
+fn copied(h: &App) -> Vec<String> {
     h.output()
         .platform_output
         .commands
@@ -21,6 +19,13 @@ fn copy(h: &mut App) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+/// Sends `Copy` and returns the texts put on the clipboard by the frame that handles it.
+fn copy(h: &mut App) -> Vec<String> {
+    h.event(Event::Copy);
+    h.step();
+    copied(h)
 }
 
 #[test]
@@ -40,21 +45,6 @@ fn copy_in_the_author_line_copies_its_selected_text() {
     assert_eq!(copy(&mut h), ["a+b"]);
 }
 
-/// The texts put on the clipboard by the frame that handles a press of `key`.
-fn copied_on_press(h: &mut App, key: Key) -> Vec<String> {
-    h.key_down(key);
-    h.step();
-    h.output()
-        .platform_output
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            OutputCommand::CopyText(text) => Some(text.clone()),
-            _ => None,
-        })
-        .collect()
-}
-
 #[test]
 fn a_copy_as_format_is_picked_from_the_submenu() {
     // Alt+E, O focuses Copy as, → opens its submenu, M picks MathML.
@@ -63,7 +53,10 @@ fn a_copy_as_format_is_picked_from_the_submenu() {
     alt_letter(&mut h, 'e');
     letter(&mut h, 'o');
     press(&mut h, Key::ArrowRight);
-    let copied = copied_on_press(&mut h, Key::M);
+    // The pick's frame, before any other, holds the clipboard text.
+    h.key_down(Key::M);
+    h.step();
+    let copied = copied(&h);
     assert_eq!(copied.len(), 1, "{copied:?}");
     assert!(copied[0].starts_with("<math"), "{copied:?}");
 }

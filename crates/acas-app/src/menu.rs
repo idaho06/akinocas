@@ -453,11 +453,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                         if item.values.is_empty() {
                             let mut button =
                                 egui::Button::new(mnemonic_job(&item.label, item.mnemonic, ui));
-                            // The item's active key next to its label;
-                            // the menu commands' keys are those of Home.
-                            if let Some(text) = shortcut_text(&self.keymap, item.command.as_str()) {
-                                button = button.shortcut_text(text);
-                            }
+                            button = with_shortcut(button, &self.keymap, item.command.as_str());
                             let response = ui.add_enabled(
                                 self.registry
                                     .is_enabled(item.command.as_str(), self.state.return_mode),
@@ -482,10 +478,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
                                             let letter = value_letter(label, &mut used);
                                             let mut button =
                                                 egui::Button::new(mnemonic_job(label, letter, ui));
-                                            if let MenuValue::Command(id) = value
-                                                && let Some(text) = shortcut_text(&self.keymap, id)
-                                            {
-                                                button = button.shortcut_text(text);
+                                            if let MenuValue::Command(id) = value {
+                                                button = with_shortcut(button, &self.keymap, id);
                                             }
                                             if ui
                                                 .add_enabled(self.value_enabled(value), button)
@@ -595,6 +589,14 @@ fn value_letter(label: &str, used: &mut Vec<char>) -> char {
         .unwrap_or('_');
     used.push(letter);
     letter
+}
+
+/// `button` with the command's active key next to its label, when it has one.
+fn with_shortcut<'a>(button: egui::Button<'a>, keymap: &KeyMap, id: &str) -> egui::Button<'a> {
+    match shortcut_text(keymap, id) {
+        Some(text) => button.shortcut_text(text),
+        None => button,
+    }
 }
 
 /// The text of the command's active key sequence in Home mode, shown next to the command's

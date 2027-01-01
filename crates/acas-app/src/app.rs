@@ -14,9 +14,8 @@ use std::time::Duration;
 use acas_commands::export::PlotFormat;
 use acas_commands::localize;
 use acas_commands::{
-    Action, AppState, CommandId, CopyFormat, DemoStatus, Effect, FilePurpose, FormField, Lang,
-    McpReply, McpRequest, McpRequestKind, Menu, MessageKind, Mode, Preferences, Registry, ReplyTx,
-    Theme,
+    Action, AppState, CommandId, DemoStatus, Effect, FilePurpose, FormField, Lang, McpReply,
+    McpRequest, McpRequestKind, Menu, MessageKind, Mode, Preferences, Registry, ReplyTx, Theme,
 };
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
@@ -69,8 +68,6 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The menu bar's data in the registry's language, rebuilt with it on a change of language or copy
     /// format, and cloned (an `Rc`) into each frame's keyboard layer and menu bar.
     menus: Rc<[Menu]>,
-    /// The copy format the cached menus name.
-    menus_format: CopyFormat,
     /// The transient key state (acas-keys): the pending prefix, the text swallow, Alt alone.
     machine: KeyMachine,
     /// Whether the action being dispatched is the key machine's own command (see
@@ -228,8 +225,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let registry = Registry::builtin().restricted_to(&SymplexEngine::new().capabilities());
         let keymap = KeyMap::defaults(&registry);
         let state = AppState::new();
-        let menus_format = state.prefs.copy_format;
-        let menus: Rc<[Menu]> = registry.menus_with(menus_format).into();
+        let menus: Rc<[Menu]> = registry.menus_with(state.prefs.copy_format).into();
         let seen_replacements = state.session.replacements();
         Ok(Self {
             font: LoadedFont::new(MathFont::default())?,
@@ -238,7 +234,6 @@ impl<E: Engine + 'static> AkinoApp<E> {
             registry,
             keymap,
             menus,
-            menus_format,
             machine: KeyMachine::new(),
             from_keys: false,
             scrolled_to: ScrolledTo::new(),
@@ -307,22 +302,15 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self
     }
 
-    /// Sets the registry's language and rebuilds the cached menus when the state's language or
-    /// its copy format changed — a loaded, saved or reset preference changes either, and the
-    /// system locale the language. The key map reads only ids, modes and keys, so it stays.
+    /// Sets the registry's language and rebuilds the cached menus — a loaded, saved or reset
+    /// preference changes the language or the copy format they name, and the system locale the
+    /// language. The key map reads only ids, modes and keys, so it stays.
     fn refresh_menus(&mut self) {
-        let lang = self.state.lang();
-        if self.registry.lang() == lang && self.menus_format == self.state.prefs.copy_format {
-            return;
-        }
-        self.registry.set_lang(lang);
-        self.build_menus();
-    }
-
-    /// Builds the cached menus from the registry and the preferred copy format.
-    fn build_menus(&mut self) {
-        self.menus_format = self.state.prefs.copy_format;
-        self.menus = self.registry.menus_with(self.menus_format).into();
+        self.registry.set_lang(self.state.lang());
+        self.menus = self
+            .registry
+            .menus_with(self.state.prefs.copy_format)
+            .into();
     }
 
     /// Applies the preferences' math font: the
@@ -366,7 +354,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// menus built from it.
     pub fn with_unavailable(mut self, ids: &[&str]) -> Self {
         self.registry = self.registry.with_unavailable(ids);
-        self.build_menus();
+        self.refresh_menus();
         self
     }
 
@@ -706,10 +694,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
             && events.iter().any(|event| {
                 matches!(
                     event,
-                    egui::Event::Key { .. }
-                        | egui::Event::Copy
-                        | egui::Event::PointerButton { .. }
-                        | egui::Event::MouseWheel { .. }
+                    egui::Event::PointerButton { .. } | egui::Event::MouseWheel { .. }
+                ) || matches!(
+                    crate::input::key_event(event),
+                    Some(KeyEvent::Press { .. } | KeyEvent::Release { .. })
                 )
             })
         {
