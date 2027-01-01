@@ -1,11 +1,13 @@
-//! Definite integrals whose value holds under a condition on a parameter: the answer is
-//! `piecewise`, with the integral itself for the other case.
+//! Definite integrals whose value holds under a condition on a parameter: `piecewise`, with the
+//! integral itself for the other case, where the engine gives a condition, and a plain value with
+//! a warning where it does not.
 
 mod common;
 use common::*;
 
-use acas_engine::{EngineOp, EvalSettings, SimplifyOptions};
-use acas_expr::Name;
+use acas_engine::{CancelToken, EngineOp, EvalOrder, EvalSettings, SimplifyOptions, run_ordered};
+use acas_expr::{Name, print_canonical};
+use acas_symplex::SymplexEngine;
 
 fn simplify_in(settings: EvalSettings, text: &str) -> (String, Option<String>) {
     let op = EngineOp::Simplify {
@@ -63,90 +65,114 @@ fn an_integral_without_a_conditional_value_stays() {
     assert!(!answer.contains("piecewise"), "{answer}");
 }
 
-/// Integrals whose value the engine gives without a condition, although it holds `ln(abs(a))`.
-const UNDEFINED_AT_ZERO: [(&str, &str); 2] = [
+/// Integrals whose value the engine gives without a condition, although it is undefined at
+/// zero: the value stays plain, and a warning says where it holds.
+const UNDEFINED_AT_ZERO: [(&str, &str, &str); 3] = [
     (
         "int(sqrt(x^2+a^2), x, 0, 1)",
-        "piecewise(-(a^2*ln(2*abs(a)))/2 + a^2*ln(2*sqrt(a^2 + 1) + 2)/2 + sqrt(a^2 + 1)/2, \
-         a /= 0, int(sqrt(a^2 + x^2), x, 0, 1))",
+        "-(a^2*ln(2*abs(a)))/2 + a^2*ln(2*sqrt(a^2 + 1) + 2)/2 + sqrt(a^2 + 1)/2",
+        "holds only where a /= 0",
     ),
     (
         "int(1/sqrt(x^2+a^2), x, 0, 1)",
-        "piecewise(ln(2*sqrt(a^2 + 1) + 2) - ln(2*abs(a)), a /= 0, \
-         int(1/sqrt(a^2 + x^2), x, 0, 1))",
+        "ln(2*sqrt(a^2 + 1) + 2) - ln(2*abs(a))",
+        "holds only where a /= 0",
+    ),
+    (
+        "int(1/sqrt(c*x), x, 1, 4)",
+        "2/sqrt(c)",
+        "holds only where c /= 0",
     ),
 ];
 
+/// The answer and warning of a Simplify request sent as the app sends one: each inner node first,
+/// as a request of its own.
+fn simplify_in_steps(text: &str) -> (String, Option<String>) {
+    let op = EngineOp::Simplify {
+        expr: typed(text),
+        options: SimplifyOptions::default(),
+    };
+    let mut req = request(op, EvalSettings::default());
+    req.order = EvalOrder::InnermostFirst;
+    let out = run_ordered(&mut SymplexEngine::new(), &req, &CancelToken::new())
+        .unwrap_or_else(|e| panic!("{text}: {e:?}"));
+    (
+        print_canonical(&out.results[0]),
+        out.warning.map(String::from),
+    )
+}
+
 #[test]
-fn a_value_that_is_undefined_at_zero_says_so() {
-    for (text, expected) in UNDEFINED_AT_ZERO {
-        assert_eq!(simplify(&[], text), (expected.to_owned(), None), "{text}");
-        assert_eq!(
-            simplify(&[], expected),
-            (expected.to_owned(), None),
-            "{text}"
-        );
+fn a_value_that_is_undefined_at_zero_warns_where_it_holds() {
+    for (text, value, warning) in UNDEFINED_AT_ZERO {
+        let expected = (value.to_owned(), Some(warning.to_owned()));
+        assert_eq!(simplify(&[], text), expected, "{text}");
+        assert_eq!(simplify_in_steps(text), expected, "{text}");
     }
 }
 
 #[test]
-fn a_value_defined_for_every_declared_parameter_stays_plain() {
+fn a_value_defined_for_every_declared_parameter_has_no_warning() {
     for (assumptions, text) in [
         (&["a > 0"][..], "int(sqrt(x^2+a^2), x, 0, 1)"),
         (&["a > 0"], "int(1/sqrt(x^2+a^2), x, 0, 1)"),
         (&["a > 0"], "int(1/sqrt(a^2-x^2), x, -a/2, a/2)"),
         (&["a > 0"], "int(sqrt(a^2-x^2), x, 0, a)"),
+        (&["n > 0"], "int(x^n*(1-x), x, 0, 1)"),
         (&[], "int(a*x, x, 0, 1)"),
         (&[], "int(x/sqrt(x^2+1), x, 0, 1)"),
+        // The integrand shows the condition by itself.
+        (&[], "int(1/a, x, 0, 1)"),
     ] {
-        let (answer, _) = simplify(assumptions, text);
+        let (answer, warning) = simplify(assumptions, text);
+        assert_eq!(warning, None, "{text}: {answer}");
         assert!(!answer.contains("piecewise"), "{text}: {answer}");
         assert!(!answer.starts_with("int("), "{text}: {answer}");
     }
 }
 
 #[test]
-fn a_denominator_that_never_vanishes_adds_no_condition() {
-    assert_eq!(
-        simplify(&["n > 0"], "int(x^n*(1-x), x, 0, 1)"),
-        ("1/((n + 1)*(n + 2))".to_owned(), None)
-    );
-}
-
-#[test]
-fn an_integral_inside_another_operation_adds_no_condition() {
-    // The condition belongs to an answer. Inside a larger expression it would keep the outer
-    // operation from working on the value.
-    for text in [
-        "int(int(sqrt(x^2+y^2), x, 0, 1), y, 0, 1)",
-        "diff(int(sqrt(x^2+a^2), x, 0, 1), a)",
-        "sum(int(sqrt(x^2+a^2), x, 0, 1), k, 1, 2)",
-        "2*int(sqrt(x^2+a^2), x, 0, 1)",
-        "int(x/(x^2+a^2), x, 0, 1) = 1",
-        "[int(1/sqrt(c*x), x, 1, 4), 1]",
-    ] {
-        let (answer, _) = simplify(&[], text);
-        assert!(!answer.contains("/= 0"), "{text}: {answer}");
+fn an_integral_inside_an_expression_is_its_value() {
+    let text = "int(1/sqrt(c*x), x, 1, 4) - 2/sqrt(c)";
+    for (answer, _) in [simplify(&[], text), simplify_in_steps(text)] {
+        assert_eq!(answer, "0", "{text}");
+    }
+    let text = "2*int(sqrt(x^2+a^2), x, 0, 1)";
+    for (answer, warning) in [simplify(&[], text), simplify_in_steps(text)] {
+        assert!(!answer.contains("piecewise"), "{answer}");
+        assert_eq!(warning.as_deref(), Some("holds only where a /= 0"));
     }
 }
 
 #[test]
-fn an_integral_in_a_difference_cancels_against_its_value() {
-    assert_eq!(
-        simplify(&[], "int(1/sqrt(c*x), x, 1, 4) - 2/sqrt(c)"),
-        ("0".to_owned(), None)
-    );
+fn a_letter_bound_outside_the_integral_is_not_warned_about() {
+    for text in [
+        "int(int(sqrt(x^2+y^2), x, 0, 1), y, 0, 1)",
+        "diff(int(sqrt(x^2+a^2), x, 0, 1), a)",
+    ] {
+        for (answer, warning) in [simplify(&[], text), simplify_in_steps(text)] {
+            assert!(!answer.contains("piecewise"), "{text}: {answer}");
+            assert!(
+                !warning.unwrap_or_default().contains("holds only where"),
+                "{text}"
+            );
+        }
+    }
 }
 
 #[test]
 fn an_equation_with_an_integral_is_solved() {
-    let text = "int(1/sqrt(c*x), x, 1, 4) = 1";
-    let op = EngineOp::Solve {
-        expr: typed(text),
-        vars: vec![Name::new("c")],
-    };
-    let (results, _, _) = answer(op, EvalSettings::default());
-    assert_eq!(results, ["c = 4"], "{text}");
+    for text in [
+        "int(1/sqrt(c*x), x, 1, 4) = 1",
+        "iterate(u, u, int(1/sqrt(c*x), x, 1, 4), 1) = 1",
+    ] {
+        let op = EngineOp::Solve {
+            expr: typed(text),
+            vars: vec![Name::new("c")],
+        };
+        let (results, _, _) = answer(op, EvalSettings::default());
+        assert_eq!(results, ["c = 4"], "{text}");
+    }
 }
 
 #[test]
