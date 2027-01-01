@@ -96,6 +96,49 @@ fn a_product_is_named_by_its_factors() {
 }
 
 #[test]
+fn a_power_is_named_by_its_base() {
+    assert_cases(&[
+        (
+            &[],
+            "1 + (sin(a)^4 + sin(a)^2*cos(a)^2)/cos(a)^2 = 1/cos(a)^2",
+            "true | holds only where cos(a) /= 0",
+        ),
+        (
+            &[],
+            "1/(4*cos(a)^4) = 1/(4*cos(a)^2)/cos(a)^2",
+            "true | holds only where cos(a) /= 0",
+        ),
+        (
+            &[],
+            "1/sqrt(x) = sqrt(x)/x",
+            "true | holds only where x /= 0",
+        ),
+    ]);
+}
+
+/// A root in a denominator needs its radicand nonzero as well as real.
+#[test]
+fn a_negative_root_needs_a_nonzero_radicand() {
+    assert_cases(&[
+        (
+            &[],
+            "x^(-1/2) = 1/sqrt(x)",
+            "true | holds only where x /= 0",
+        ),
+        (
+            &["x >= 0"],
+            "x^(-1/2) + 1 > x^(-1/2)",
+            "true | holds only where x /= 0",
+        ),
+        (
+            &[],
+            "x^(-1/2) + 1 > x^(-1/2)",
+            "x^(-1/2) + 1 > x^(-1/2) | depends on x: true where x > 0",
+        ),
+    ]);
+}
+
+#[test]
 fn what_the_declarations_rule_out_is_not_named() {
     assert_cases(&[
         (&["x > 0"], "x/x = 1", "true | -"),

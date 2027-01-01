@@ -129,7 +129,9 @@ fn solutions_between(text: &str, lower: &str, upper: &str) -> Vec<String> {
 #[test]
 fn check_proves_the_elementary_form() {
     let identity = "BesselJ(1/2, z) = sqrt(2/pi)*sin(z)/sqrt(z)";
-    assert_eq!(checked(identity, EvalSettings::default()), "true");
+    let output = run_default(EngineOp::Check(typed(identity))).expect("checks");
+    assert_eq!(print_canonical(&output.results[0]), "true");
+    assert_eq!(output.note.as_deref(), Some("holds only where z /= 0"));
     assert_eq!(
         checked("BesselJ(-2, z) = BesselJ(2, z)", EvalSettings::default()),
         "true"

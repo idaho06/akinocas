@@ -513,7 +513,10 @@ fn a_near_miss_is_not_proven() {
 #[test]
 fn a_piecewise_condition_selects_its_branch_by_the_same_proof() {
     let relation = "piecewise(1, 1/x + 1/y = (x + y)/(x*y), 2) = 1";
-    assert_eq!(check("-", relation), "true | -");
+    assert_eq!(
+        check("-", relation),
+        "true | holds only where x /= 0, y /= 0"
+    );
 }
 
 #[test]

@@ -2,7 +2,7 @@
 # Line: `assumptions | relation ==> result | note`. `assumptions` as typed in Declare, comma-
 # separated, `-` for none; `note` `-` for none. The result is `true`, `false`, or the relation
 # echoed unchanged with a note: "depends on <variables>" (it fails at some value) or "could not
-# decide". Variables are real by default. Run through symplex
+# decide". A `true` whose sides are undefined at some value has the note "holds only where ...". Variables are real by default. Run through symplex
 # 0.60.1 with real variables and checked by hand (2026-12-05).
 
 # Numbers
@@ -24,15 +24,15 @@
 - | 2*x + 3 = 11  ==>  2*x + 3 = 11 | depends on x
 
 # Rational expressions
-- | (x^2 - 1)/(x - 1) = x + 1  ==>  true | -
-- | (1/x + 1/y)/(x + y) = 1/(x*y)  ==>  true | -
-- | 1/(x - 1) - 1/(x + 1) = 2/(x^2 - 1)  ==>  true | -
+- | (x^2 - 1)/(x - 1) = x + 1  ==>  true | holds only where x - 1 /= 0
+- | (1/x + 1/y)/(x + y) = 1/(x*y)  ==>  true | holds only where x + y /= 0, x /= 0, y /= 0
+- | 1/(x - 1) - 1/(x + 1) = 2/(x^2 - 1)  ==>  true | holds only where x - 1 /= 0, x + 1 /= 0
 - | 1/x = 1/(x + 1)  ==>  1/x = 1/(x + 1) | depends on x
 
 # Trigonometry
 - | sin(x)^2 + cos(x)^2 = 1  ==>  true | -
 - | sin(2*x) = 2*sin(x)*cos(x)  ==>  true | -
-- | tan(x) = sin(x)/cos(x)  ==>  true | -
+- | tan(x) = sin(x)/cos(x)  ==>  true | holds only where cos(x) /= 0
 - | cos(2*x) = 1 - 2*sin(x)^2  ==>  true | -
 - | sin(x + y) = sin(x)*cos(y) + cos(x)*sin(y)  ==>  true | -
 - | sin(x) = cos(x)  ==>  sin(x) = cos(x) | depends on x
@@ -42,7 +42,7 @@
 - | ln(a*b) = ln(a) + ln(b)  ==>  ln(a*b) = ln(a) + ln(b) | could not decide
 a > 0, b > 0 | ln(a*b) = ln(a) + ln(b)  ==>  true | -
 - | exp(a + b) = exp(a)*exp(b)  ==>  true | -
-- | exp(ln(x)) = x  ==>  true | -
+- | exp(ln(x)) = x  ==>  true | holds only where x /= 0
 - | ln(exp(x)) = x  ==>  true | -
 
 # Radicals
