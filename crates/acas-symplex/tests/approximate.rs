@@ -171,6 +171,42 @@ fn a_divergent_integral_without_a_value_says_that_it_diverges() {
     }
 }
 
+/// Divergence that only the numeric evaluation proves: Simplify leaves these integrals as typed
+/// without a warning.
+#[test]
+fn a_divergence_found_numerically_names_the_variable_and_the_point() {
+    for (text, expected) in [
+        ("int(1/Si(x), x, 0, 1)", "the integral diverges at x = 0"),
+        (
+            "int(1/(t - sin(t)), t, 0, 1)",
+            "the integral diverges at t = 0",
+        ),
+        (
+            "int(1/Si(1 - t), t, 0, 1)",
+            "the integral diverges at t = 1",
+        ),
+        (
+            "int(1/(x + sin(x)), x, 1, inf)",
+            "the integral diverges at x = inf",
+        ),
+        (
+            "int(1/(t + sin(t)), t, -inf, -1)",
+            "the integral diverges at t = -inf",
+        ),
+        (
+            "1 + int(1/Si(x), x, 0, 1)",
+            "the integral diverges at x = 0",
+        ),
+        // With a sum around it, the integral may not be what diverges.
+        ("sum(int(1/x^k, x, 0, 1), k, 1, 2)", "this diverges"),
+    ] {
+        match run(text, 6) {
+            Err(EngineError::Math(message)) => assert_eq!(message, expected, "{text}"),
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+}
+
 #[test]
 fn the_precision_pass_keeps_a_divergent_integral_with_its_warning() {
     for precision in [Precision::Approximate, Precision::Mixed] {
