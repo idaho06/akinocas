@@ -17,7 +17,7 @@
   is `atan(1/a)/a` where `a /= 0`.
 - The branches of the Lambert W function can be typed: `LambertW(z, -1)`, shown as W with the branch
   as an index.
-- Edit → Copy as LibreOffice formula copies the entry, or the selected part, to paste into the
+- Edit → Copy as → LibreOffice formula copies the entry, or the selected part, to paste into the
   command box of LibreOffice Math.
 - Edit → Copy entry (`Ctrl+C`) copies in the format of the new preference Default copy entry format:
   LaTeX (the default), MathML, text or a LibreOffice formula. The four explicit formats are in

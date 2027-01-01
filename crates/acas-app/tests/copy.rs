@@ -60,3 +60,27 @@ fn a_copy_as_format_is_picked_from_the_submenu() {
     assert_eq!(copied.len(), 1, "{copied:?}");
     assert!(copied[0].starts_with("<math"), "{copied:?}");
 }
+
+#[test]
+fn copy_in_a_form_field_copies_its_selected_text() {
+    let mut h = app();
+    author(&mut h, "x^2-1");
+    letter(&mut h, 's');
+    assert_eq!(h.state().mode(), Mode::Form);
+    // Back to the expression field, whose text is then selected.
+    press_mods(&mut h, Key::Tab, Modifiers::SHIFT);
+    let text = h.state().form().expect("the form is open").fields[0]
+        .text
+        .clone();
+    assert_eq!(copy(&mut h), [text]);
+}
+
+#[test]
+fn copy_in_the_palette_copies_the_query_s_selected_text() {
+    let mut h = app();
+    press_mods(&mut h, Key::P, Modifiers::COMMAND);
+    type_text(&mut h, "the");
+    press_mods(&mut h, Key::A, Modifiers::COMMAND);
+    assert_eq!(h.state().mode(), Mode::Palette);
+    assert_eq!(copy(&mut h), ["the"]);
+}

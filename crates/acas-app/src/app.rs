@@ -776,7 +776,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// and reads in the runtime — and runs the effects the runtime leaves to the app:
     /// every [`acas_commands::Effect::InsertText`] it produced is inserted at the caret (F3/F4;
     /// see [`Self::insert_text`]), [`acas_commands::Effect::CopyText`] goes to the clipboard
-    /// (Edit ▸ Copy as text / LaTeX), [`acas_commands::Effect::Quit`] closes the window
+    /// (Edit ▸ Copy entry, Copy as and Copy session), [`acas_commands::Effect::Quit`] closes the window
     /// (File ▸ Quit), [`acas_commands::Effect::ChooseFile`] starts the chooser's dialog (or is
     /// answered as cancelled when there is no chooser), and
     /// [`acas_commands::Effect::SaveRecent`] writes the recent-files file in the config
@@ -813,7 +813,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 Effect::InsertText(text) => self.insert_text(ctx, &text),
                 // The help pane scrolls on the next draw.
                 Effect::ScrollHelp(step) => self.help.scroll(step),
-                // Edit ▸ Copy as text / LaTeX / MathML: the clipboard is the app's.
+                // The Edit menu's copies: the clipboard is the app's.
                 Effect::CopyText(text) => ctx.copy_text(text),
                 // File ▸ Quit: close the app window.
                 Effect::Quit => {
