@@ -696,6 +696,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 matches!(
                     event,
                     egui::Event::Key { .. }
+                        | egui::Event::Copy
                         | egui::Event::PointerButton { .. }
                         | egui::Event::MouseWheel { .. }
                 )

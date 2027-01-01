@@ -5,8 +5,10 @@
 use acas_keys::{Key, KeyEvent, Mods, f_key};
 use eframe::egui;
 
-/// `event` as a [`KeyEvent`]: a key press or release, or the text a key produced. `None` for
-/// every other event, which the caller passes on untouched.
+/// `event` as a [`KeyEvent`]: a key press or release, or the text a key produced. egui's
+/// window layer reports a press of the copy shortcut as `Copy`, with no key press, so `Copy`
+/// is a press of `Ctrl+C`. `None` for every other event, which the caller passes on
+/// untouched.
 pub(crate) fn key_event(event: &egui::Event) -> Option<KeyEvent> {
     match event {
         egui::Event::Key {
@@ -29,6 +31,14 @@ pub(crate) fn key_event(event: &egui::Event) -> Option<KeyEvent> {
             })
         }
         egui::Event::Text(text) => Some(KeyEvent::Text(text.clone())),
+        egui::Event::Copy => Some(KeyEvent::Press {
+            key: Key::Letter('C'),
+            mods: Mods {
+                ctrl: true,
+                ..Mods::default()
+            },
+            repeat: false,
+        }),
         _ => None,
     }
 }
