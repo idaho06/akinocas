@@ -408,3 +408,30 @@ fn the_library_is_greyed_while_a_demo_plays() {
     assert_eq!(h.state().session().entries().len(), entries);
     assert!(matches!(h.state().demo(), DemoStatus::Playing(_)));
 }
+
+// ---------------------------------------------------------------- Copy entry
+
+#[test]
+fn copy_entry_follows_the_saved_preference() {
+    let mut h = app();
+    alt_letter(&mut h, 'e');
+    assert!(texts(&h).iter().any(|t| t == "Copy entry as LaTeX"));
+    press(&mut h, Key::Escape);
+    // The preferences form from the palette; four steps back from its first field is the
+    // copy format, where M picks MathML.
+    press_mods(&mut h, Key::P, Modifiers::COMMAND);
+    type_text(&mut h, "Preferences");
+    press(&mut h, Key::Enter);
+    for _ in 0..4 {
+        press_mods(&mut h, Key::Tab, Modifiers::SHIFT);
+    }
+    letter(&mut h, 'm');
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().mode(), Mode::Home);
+    alt_letter(&mut h, 'e');
+    let shown = texts(&h);
+    assert!(
+        shown.iter().any(|t| t == "Copy entry as MathML"),
+        "{shown:?}"
+    );
+}
