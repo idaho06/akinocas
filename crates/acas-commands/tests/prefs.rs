@@ -2,7 +2,7 @@
 //! The preferences file: read with per-key fallbacks and issues, written back, and fed into the
 //! engine's time limit, the Approximate form's default and a new session.
 
-use acas_commands::prefs::LanguagePref;
+use acas_commands::prefs::{CopyFormat, LanguagePref};
 use acas_commands::{
     Action, AppState, CommandId, Effect, Lang, Preferences, Registry, Theme, update,
 };
@@ -19,6 +19,7 @@ angle_unit = "degree"
 
 [command_defaults]
 approximate_digits = 10
+copy_format = "mathml"
 
 [appearance]
 math_font = "Latin Modern Math"
@@ -45,6 +46,7 @@ fn full() -> Preferences {
             ..Default::default()
         },
         approximate_digits: 10,
+        copy_format: CopyFormat::MathMl,
         math_font: "Latin Modern Math".into(),
         math_size: 28,
         theme: Theme::Dark,
@@ -62,6 +64,7 @@ fn the_defaults_are_the_documented_ones_and_the_apps() {
     let p = Preferences::default();
     assert_eq!(p.session_defaults, SessionSettings::default());
     assert_eq!(p.approximate_digits, 6);
+    assert_eq!(p.copy_format, CopyFormat::Latex);
     assert_eq!(p.math_font, "STIX Two Math");
     assert_eq!(p.math_size, 22);
     assert_eq!(p.theme, Theme::System);
@@ -134,6 +137,8 @@ fn a_bad_value_keeps_that_keys_default_and_names_the_key() {
             "[command_defaults]\napproximate_digits = \"six\"\n",
             "approximate_digits",
         ),
+        ("[command_defaults]\ncopy_format = \"rtf\"\n", "copy_format"),
+        ("[command_defaults]\ncopy_format = 1\n", "copy_format"),
         ("[appearance]\nmath_font = 12\n", "math_font"),
         ("[appearance]\nmath_size = 9\n", "math_size"),
         ("[appearance]\nmath_size = 49\n", "math_size"),
@@ -201,6 +206,25 @@ fn the_edges_of_the_ranges_are_accepted() {
         (p.approximate_digits, p.math_size, p.time_limit_seconds),
         (100, 10, 3600)
     );
+}
+
+#[test]
+fn each_copy_format_is_read_and_written() {
+    for (text, format) in [
+        ("latex", CopyFormat::Latex),
+        ("mathml", CopyFormat::MathMl),
+        ("text", CopyFormat::Text),
+        ("libreoffice", CopyFormat::LibreOffice),
+    ] {
+        let toml = format!("[command_defaults]\ncopy_format = \"{text}\"\n");
+        let (p, issues) = Preferences::from_toml(&toml);
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(p.copy_format, format, "{text}");
+        assert!(
+            p.to_toml().contains(&format!("copy_format = \"{text}\"")),
+            "{text}"
+        );
+    }
 }
 
 // ---- writing ----
