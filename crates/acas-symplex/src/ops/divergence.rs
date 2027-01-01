@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{add, div, int, neg, sym};
-use acas_expr::{Expr, Head};
+use acas_expr::{Expr, Head, parse_canonical, print_canonical};
 use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::base::interval::IntervalKind;
@@ -230,6 +230,50 @@ fn diverges(var_name: &str, points: &[String]) -> Text {
     )
     .arg("name", var_name)
     .arg("points", points)
+}
+
+/// The warning for an expression whose numeric evaluation symplex proved divergent for
+/// `reason`. It names the variable and the point when the expression holds one integral and no
+/// sum or product, so that nothing else can be what diverges; `None` otherwise.
+pub(crate) fn proved_numerically(expr: &Expr, reason: &str) -> Option<Text> {
+    let mut variables = Vec::new();
+    if !only_integrals(expr, &mut variables) {
+        return None;
+    }
+    let [variable] = variables.as_slice() else {
+        return None;
+    };
+    let points: Vec<String> = approached_point(reason).into_iter().collect();
+    Some(diverges(variable, &points))
+}
+
+/// Collects the integration variables of `expr`; `false` when it holds a sum or a product.
+fn only_integrals<'a>(expr: &'a Expr, variables: &mut Vec<&'a str>) -> bool {
+    let Expr::Node(head, children) = expr else {
+        return true;
+    };
+    match (head, children.as_slice()) {
+        (Head::Sum | Head::Product, _) => return false,
+        (Head::Integral, [_, Expr::Sym(variable), ..]) => variables.push(variable.as_str()),
+        _ => {}
+    }
+    children
+        .iter()
+        .all(|child| only_integrals(child, variables))
+}
+
+/// The point in symplex's "not integrable as x → 0⁺ (…)", without the side it is approached
+/// from. The error carries the point in this text alone, which always calls the variable `x`;
+/// any other text names no point.
+fn approached_point(reason: &str) -> Option<String> {
+    let (_, rest) = reason.split_once("not integrable as x → ")?;
+    let (point, _) = rest.split_once(" (comparison")?;
+    let point = point
+        .trim_end_matches(['⁺', '⁻'])
+        .replace('−', "-")
+        .replace('∞', "inf");
+    let point = parse_canonical(&point).ok()?;
+    Some(print_canonical(&point))
 }
 
 /// An integrand prepared for a second integration attempt, which [`attempt_definite`] and the

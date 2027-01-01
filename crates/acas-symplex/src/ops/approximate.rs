@@ -13,7 +13,7 @@ use acas_i18n::Text;
 use num_bigint::Sign;
 use num_rational::BigRational;
 use symplex::context::Context;
-use symplex::errors::{ErrorKind, SymplexError};
+use symplex::errors::SymplexError;
 use symplex::prelude::Ex;
 
 use super::calculus::{integrand_not_real_warning, not_real_check_applies};
@@ -21,7 +21,7 @@ use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
     declared_context, has_free_variable, math, radian_settings, to_ex, to_radians,
 };
-use crate::ops::divergence::PLAIN_WARNING;
+use crate::ops::divergence::{PLAIN_WARNING, proved_numerically};
 use crate::ops::integers::MAX_COMB_K;
 use crate::present::{contains_sym, infinity, is_undefined_constant};
 use crate::to_tree::BINOMIAL;
@@ -481,8 +481,8 @@ const UNRELIABLE_INTEGRAL: &str =
 
 /// The math error for a subterm `eval_decimal` refuses: the kind mapping of [`math`], except
 /// that an integral that runs out of precision or budget, or whose quadrature does not settle,
-/// gets one the user can act on, and an integral whose divergence symplex proved keeps
-/// symplex's own text, which names the points.
+/// gets one the user can act on, and a lone integral whose divergence symplex proved names the
+/// point (see [`proved_numerically`]).
 fn evaluation_error(expr: &Expr, e: SymplexError) -> EngineError {
     let holds_integral = expr.any(|node| matches!(node, Expr::Node(Head::Integral, _)));
     if matches!(
@@ -496,8 +496,10 @@ fn evaluation_error(expr: &Expr, e: SymplexError) -> EngineError {
             "msg-engine-unreliable-integral",
             UNRELIABLE_INTEGRAL,
         ))
-    } else if e.kind() == ErrorKind::Divergent && holds_integral {
-        EngineError::Math(Text::plain(e.to_string()))
+    } else if let SymplexError::Divergent { reason, .. } = &e
+        && let Some(warning) = proved_numerically(expr, reason)
+    {
+        EngineError::Math(warning)
     } else {
         math(e)
     }

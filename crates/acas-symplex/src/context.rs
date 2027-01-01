@@ -55,8 +55,8 @@ pub(crate) fn from_ex(ex: &Ex) -> Result<Expr, EngineError> {
 
 /// A symplex error as an engine error, mapped by its [`ErrorKind`]: the user reads what
 /// happened in AkinoCAS's words, not symplex's internals. An internal error keeps symplex's
-/// own text, for the log; a divergence reads "this diverges" unless the caller keeps the
-/// integral's own text (see [`crate::ops::approximate`]).
+/// own text, for the log; a divergence reads "this diverges" unless the caller names the
+/// integral's point (see [`crate::ops::approximate`]).
 pub(crate) fn math(e: SymplexError) -> EngineError {
     let no_answer = || EngineError::Math(text!("msg-engine-no-answer", "no answer was found"));
     match e.kind() {

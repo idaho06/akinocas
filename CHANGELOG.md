@@ -34,7 +34,8 @@
 - A definite integral of a circle arc with a symbolic radius is written with `pi`: the area
   `int(sqrt(a^2 - x^2), x, 0, a)` with `a` positive is `pi*a^2/4`.
 - Errors of the maths library are reported in AkinoCAS's own words, and in Spanish in the Spanish
-  interface. A divergent integral still names where it diverges, in English.
+  interface. A divergent integral names where it diverges: `int(1/(t - sin(t)), t, 0, 1)` says
+  "the integral diverges at t = 0".
 
 ### Fixed
 
