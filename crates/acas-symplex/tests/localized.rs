@@ -83,3 +83,17 @@ fn a_divergence_found_numerically_reads_in_spanish() {
         "la integral diverge en t = inf",
     );
 }
+
+#[test]
+fn the_conditions_of_a_verdict_read_in_spanish() {
+    assert_says(
+        &check("x/x = 1").note,
+        "holds only where x /= 0",
+        "solo vale donde x /= 0",
+    );
+    assert_says(
+        &check("sqrt(x) + 1 > sqrt(x)").note,
+        "depends on x: true where x >= 0",
+        "depende de x: se cumple donde x >= 0",
+    );
+}

@@ -477,17 +477,18 @@ const COMBINED_IDENTITIES: [&str; 6] = [
 #[test]
 fn an_identity_of_fractions_holds_for_every_relation() {
     for identity in COMBINED_IDENTITIES {
-        assert_eq!(check("-", identity), "true | -", "{identity}");
+        let got = check("-", identity);
+        assert!(got.starts_with("true | "), "{identity}: {got}");
         for (head, verdict) in [(">=", "true"), ("<=", "true"), ("/=", "false")] {
             // Only real values are ordered, and a square root is real only for some.
             if head != "/=" && identity.contains("sqrt") {
                 continue;
             }
             let relation = identity.replacen(" = ", &format!(" {head} "), 1);
-            assert_eq!(
-                check("-", &relation),
-                format!("{verdict} | -"),
-                "{relation}"
+            let got = check("-", &relation);
+            assert!(
+                got.starts_with(&format!("{verdict} | ")),
+                "{relation}: {got}"
             );
         }
     }

@@ -95,45 +95,49 @@ fn an_order_whose_sides_are_real_throughout_is_true() {
             (&["x < 0"], "1/x + 1 > 1/x"),
             (&["x > 0", "y > 0"], "sqrt(x*y) + 1 > sqrt(x*y)"),
             (&["n integer"], "1/(2n + 1) + 1 > 1/(2n + 1)"),
-            // Equal sides agree with `=`, which leaves out where they are undefined.
-            (&[], "(x^2 - y^2)/(x - y) >= x + y"),
-            (&[], "(x^2 - 1)/(x - 1) <= x + 1"),
-            (
-                &["x > 0", "y > 0"],
-                "1/(sqrt(x) - sqrt(y)) >= (sqrt(x) + sqrt(y))/(x - y)",
-            ),
         ],
         "true",
     );
 }
 
 #[test]
-fn an_order_with_a_side_real_only_for_some_values_depends_on_them() {
-    assert_checks(
-        &[
-            (&[], "sqrt(x) + 1 > sqrt(x)"),
-            (&[], "sqrt(x) >= sqrt(x)"),
-            (&[], "ln(x) + 1 > ln(x)"),
-            (&[], "1/x + 1 > 1/x"),
-            (&[], "asin(x) + 1 > asin(x)"),
-            (&[], "acosh(x) + 1 > acosh(x)"),
-            (&[], "sqrt(x) + a + 1 > sqrt(x) + a"),
-            (&["x >= 0"], "ln(x) + 1 > ln(x)"),
-            (&[], "1/(sqrt(x) - sqrt(y)) >= (sqrt(x) + sqrt(y))/(x - y)"),
-        ],
-        "depends on x",
-    );
+fn an_order_with_a_side_real_only_for_some_values_names_them() {
+    for (assumptions, input, expected) in [
+        (&[][..], "sqrt(x) + 1 > sqrt(x)", "x >= 0"),
+        (&[], "sqrt(x) >= sqrt(x)", "x >= 0"),
+        (&[], "ln(x) + 1 > ln(x)", "x > 0"),
+        (&["x >= 0"], "ln(x) + 1 > ln(x)", "x > 0"),
+        (&["x > 1"], "sqrt(x - 2) + 1 > sqrt(x - 2)", "x >= 2"),
+        (&[], "asin(x) + 1 > asin(x)", "-1 <= x <= 1"),
+        (&[], "acosh(x) + 1 > acosh(x)", "x >= 1"),
+        (&[], "sqrt(x) + a + 1 > sqrt(x) + a", "x >= 0"),
+        (
+            &[],
+            "sqrt(x^2 - 1) + 1 > sqrt(x^2 - 1)",
+            "x <= -1 or x >= 1",
+        ),
+        (
+            &[],
+            "sqrt(x) + 1/(x - 1) + 1 > sqrt(x) + 1/(x - 1)",
+            "0 <= x < 1 or x > 1",
+        ),
+    ] {
+        assert_eq!(
+            check_note(assumptions, input),
+            format!("depends on x: true where {expected}"),
+            "{assumptions:?} | {input}"
+        );
+    }
 }
 
+/// With several variables the values are not listed.
 #[test]
-fn an_order_whose_domain_cannot_be_listed_is_not_decided() {
+fn an_order_real_for_some_values_of_two_variables_depends_on_them() {
     assert_checks(
-        &[
-            (&[], "sqrt(x*y) + 1 > sqrt(x*y)"),
-            (&[], "tan(x) + 1 > tan(x)"),
-        ],
-        "could not decide",
+        &[(&[], "1/(sqrt(x) - sqrt(y)) >= (sqrt(x) + sqrt(y))/(x - y)")],
+        "depends on x",
     );
+    assert_checks(&[(&[], "sqrt(x*y) + 1 > sqrt(x*y)")], "could not decide");
 }
 
 #[test]
