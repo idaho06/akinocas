@@ -113,6 +113,20 @@ fn a_denominator_that_never_vanishes_adds_no_condition() {
 }
 
 #[test]
+fn an_integral_inside_another_operation_adds_no_condition() {
+    // A single point of the outer variable changes nothing there, and the condition would keep
+    // the outer operation from working on the value.
+    for text in [
+        "int(int(sqrt(x^2+y^2), x, 0, 1), y, 0, 1)",
+        "diff(int(sqrt(x^2+a^2), x, 0, 1), a)",
+        "sum(int(sqrt(x^2+a^2), x, 0, 1), k, 1, 2)",
+    ] {
+        let (answer, _) = simplify(&[], text);
+        assert!(!answer.contains("/= 0"), "{text}: {answer}");
+    }
+}
+
+#[test]
 fn a_possible_pole_inside_the_interval_is_not_hidden_by_a_condition() {
     // With `a` between 0 and 1 the integrand has a pole in the interval.
     for text in [
