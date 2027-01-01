@@ -28,6 +28,14 @@ const ROWS: &[(&str, &str, &str, &str)] = &[
         "+- infinity",
     ),
     ("nan", "?", "<mi>?</mi>", r#""?""#),
+    // A `_` with no part after it opens no subscript.
+    ("k_", "k", "<mi>k</mi>", "k"),
+    (
+        "a__b_",
+        "a_{b}",
+        "<msub><mi>a</mi><mi>b</mi></msub>",
+        "a_{b}",
+    ),
 ];
 
 #[test]
