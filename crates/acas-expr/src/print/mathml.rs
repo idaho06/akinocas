@@ -4,7 +4,7 @@
 use super::{
     IntervalPrint, Level, NamePart, SumTerm, abs_literal, base_is_bare, declaration_parts,
     domain_letter, factor_level, interval_print, is_frac, is_int_one, is_trailing_deg,
-    leading_minus, piecewise_cases, product_needs_dot, sum_term, typeset_level_of,
+    leading_minus, name_parts, piecewise_cases, product_needs_dot, sum_term, typeset_level_of,
     write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
@@ -591,18 +591,21 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends a name: each `_` opens an `<msub>` whose script is the next part printed by
+    /// Appends a name: each subscript of its [`name_parts`] opens an `<msub>` whose script is
+    /// that part, printed by
     /// the same rule, digits as `<mn>`, closed after the last part — in a loop, so a name with
     /// very many subscripts does not recurse once per `_`.
     fn write_name(&mut self, name: &str) {
-        let mut parts = name.split('_').peekable();
+        let mut parts = name_parts(name).peekable();
+        let mut opened = 0;
         while let Some(part) = parts.next() {
             if parts.peek().is_some() {
                 self.out.push_str("<msub>");
+                opened += 1;
             }
             self.write_name_part(part);
         }
-        for _ in 0..name.matches('_').count() {
+        for _ in 0..opened {
             self.out.push_str("</msub>");
         }
     }

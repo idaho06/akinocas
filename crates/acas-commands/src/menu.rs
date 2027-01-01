@@ -2,9 +2,10 @@
 //! command, so the registry's menu paths (`menu_path`) and the bar itself
 //! ([`Registry::menus`]) read the same source. Items whose command is not available yet are
 //! greyed through the command's `available` flag. The Session submenus list each setting's
-//! values, Help ▸ Demos lists the catalog's demos and each area of the Library menu lists its
-//! topics; a submenu parent with no command of its own (Demos, the areas) carries an empty
-//! command id. `menu.open` and `menu.close` enter and leave Menu mode, back to where the bar
+//! values, Edit ▸ Copy as lists the clipboard formats' commands, Help ▸ Demos lists the
+//! catalog's demos and each area of the Library menu lists its topics; a submenu parent with no
+//! command of its own (Copy as, Demos, the areas) carries an empty command id. The label of
+//! Copy entry names the preferred format. `menu.open` and `menu.close` enter and leave Menu mode, back to where the bar
 //! was opened from.
 //!
 //! The table's labels are English; [`Registry::menus`] returns them in the registry's
@@ -17,6 +18,7 @@ use acas_session::{AngleUnit, Domain, SessionSettings};
 
 use crate::action::Action;
 use crate::form;
+use crate::prefs::CopyFormat;
 use crate::registry::Registry;
 use crate::spec::{CommandId, message_id};
 
@@ -63,7 +65,7 @@ impl Setting {
             .and_then(|(_, _, _, values)| values.first())
             .and_then(|(_, value)| match value {
                 MenuValue::Setting(setting) => Some(setting.current(settings)),
-                MenuValue::Demo(_) | MenuValue::Library(_) => None,
+                MenuValue::Command(_) | MenuValue::Demo(_) | MenuValue::Library(_) => None,
             })
     }
 
@@ -90,11 +92,14 @@ impl Setting {
     }
 }
 
-/// One value a submenu offers: a Session setting, a demo to start or a library topic to load.
+/// One value a submenu offers: a Session setting, a command to run, a demo to start or a
+/// library topic to load.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuValue {
     /// A Session setting value; picking it applies the setting.
     Setting(Setting),
+    /// A command's id; picking it runs the command.
+    Command(&'static str),
     /// A demo's id; picking it starts that demo.
     Demo(&'static str),
     /// A library topic's id; picking it loads that topic.
@@ -106,6 +111,7 @@ impl MenuValue {
     pub fn action(&self) -> Action {
         match self {
             MenuValue::Setting(setting) => Action::SetSetting(*setting),
+            MenuValue::Command(id) => Action::Run(CommandId::new(*id)),
             MenuValue::Demo(id) => Action::DemoStart((*id).to_string()),
             MenuValue::Library(id) => Action::LibraryLoad((*id).to_string()),
         }
@@ -126,8 +132,9 @@ pub struct Menu {
 }
 
 /// One item of a [`Menu`]: its command, with the label the menu shows (its `…` when it opens a
-/// form or a submenu) and, for a submenu, the values it lists. A pure submenu parent — Help ▸
-/// Demos, a Library area — has no command of its own and carries an empty command id.
+/// form or a submenu) and, for a submenu, the values it lists. A pure submenu parent — Edit ▸
+/// Copy as, Help ▸ Demos, a Library area — has no command of its own and carries an empty
+/// command id.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuItem {
     /// The label shown in the menu: `Save as…`.
@@ -191,10 +198,13 @@ const MENUS: &[(&str, &[ItemRow])] = &[
     ("Edit", &[
         ("Undo", "edit.undo", &[]),
         ("Redo", "edit.redo", &[]),
-        ("Copy as LaTeX", "entry.copy_latex", &[]),
-        ("Copy as text", "entry.copy_text", &[]),
-        ("Copy as MathML", "entry.copy_mathml", &[]),
-        ("Copy as LibreOffice formula", "entry.copy_starmath", &[]),
+        ("Copy entry", "entry.copy", &[]),
+        ("Copy as", "", &[
+            ("LaTeX", MenuValue::Command("entry.copy_latex")),
+            ("Text", MenuValue::Command("entry.copy_text")),
+            ("MathML", MenuValue::Command("entry.copy_mathml")),
+            ("LibreOffice formula", MenuValue::Command("entry.copy_starmath")),
+        ]),
         ("Copy session as text", "session.copy_text", &[]),
         ("Copy plot as image", "plot.copy_image", &[]),
         ("Edit comment", "entry.edit", &[]),
@@ -358,6 +368,11 @@ impl Registry {
     /// message. The caller greys the items whose command is not available yet
     /// ([`Registry::is_available`]).
     pub fn menus(&self) -> Vec<Menu> {
+        self.menus_with(CopyFormat::default())
+    }
+
+    /// [`Registry::menus`] with Copy entry's label naming `format`.
+    pub fn menus_with(&self, format: CopyFormat) -> Vec<Menu> {
         // The mnemonic letters the menu titles processed took, in bar order.
         let mut taken = Vec::new();
         MENUS
@@ -370,7 +385,11 @@ impl Registry {
                 let items = items
                     .iter()
                     .map(|(label, command, values)| {
-                        let label = self.item_text(label, command);
+                        let label = if *command == "entry.copy" {
+                            self.copy_entry_text(format)
+                        } else {
+                            self.item_text(label, command)
+                        };
                         MenuItem {
                             mnemonic: self.item_mnemonic(&label, command, &mut used),
                             label,
@@ -434,11 +453,28 @@ impl Registry {
         self.catalog_text(&id, label)
     }
 
-    /// The label of a submenu value: `menu-library-<topic>` for a library topic,
+    /// The label of Copy entry naming `format`: a whole message per format, since a language
+    /// may not build it from the format's name.
+    fn copy_entry_text(&self, format: CopyFormat) -> String {
+        let (id, english) = match format {
+            CopyFormat::Latex => ("menu-copy-entry-latex", "Copy entry as LaTeX"),
+            CopyFormat::MathMl => ("menu-copy-entry-mathml", "Copy entry as MathML"),
+            CopyFormat::Text => ("menu-copy-entry-text", "Copy entry as text"),
+            CopyFormat::LibreOffice => (
+                "menu-copy-entry-libreoffice",
+                "Copy entry as LibreOffice formula",
+            ),
+        };
+        self.catalog_text(id, english)
+    }
+
+    /// The label of a submenu value: `menu-<command id>` with `.` written `-` for a command,
+    /// `menu-library-<topic>` for a library topic,
     /// `menu-demo-<demo>` for a demo, `menu-value-<slug>` for a setting; the English `label`
     /// when the catalog has no message.
     fn value_text(&self, label: &str, value: &MenuValue) -> String {
         let id = match value {
+            MenuValue::Command(command) => message_id("menu-", command),
             MenuValue::Library(topic) => format!("menu-library-{topic}"),
             MenuValue::Demo(demo) => format!("menu-demo-{demo}"),
             MenuValue::Setting(_) => format!("menu-value-{}", slug(label)),
@@ -471,11 +507,18 @@ fn single_letter(chord: &str) -> Option<char> {
         .map(|c| c.to_ascii_lowercase())
 }
 
-/// The menu path of the command `id` — `<menu title>/<item label>`, e.g. `Algebra/Simplify` —
-/// when it has an item in [`MENUS`], `None` otherwise (the navigation, selection, form and
+/// The menu path of the command `id` — `<menu title>/<item label>`, e.g. `Algebra/Simplify`,
+/// or `<menu title>/<item label>/<value label>` for a submenu's command, e.g.
+/// `Edit/Copy as/LaTeX` — when it is in [`MENUS`], `None` otherwise (the navigation, selection, form and
 /// author commands, `menu.open`, `palette.open`, the palette's key commands).
 pub(crate) fn menu_path(id: &str) -> Option<String> {
-    items()
-        .find(|&(_, _, command, _)| command == id)
-        .map(|(title, label, _, _)| format!("{title}/{label}"))
+    items().find_map(|(title, label, command, values)| {
+        if command == id {
+            return Some(format!("{title}/{label}"));
+        }
+        values
+            .iter()
+            .find(|(_, value)| matches!(value, MenuValue::Command(command) if *command == id))
+            .map(|(value, _)| format!("{title}/{label}/{value}"))
+    })
 }

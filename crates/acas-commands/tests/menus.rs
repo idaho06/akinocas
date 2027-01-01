@@ -4,8 +4,8 @@
 //! and `menu.close` enter and leave Menu mode, back to where it was opened from.
 
 use acas_commands::{
-    Action, AppState, Catalog, CommandId, Effect, Library, MenuValue, Mode, Registry, Setting,
-    update,
+    Action, AppState, Catalog, CommandId, CopyFormat, Effect, Lang, Library, MenuValue, Mode,
+    Registry, Setting, update,
 };
 use acas_expr::Path;
 use acas_expr::parser::{ImplicitMul, InputMode, parse};
@@ -55,10 +55,8 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("Undo", "edit.undo"),
             ("Redo", "edit.redo"),
-            ("Copy as LaTeX", "entry.copy_latex"),
-            ("Copy as text", "entry.copy_text"),
-            ("Copy as MathML", "entry.copy_mathml"),
-            ("Copy as LibreOffice formula", "entry.copy_starmath"),
+            ("Copy entry as LaTeX", "entry.copy"),
+            ("Copy as", ""),
             ("Copy session as text", "session.copy_text"),
             ("Copy plot as image", "plot.copy_image"),
             ("Edit comment", "entry.edit"),
@@ -195,6 +193,11 @@ fn every_menu_item_s_command_is_registered() {
             // A pure submenu parent — Help ▸ Demos, a Library area — has no command of its own.
             if item.command.as_str().is_empty() {
                 assert!(!item.values.is_empty(), "{}", item.label);
+                for (_, value) in &item.values {
+                    if let MenuValue::Command(id) = value {
+                        assert!(registry.get(id).is_some(), "{id}");
+                    }
+                }
                 continue;
             }
             assert!(
@@ -211,7 +214,8 @@ fn a_command_s_menu_path_is_its_menu_and_label() {
     let registry = registry();
     for menu in registry.menus() {
         for item in &menu.items {
-            if item.command.as_str().is_empty() {
+            // Copy entry's label also names the preferred format.
+            if item.command.as_str().is_empty() || item.command.as_str() == "entry.copy" {
                 continue;
             }
             let spec = registry.get(item.command.as_str()).expect("registered");
@@ -309,6 +313,16 @@ fn only_the_settings_the_demos_and_the_library_have_values() {
             let parent = item.command.as_str().is_empty();
             let demos = parent && menu.title == "Help";
             let library = parent && menu.title == "Library";
+            let copy_as = parent && menu.title == "Edit";
+            if copy_as {
+                assert!(
+                    item.values
+                        .iter()
+                        .all(|(_, value)| matches!(value, MenuValue::Command(_))),
+                    "{}",
+                    item.label
+                );
+            }
             assert_eq!(!item.values.is_empty(), setting || parent, "{}", item.label);
             if library {
                 assert!(
@@ -338,6 +352,85 @@ fn only_the_settings_the_demos_and_the_library_have_values() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn the_copy_as_submenu_lists_the_four_formats() {
+    let registry = registry();
+    let menus = registry.menus();
+    let edit = menus.iter().find(|m| m.title == "Edit").expect("Edit");
+    let item = edit
+        .items
+        .iter()
+        .find(|i| i.label == "Copy as")
+        .expect("Copy as");
+    let listed: Vec<(&str, MenuValue)> = item
+        .values
+        .iter()
+        .map(|(label, value)| (label.as_str(), *value))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("LaTeX", MenuValue::Command("entry.copy_latex")),
+            ("Text", MenuValue::Command("entry.copy_text")),
+            ("MathML", MenuValue::Command("entry.copy_mathml")),
+            (
+                "LibreOffice formula",
+                MenuValue::Command("entry.copy_starmath")
+            ),
+        ]
+    );
+    for (label, value) in listed {
+        let MenuValue::Command(id) = value else {
+            panic!("a command value");
+        };
+        assert_eq!(value.action(), Action::Run(CommandId::new(id)));
+        let spec = registry.get(id).expect("registered");
+        assert_eq!(
+            spec.menu.as_deref(),
+            Some(format!("Edit/Copy as/{label}").as_str())
+        );
+    }
+}
+
+#[test]
+fn copy_entry_s_label_names_the_preferred_format() {
+    let registry = registry();
+    assert_eq!(
+        registry.get("entry.copy").expect("registered").menu,
+        Some("Edit/Copy entry".to_string())
+    );
+    let label = |registry: &Registry, format| {
+        let menus = registry.menus_with(format);
+        let item = menus
+            .iter()
+            .flat_map(|menu| &menu.items)
+            .find(|item| item.command.as_str() == "entry.copy")
+            .expect("Copy entry");
+        (item.label.clone(), item.mnemonic)
+    };
+    let mut spanish = self::registry();
+    spanish.set_lang(Lang::Es);
+    for (format, english, translated) in [
+        (CopyFormat::Latex, "LaTeX", "LaTeX"),
+        (CopyFormat::MathMl, "MathML", "MathML"),
+        (CopyFormat::Text, "text", "texto"),
+        (
+            CopyFormat::LibreOffice,
+            "LibreOffice formula",
+            "fórmula de LibreOffice",
+        ),
+    ] {
+        assert_eq!(
+            label(&registry, format),
+            (format!("Copy entry as {english}"), 'c')
+        );
+        assert_eq!(
+            label(&spanish, format).0,
+            format!("Copiar entrada como {translated}")
+        );
     }
 }
 
@@ -641,7 +734,7 @@ fn item_mnemonics_follow_the_command_keys_then_the_label() {
     assert_eq!(letters("Calculus"), "diltsp");
     assert_eq!(letters("Matrix"), "ditevrkna");
     assert_eq!(letters("Declare"), "vfrm");
-    assert_eq!(letters("Edit"), "urcopysledmvia");
+    assert_eq!(letters("Edit"), "urcopyedmvia");
     assert_eq!(letters("File"), "nopsaexrftq");
     // Plot pane location takes the free `p` after Show/hide's `s`.
     assert_eq!(letters("View"), "spzot");

@@ -53,7 +53,7 @@ pub use mcp::{McpOp, McpReply, McpRequest, McpRequestKind, ParsedForms, ReplyTx}
 pub use menu::{Menu, MenuItem, MenuValue, Setting};
 pub use palette::PaletteState;
 pub use plot::PlotState;
-pub use prefs::{Preferences, Theme, key_issue, preferences_issue};
+pub use prefs::{CopyFormat, Preferences, Theme, key_issue, preferences_issue};
 pub use registry::Registry;
 pub use settings::{eval_settings, plot_angle};
 pub use spec::{

@@ -164,6 +164,7 @@ angle_unit = "radian"
 
 [command_defaults]      # defaults of command options, not session settings
 approximate_digits = 6
+copy_format = "latex"        # Copy entry's format: or "mathml", "text", "libreoffice"
 
 [appearance]
 math_font = "STIX Two Math"  # one of the bundled MATH fonts

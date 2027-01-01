@@ -2,7 +2,7 @@
 //! opens a form with the current preferences, and its submit replaces them and asks the app to
 //! save and apply them; the session does not change.
 
-use acas_commands::prefs::{LanguagePref, MATH_FONTS};
+use acas_commands::prefs::{CopyFormat, LanguagePref, MATH_FONTS};
 use acas_commands::{
     Action, AppState, ArgKind, CommandId, Effect, FieldKind, Mode, Preferences, Registry, Theme,
     update,
@@ -79,6 +79,7 @@ fn the_form_shows_the_current_preferences() {
             s("language", "Language", "Auto"),
             s("simplify_first", "Simplify before plotting", "Yes"),
             s("evaluation_order", "Evaluation order", "Innermost first"),
+            s("copy_format", "Default copy entry format", "LaTeX"),
             s("approximate_digits", "Digits", "9"),
             s("math_size", "Math size", "22"),
             s("time_limit_seconds", "Time limit (s)", "30"),
@@ -124,6 +125,15 @@ fn the_choices_have_their_letters() {
         o(&[("Whole", 'w'), ("Innermost first", 'i')])
     );
     assert_eq!(
+        options(&state, "copy_format"),
+        o(&[
+            ("LaTeX", 'l'),
+            ("MathML", 'm'),
+            ("Text", 't'),
+            ("LibreOffice formula", 'o')
+        ])
+    );
+    assert_eq!(
         options(&state, "theme"),
         o(&[("System", 's'), ("Light", 'l'), ("Dark", 'd')])
     );
@@ -148,6 +158,7 @@ fn submitting_replaces_the_preferences_and_asks_to_save_them() {
     edit(&mut state, "math_size", "30");
     edit(&mut state, "time_limit_seconds", "5");
     edit(&mut state, "evaluation_order", "w");
+    edit(&mut state, "copy_format", "o");
     let effects = run(&mut state, "form.submit");
     let want = Preferences {
         session_defaults: acas_session::SessionSettings {
@@ -156,6 +167,7 @@ fn submitting_replaces_the_preferences_and_asks_to_save_them() {
             ..Default::default()
         },
         approximate_digits: 12,
+        copy_format: CopyFormat::LibreOffice,
         math_font: "Latin Modern Math".into(),
         math_size: 30,
         theme: Theme::Dark,

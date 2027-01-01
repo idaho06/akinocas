@@ -26,6 +26,7 @@ label-theme = Tema
 label-language = Idioma
 label-simplify-before-plotting = Simplificar antes de representar
 label-evaluation-order = Orden de evaluación
+label-default-copy-entry-format = Formato predeterminado al copiar una entrada
 label-math-size = Tamaño de fórmulas
 label-time-limit-s = Tiempo límite (s)
 label-reset-to-the-defaults = Restablecer los valores predeterminados
@@ -188,3 +189,15 @@ choice-keep-as-comments = Conservar como comentarios
 
 choice-ignore = Ignorar
     .key = i
+
+choice-latex = LaTeX
+    .key = l
+
+choice-mathml = MathML
+    .key = m
+
+choice-text = Texto
+    .key = t
+
+choice-libreoffice-formula = Fórmula de LibreOffice
+    .key = f

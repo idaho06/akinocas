@@ -329,15 +329,22 @@ impl<'a> NamePart<'a> {
     }
 }
 
-/// Appends a name's `_`-separated parts to `out`, each through `write_part`: every `_` opens a
-/// `_{` that the next part prints into, and the braces close after the last part — in a loop,
+/// The parts of a name that the typeset printers write: the base and its subscripts. A `_`
+/// with nothing after it, as in the index `k_`, gives no part, since an empty subscript is
+/// broken markup to the programs that read it.
+pub(crate) fn name_parts(name: &str) -> impl Iterator<Item = &str> {
+    name.split('_').filter(|part| !part.is_empty())
+}
+
+/// Appends a name's [`name_parts`] to `out`, each through `write_part`: every subscript opens
+/// a `_{` that the next part prints into, and the braces close after the last part — in a loop,
 /// so a name with very many subscripts does not recurse once per `_`.
 pub(crate) fn write_subscripted(
     name: &str,
     out: &mut String,
     mut write_part: impl FnMut(&str, &mut String),
 ) {
-    let mut parts = name.split('_').peekable();
+    let mut parts = name_parts(name).peekable();
     let mut opened = 0;
     while let Some(part) = parts.next() {
         write_part(part, out);

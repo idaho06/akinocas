@@ -60,13 +60,13 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The egui-free app state (acas-commands): the session, the mode, the highlight, the
     /// author line's text and the status-line message.
     pub(crate) state: AppState,
-    /// The command registry, in the state's language ([`Self::apply_language`]): the default
+    /// The command registry, in the state's language ([`Self::refresh_menus`]): the default
     /// key sequences, the English names `update()`'s messages use and the titles the views show.
     pub(crate) registry: Registry,
     /// The key map built from the registry's default key sequences.
     pub(crate) keymap: KeyMap,
-    /// The menu bar's data in the registry's language, rebuilt with it on a language change
-    /// and cloned (an `Rc`) into each frame's keyboard layer and menu bar.
+    /// The menu bar's data in the registry's language, rebuilt with it on a change of language or copy
+    /// format, and cloned (an `Rc`) into each frame's keyboard layer and menu bar.
     menus: Rc<[Menu]>,
     /// The transient key state (acas-keys): the pending prefix, the text swallow, Alt alone.
     machine: KeyMachine,
@@ -219,13 +219,13 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// request, on the host's thread — with the default math font, an empty session, the
     /// built-in command registry restricted to symplex's capabilities, its default key map and
     /// the menu bar's data built from it, both in English until a preference or the system
-    /// locale says otherwise ([`Self::apply_language`]). Fails only if a bundled font cannot
+    /// locale says otherwise ([`Self::refresh_menus`]). Fails only if a bundled font cannot
     /// be loaded.
     fn build(factory: EngineFactory<E>) -> Result<Self, RenderError> {
         let registry = Registry::builtin().restricted_to(&SymplexEngine::new().capabilities());
         let keymap = KeyMap::defaults(&registry);
-        let menus: Rc<[Menu]> = registry.menus().into();
         let state = AppState::new();
+        let menus: Rc<[Menu]> = registry.menus_with(state.prefs.copy_format).into();
         let seen_replacements = state.session.replacements();
         Ok(Self {
             font: LoadedFont::new(MathFont::default())?,
@@ -281,7 +281,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.state.saved_revision = self.state.session.revision();
         self.state.recent = config.load_recent();
         self.keymap = keymap;
-        self.apply_language();
+        self.refresh_menus();
         self.apply_font(&prefs, &mut issues);
         // At construction, before any frame: the one status message set directly, not
         // through `update()`.
@@ -298,20 +298,19 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// are written in the language it resolves to.
     pub fn with_system_locale(mut self, locale: Option<&str>) -> Self {
         self.state.system_lang = Lang::from_locale(locale);
-        self.apply_language();
+        self.refresh_menus();
         self
     }
 
-    /// Sets the registry's language and rebuilds the cached menus when the state's language
-    /// changed — a loaded or saved preference and the system locale can each change it. The
-    /// key map reads only ids, modes and keys, so it stays.
-    fn apply_language(&mut self) {
-        let lang = self.state.lang();
-        if self.registry.lang() == lang {
-            return;
-        }
-        self.registry.set_lang(lang);
-        self.menus = self.registry.menus().into();
+    /// Sets the registry's language and rebuilds the cached menus — a loaded, saved or reset
+    /// preference changes the language or the copy format they name, and the system locale the
+    /// language. The key map reads only ids, modes and keys, so it stays.
+    fn refresh_menus(&mut self) {
+        self.registry.set_lang(self.state.lang());
+        self.menus = self
+            .registry
+            .menus_with(self.state.prefs.copy_format)
+            .into();
     }
 
     /// Applies the preferences' math font: the
@@ -355,7 +354,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// menus built from it.
     pub fn with_unavailable(mut self, ids: &[&str]) -> Self {
         self.registry = self.registry.with_unavailable(ids);
-        self.menus = self.registry.menus().into();
+        self.refresh_menus();
         self
     }
 
@@ -695,9 +694,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
             && events.iter().any(|event| {
                 matches!(
                     event,
-                    egui::Event::Key { .. }
-                        | egui::Event::PointerButton { .. }
-                        | egui::Event::MouseWheel { .. }
+                    egui::Event::PointerButton { .. } | egui::Event::MouseWheel { .. }
+                ) || matches!(
+                    crate::input::key_event(event),
+                    Some(KeyEvent::Press { .. } | KeyEvent::Release { .. })
                 )
             })
         {
@@ -776,7 +776,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// and reads in the runtime — and runs the effects the runtime leaves to the app:
     /// every [`acas_commands::Effect::InsertText`] it produced is inserted at the caret (F3/F4;
     /// see [`Self::insert_text`]), [`acas_commands::Effect::CopyText`] goes to the clipboard
-    /// (Edit ▸ Copy as text / LaTeX), [`acas_commands::Effect::Quit`] closes the window
+    /// (Edit ▸ Copy entry, Copy as and Copy session), [`acas_commands::Effect::Quit`] closes the window
     /// (File ▸ Quit), [`acas_commands::Effect::ChooseFile`] starts the chooser's dialog (or is
     /// answered as cancelled when there is no chooser), and
     /// [`acas_commands::Effect::SaveRecent`] writes the recent-files file in the config
@@ -813,7 +813,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 Effect::InsertText(text) => self.insert_text(ctx, &text),
                 // The help pane scrolls on the next draw.
                 Effect::ScrollHelp(step) => self.help.scroll(step),
-                // Edit ▸ Copy as text / LaTeX / MathML: the clipboard is the app's.
+                // The Edit menu's copies: the clipboard is the app's.
                 Effect::CopyText(text) => ctx.copy_text(text),
                 // File ▸ Quit: close the app window.
                 Effect::Quit => {
@@ -852,7 +852,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 Effect::SavePreferences(prefs) => {
                     let mut issues = Vec::new();
                     self.apply_font(&prefs, &mut issues);
-                    self.apply_language();
+                    self.refresh_menus();
                     if let Err(error) = self.config.save_preferences(&prefs) {
                         let issue = acas_commands::preferences_issue(error);
                         issues.push(issue.render(self.state.lang()));
