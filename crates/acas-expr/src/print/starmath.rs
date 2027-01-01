@@ -357,7 +357,7 @@ fn write_name_part(part: &str, out: &mut String) {
 }
 
 /// Appends a built-in function application: a special form, a StarMath operator, or the
-/// quoted name with parenthesised arguments.
+/// name as a symbol's, with parenthesised arguments.
 fn write_fn(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
     match (name, args) {
         ("sqrt", [a]) => {
@@ -417,7 +417,7 @@ fn write_fn(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out: &
         _ => {
             match starmath_operator(name) {
                 Some(op) => out.push_str(op),
-                None => write_call_name(name, out),
+                None => write_subscripted(name, out, write_name_part),
             }
             write_paren_args(style, args, in_exp, out);
         }
@@ -442,23 +442,11 @@ fn write_indexed(
     write_paren_args(style, std::slice::from_ref(arg), in_exp, out);
 }
 
-/// Appends a user call or an opaque node: the name ([`write_call_name`]), then the
-/// parenthesised arguments.
+/// Appends a user call or an opaque node: the name, with its subscripts as a symbol's, then
+/// the parenthesised arguments.
 fn write_call(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
-    write_call_name(name, out);
+    write_subscripted(name, out, write_name_part);
     write_paren_args(style, args, in_exp, out);
-}
-
-/// Appends a function or call name: one letter as is, otherwise quoted (`"erf"`), so the
-/// name reads as one token and not as a product of letters.
-fn write_call_name(name: &str, out: &mut String) {
-    if name.chars().count() == 1 {
-        out.push_str(name);
-    } else {
-        out.push('"');
-        out.push_str(name);
-        out.push('"');
-    }
 }
 
 /// Appends `args` at sum level, separated by ` , `, inside the call's own parentheses
@@ -721,7 +709,7 @@ fn lt_op(closed: bool) -> &'static str {
 
 /// The StarMath operator for a built-in function that has one — the bare names, the
 /// `arcsin`/`arccos`/`arctan` spellings and the `func ` forms —; `None` for the rest, which
-/// print as a bare one-letter name or a quoted name (see [`write_call_name`]).
+/// print like a symbol of that name.
 fn starmath_operator(name: &str) -> Option<&'static str> {
     match name {
         "sin" => Some("sin"),
