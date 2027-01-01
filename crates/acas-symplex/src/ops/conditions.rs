@@ -100,7 +100,7 @@ fn collect(expr: &Expr, conditions: &mut Vec<Condition>) {
 }
 
 /// One condition requiring `kind`'s sign of `argument`.
-fn condition(argument: &Expr, kind: Kind) -> Condition {
+pub(crate) fn condition(argument: &Expr, kind: Kind) -> Condition {
     Condition {
         argument: argument.clone(),
         kind,
@@ -146,9 +146,10 @@ fn own_conditions(expr: &Expr) -> Vec<Condition> {
             _ => Vec::new(),
         },
         Head::Pow => match children.as_slice() {
-            [base, exponent] if even_root(exponent) => vec![condition(base, Kind::NonNegative)],
-            [base, exponent] if negative_exponent(exponent) => {
-                vec![condition(base, Kind::NonZero)]
+            [base, exponent] => {
+                let root = even_root(exponent).then(|| condition(base, Kind::NonNegative));
+                let pole = negative_exponent(exponent).then(|| condition(base, Kind::NonZero));
+                root.into_iter().chain(pole).collect()
             }
             _ => Vec::new(),
         },
@@ -191,6 +192,26 @@ fn rational(expr: &Expr) -> Option<BigRational> {
         return None;
     }
     numeric_value(expr)
+}
+
+/// The factors of `value` as typed, each of which must not vanish for `value` not to: those of
+/// a product or of a quotient's numerator, and the base of a power with a positive exponent or
+/// of a square root.
+pub(crate) fn nonzero_factors(value: &Expr) -> Vec<Expr> {
+    let Expr::Node(head, children) = value else {
+        return vec![value.clone()];
+    };
+    match (head, children.as_slice()) {
+        (Head::Mul, factors) => factors.iter().flat_map(nonzero_factors).collect(),
+        (Head::Neg, [inner]) | (Head::Div, [inner, _]) => nonzero_factors(inner),
+        (Head::Pow, [base, exponent])
+            if rational(exponent).is_some_and(|value| value.numer().sign() == Sign::Plus) =>
+        {
+            nonzero_factors(base)
+        }
+        (Head::Fn(name), [inner]) if name.as_str() == "sqrt" => nonzero_factors(inner),
+        _ => vec![value.clone()],
+    }
 }
 
 /// The domain conditions of the typed expression as sets to cut the solution set by, and the

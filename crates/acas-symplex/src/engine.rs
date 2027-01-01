@@ -190,15 +190,22 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
                 )),
                 None => ops::check::decide(expr, settings)?,
             };
+            // The relation as asked, its integer calls evaluated: what an undecided Check
+            // echoes, and what a located verdict echoes with its note.
+            let echo =
+                || ops::integers::evaluate(&asked, settings).unwrap_or_else(|| asked.clone());
             let (result, note) = match verdict {
                 ops::check::Verdict::True => (sym("true"), None),
                 ops::check::Verdict::False => (sym("false"), None),
-                // The relation as asked, its integer calls evaluated: what an undecided
-                // Check echoes.
-                ops::check::Verdict::Undecided(note) => (
-                    ops::integers::evaluate(&asked, settings).unwrap_or_else(|| asked.clone()),
-                    Some(note),
+                ops::check::Verdict::TrueWhere(values) => (
+                    sym("true"),
+                    format_check_holds_where(values, &rescaled, radian.as_ref()),
                 ),
+                ops::check::Verdict::TrueOn { name, pieces } => (
+                    echo(),
+                    Some(format_true_on(&name, &pieces, &rescaled, radian.as_ref())),
+                ),
+                ops::check::Verdict::Undecided(note) => (echo(), Some(note)),
             };
             Ok(EngineOutput {
                 results: vec![result],
@@ -310,13 +317,13 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
 /// wording without values.
 const CONDITION_CAP: usize = 60;
 
-/// The warning naming where an answer holds: each of `values` once, in the session's angle
-/// unit, must not vanish. `None` when there is none.
-fn format_holds_where(
+/// The printed conditions of a holds-where note: each of `values` once, in the session's angle
+/// unit, as `value /= 0`.
+fn holds_where_conditions(
     values: Vec<Expr>,
     rescaled: &BTreeSet<String>,
     radian: Option<&EvalSettings>,
-) -> Option<Text> {
+) -> Vec<String> {
     let mut printed: Vec<String> = Vec::new();
     for value in values {
         let value = match radian {
@@ -331,6 +338,17 @@ fn format_holds_where(
             printed.push(condition);
         }
     }
+    printed
+}
+
+/// The warning naming where an answer holds: each of `values` once, in the session's angle
+/// unit, must not vanish. `None` when there is none.
+fn format_holds_where(
+    values: Vec<Expr>,
+    rescaled: &BTreeSet<String>,
+    radian: Option<&EvalSettings>,
+) -> Option<Text> {
+    let printed = holds_where_conditions(values, rescaled, radian);
     let conditions = printed.join(", ");
     (!printed.is_empty()).then(|| {
         text!(
@@ -339,6 +357,66 @@ fn format_holds_where(
             conditions
         )
     })
+}
+
+/// The note of a Check that holds only where its sides are defined: the values that must not
+/// vanish, worded as in [`format_holds_where`], or the definedness wording when the joined
+/// conditions pass [`CONDITION_CAP`]. `None` when there is no value — a `TrueWhere` verdict is
+/// never empty.
+fn format_check_holds_where(
+    values: Vec<Expr>,
+    rescaled: &BTreeSet<String>,
+    radian: Option<&EvalSettings>,
+) -> Option<Text> {
+    let printed = holds_where_conditions(values, rescaled, radian);
+    let conditions = printed.join(", ");
+    if printed.is_empty() {
+        return None;
+    }
+    if conditions.len() > CONDITION_CAP {
+        Some(text!(
+            "msg-engine-holds-where-defined",
+            "holds only where both sides are defined"
+        ))
+    } else {
+        Some(text!(
+            "msg-engine-holds-where",
+            "holds only where {conditions}",
+            conditions
+        ))
+    }
+}
+
+/// The note of a Check order that holds exactly where one variable lies in the given pieces:
+/// "depends on {name}: true where {condition}", the pieces printed canonically, joined by
+/// " or ", each in the session's angle unit. Past [`CONDITION_CAP`] the plain "depends on
+/// {name}" note stands.
+fn format_true_on(
+    name: &str,
+    pieces: &[Expr],
+    rescaled: &BTreeSet<String>,
+    radian: Option<&EvalSettings>,
+) -> Text {
+    let printed: Vec<String> = pieces
+        .iter()
+        .map(|piece| {
+            let piece = match radian {
+                Some(radian) => result_to_degrees(piece, rescaled, radian),
+                None => piece.clone(),
+            };
+            print_canonical(&piece)
+        })
+        .collect();
+    let condition = printed.join(" or ");
+    if condition.len() > CONDITION_CAP {
+        return ops::check::depends_on(name);
+    }
+    text!(
+        "msg-engine-depends-true-where",
+        "depends on {name}: true where {condition}",
+        name,
+        condition
+    )
 }
 
 /// The text of one special-values warning: the call, its parameters, and what to check. Values

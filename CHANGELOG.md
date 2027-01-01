@@ -33,15 +33,18 @@
   `a > 0` declared, and its warning says so. `x^x = c` is shown unsolved.
 - A definite integral of a circle arc with a symbolic radius is written with `pi`: the area
   `int(sqrt(a^2 - x^2), x, 0, a)` with `a` positive is `pi*a^2/4`.
-- `check` says that `<`, `<=`, `>` or `>=` holds only when its sides are real and defined for every
-  value, as `solve` does: `sqrt(x) + 1 > sqrt(x)` depends on `x`, and is `true` with `x >= 0`
-  declared. Identities of fractions still hold with `>=` and `<=`.
+- `check` says where a relation holds. One that is undefined at some values is `true` with a note:
+  `(x^2 - y^2)/(x - y) = x + y` "holds only where x - y /= 0". An order whose sides are not always
+  real depends on its variable: `sqrt(x) + 1 > sqrt(x)` "depends on x: true where x >= 0", and is
+  `true` with `x >= 0` declared.
 - Errors of the maths library are reported in AkinoCAS's own words, and in Spanish in the Spanish
   interface. A divergent integral names where it diverges: `int(1/(t - sin(t)), t, 0, 1)` says
   "the integral diverges at t = 0".
 
 ### Fixed
 
+- A root in a denominator written as a power, such as `x^(-1/2)`, needs `x /= 0`: `solve` warns of it
+  when `x` is a parameter.
 - An order between values that are not real, such as `x + i > i`, is false and has no solutions.
 - A definite integral that leaves the reals has its complex value, with a warning in the real
   domain: `int(sqrt(x^2 - 1), x, 0, 2)`. Some gave a wrong value.
