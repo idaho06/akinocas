@@ -93,11 +93,11 @@ fn transpose_in_mathml_is_a_superscript_t() {
     let ml = |e: &Expr| print_mathml(e, None, &MathTheme::default());
     assert_eq!(
         ml(&transpose(a())),
-        r#"<math display="block"><mrow><msup><mi>A</mi><mi mathvariant="sans-serif">T</mi></msup></mrow></math>"#
+        r#"<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msup><mi>A</mi><mi mathvariant="sans-serif">T</mi></msup></mrow></math>"#
     );
     assert_eq!(
         ml(&transpose(add(vec![a(), sym("B")]))),
-        r#"<math display="block"><mrow><msup><mrow><mo>(</mo><mrow><mi>A</mi><mo>+</mo><mi>B</mi></mrow><mo>)</mo></mrow><mi mathvariant="sans-serif">T</mi></msup></mrow></math>"#
+        r#"<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msup><mrow><mo>(</mo><mrow><mi>A</mi><mo>+</mo><mi>B</mi></mrow><mo>)</mo></mrow><mi mathvariant="sans-serif">T</mi></msup></mrow></math>"#
     );
 }
 

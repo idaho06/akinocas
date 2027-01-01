@@ -74,7 +74,7 @@ fn the_display_shows_the_letter_gamma() {
     assert_eq!(print_latex(&sym("eulergamma")), r"\gamma");
     assert_eq!(
         print_mathml(&sym("eulergamma"), None, &theme),
-        r#"<math display="block"><mi>γ</mi></math>"#
+        r#"<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mi>γ</mi></math>"#
     );
     // It shows as one letter, so it takes no multiplication sign beside another.
     let product = typed("x eulergamma", InputMode::Character);
@@ -113,7 +113,7 @@ fn catalans_constant_shows_as_the_letter_g() {
     assert_eq!(print_latex(&constant), "G");
     assert_eq!(
         print_mathml(&constant, None, &MathTheme::default()),
-        r#"<math display="block"><mi>G</mi></math>"#
+        r#"<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mi>G</mi></math>"#
     );
     let product = typed("x Catalan", InputMode::Character);
     assert!(!print_latex(&product).contains("cdot"));

@@ -21,7 +21,7 @@ fn two_word_names_get_a_dot() {
     assert_eq!(
         ml(&e),
         format!(
-            "<math display=\"block\"><mrow><mi>mass</mi>{DOT}<mi>acceleration</mi></mrow></math>"
+            "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mrow><mi>mass</mi>{DOT}<mi>acceleration</mi></mrow></math>"
         )
     );
     assert_eq!(
@@ -79,7 +79,7 @@ fn only_the_word_neighbours_get_a_dot() {
     let text = ml(&e);
     assert_eq!(text.matches(DOT).count(), 2, "{text}");
     assert!(text.starts_with(&format!(
-        "<math display=\"block\"><mrow><mn>2</mn>{INVISIBLE}<mi>x</mi>{DOT}"
+        "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mrow><mn>2</mn>{INVISIBLE}<mi>x</mi>{DOT}"
     )));
 }
 

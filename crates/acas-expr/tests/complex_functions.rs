@@ -36,7 +36,7 @@ fn z() -> Expr {
 /// The MathML body of `expr`, without the `<math>` wrapper.
 fn mathml(expr: &Expr) -> String {
     let doc = print_mathml(expr, None, &MathTheme::default());
-    doc.strip_prefix(r#"<math display="block">"#)
+    doc.strip_prefix(r#"<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">"#)
         .and_then(|d| d.strip_suffix("</math>"))
         .unwrap_or_else(|| panic!("not a block <math> document: {doc}"))
         .to_string()

@@ -1,6 +1,6 @@
 //! Presentation MathML with selection highlight. Each table is an inline snapshot: canonical
 //! input on the left, the
-//! MathML body (inside `<math display="block">`) on the right. Trees the canonical form cannot
+//! MathML body (inside `<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">`) on the right. Trees the canonical form cannot
 //! write directly are built by hand. The property test at the end checks that a selection only
 //! ever adds the `mathbackground` attribute.
 
@@ -14,7 +14,7 @@ use proptest::prelude::*;
 mod common;
 use common::generate::top;
 
-const OPEN: &str = r#"<math display="block">"#;
+const OPEN: &str = r#"<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">"#;
 const CLOSE: &str = "</math>";
 /// The attribute the default theme adds to the selected node's element.
 const ATTR: &str = r##" mathbackground="#3a5f9f55""##;
@@ -86,7 +86,7 @@ fn ml1_whole_document() {
     let doc = print_mathml(&parse("x + 1"), None, &MathTheme::default());
     assert_eq!(
         doc,
-        r#"<math display="block"><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow></math>"#
+        r#"<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow></math>"#
     );
 }
 
@@ -612,7 +612,7 @@ fn ml13_default_and_custom_highlight() {
     };
     assert_eq!(
         print_mathml(&x(), Some(&Path(vec![])), &theme),
-        r##"<math display="block"><mi mathbackground="#ff001080">x</mi></math>"##
+        r##"<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mi mathbackground="#ff001080">x</mi></math>"##
     );
 }
 
