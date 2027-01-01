@@ -73,6 +73,12 @@ fn copy_as_mathml_follows_the_output_base() {
 }
 
 #[test]
+fn copy_as_libreoffice_formula_follows_the_output_base() {
+    let mut state = with_radix(&["x^4"], 2);
+    assert_eq!(copied(run(&mut state, "entry.copy_starmath")), "x^{100}");
+}
+
+#[test]
 fn copy_as_text_stays_in_base_ten() {
     let mut state = with_radix(&["32"], 2);
     assert_eq!(copied(run(&mut state, "entry.copy_text")), "32");

@@ -2,12 +2,13 @@
 //! in `acas-render`, with the selected subexpression highlighted by `mathbackground`.
 
 use super::{
-    IntervalPrint, Level, SumTerm, abs_literal, declaration_parts, domain_letter, factor_level,
-    interval_print, is_frac, is_int_one, is_negative_literal, is_trailing_deg, leading_minus,
-    level_of as base_level_of, piecewise_cases, product_needs_dot, sum_term, write_decimal_point,
+    IntervalPrint, Level, NamePart, SumTerm, abs_literal, base_is_bare, declaration_parts,
+    domain_letter, factor_level, interval_print, is_frac, is_int_one, is_trailing_deg,
+    leading_minus, piecewise_cases, product_needs_dot, sum_term, typeset_level_of,
+    write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
-use crate::names::{GREEK_LETTERS, constant_letter, is_piecewise_function, is_solve_function};
+use crate::names::{is_piecewise_function, is_solve_function};
 use crate::radix::{NumberStyle, RADIX_TEN, decimal_in_base, written_integer};
 
 /// Colours of printed math. Kept free of any GUI type so this crate stays egui-free.
@@ -44,7 +45,7 @@ pub fn print_mathml_in(
     style: &NumberStyle,
 ) -> String {
     let mut printer = Printer {
-        out: String::from(r#"<math display="block">"#),
+        out: String::from(r#"<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">"#),
         selection: selection.map(|path| path.0.as_slice()),
         attr: highlight_attr(theme),
         path: Vec::new(),
@@ -60,38 +61,6 @@ pub fn print_mathml_in(
 fn highlight_attr(theme: &MathTheme) -> String {
     let [r, g, b, a] = theme.highlight;
     format!(" mathbackground=\"#{r:02x}{g:02x}{b:02x}{a:02x}\"")
-}
-
-/// The level at which `expr` binds on its own in MathML, beyond the shared [`base_level_of`]:
-/// `25 · 10²` is a product, and `a mod b` binds like a product factor. A decimal with a
-/// negative mantissa keeps the `Neg` level the shared rule gives it.
-fn level_of(expr: &Expr) -> Level {
-    match expr {
-        Expr::Decimal(d) if d.exp10 >= 0 && !is_negative_literal(expr) => Level::Product,
-        _ if is_mod(expr) => Level::Product,
-        _ => base_level_of(expr),
-    }
-}
-
-/// Whether `expr` is the built-in `mod(a, b)`.
-fn is_mod(expr: &Expr) -> bool {
-    matches!(expr, Expr::Node(Head::Fn(name), children) if name.as_str() == "mod" && children.len() == 2)
-}
-
-/// Whether a power base or factorial operand prints without parentheses: a name, a
-/// non-negative integer, a non-negative point decimal, or a call that is not `mod` — the
-/// transpose included, like the one-argument functions.
-fn base_is_bare(expr: &Expr) -> bool {
-    match expr {
-        Expr::Sym(_) => true,
-        // A negative number prints with a leading minus, so as a base it is parenthesised.
-        Expr::Int(_) => !is_negative_literal(expr),
-        Expr::Decimal(d) => d.exp10 < 0 && !is_negative_literal(expr),
-        Expr::Node(Head::Fn(_) | Head::Call(_) | Head::Opaque(_) | Head::Transpose, _) => {
-            !is_mod(expr)
-        }
-        Expr::Node(_, _) | Expr::Rational(_) => false,
-    }
 }
 
 /// The MathML printer: output text, the selection path, the path being printed and the
@@ -127,7 +96,7 @@ impl Printer<'_> {
 
     /// Appends `expr`, parenthesised when its level is below `min`.
     fn write_expr(&mut self, expr: &Expr, min: Level, in_exp: bool) {
-        if level_of(expr) < min {
+        if typeset_level_of(expr) < min {
             self.write_wrapped(expr, in_exp);
         } else {
             self.write_node(expr, in_exp);
@@ -137,7 +106,7 @@ impl Printer<'_> {
     /// Like [`Printer::write_expr`], but outside exponents a fraction is never parenthesised:
     /// `<mfrac>` delimits itself.
     fn write_loose(&mut self, expr: &Expr, min: Level, in_exp: bool) {
-        if level_of(expr) < min && !(is_frac(expr) && !in_exp) {
+        if typeset_level_of(expr) < min && !(is_frac(expr) && !in_exp) {
             self.write_wrapped(expr, in_exp);
         } else {
             self.write_node(expr, in_exp);
@@ -642,24 +611,15 @@ impl Printer<'_> {
     /// as `<mi>`, `inf` as ∞, `zoo` as ±∞ in a row, `nan` as `?`, anything else escaped
     /// in `<mi>`.
     fn write_name_part(&mut self, part: &str) {
-        if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
-            self.token("mn", part);
-        } else if part.chars().count() == 1 {
-            self.token("mi", part);
-        } else if part == "inf" {
-            self.out.push_str("<mi>∞</mi>");
-        } else if part == "zoo" {
-            self.out.push_str("<mrow><mo>±</mo><mi>∞</mi></mrow>");
-        } else if part == "nan" {
-            self.out.push_str("<mi>?</mi>");
-        } else if let Some(letter) = constant_letter(part) {
-            self.token("mi", letter.encode_utf8(&mut [0; 4]));
-        } else if let Some(letter) = greek_letter(part) {
-            self.out.push_str("<mi>");
-            self.out.push(letter);
-            self.out.push_str("</mi>");
-        } else {
-            self.token("mi", part);
+        match NamePart::of(part) {
+            NamePart::Digits(digits) => self.token("mn", digits),
+            NamePart::Letter(text) | NamePart::Word(text) => self.token("mi", text),
+            NamePart::Infinity => self.out.push_str("<mi>∞</mi>"),
+            NamePart::ComplexInfinity => self.out.push_str("<mrow><mo>±</mo><mi>∞</mi></mrow>"),
+            NamePart::Undefined => self.out.push_str("<mi>?</mi>"),
+            NamePart::Constant(letter) | NamePart::Greek { letter, .. } => {
+                self.token("mi", letter.encode_utf8(&mut [0; 4]));
+            }
         }
     }
 
@@ -1037,12 +997,4 @@ fn relation_op(head: &Head) -> Option<&'static str> {
 /// The operator text of `<` or `≤`; escaped when written, so `<` becomes `&lt;`.
 fn lt_op(closed: bool) -> &'static str {
     if closed { "≤" } else { "<" }
-}
-
-/// The Unicode letter of a lowercase Greek name: `alpha` → α, `omicron` → ο, `pi` → π.
-fn greek_letter(part: &str) -> Option<char> {
-    GREEK_LETTERS
-        .iter()
-        .find(|(_, name)| *name == part)
-        .map(|(letter, _)| *letter)
 }

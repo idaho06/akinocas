@@ -17,6 +17,8 @@
   is `atan(1/a)/a` where `a /= 0`.
 - The branches of the Lambert W function can be typed: `LambertW(z, -1)`, shown as W with the branch
   as an index.
+- Edit → Copy as LibreOffice formula copies the entry, or the selected part, to paste into the
+  command box of LibreOffice Math.
 
 ### Changed
 
@@ -52,6 +54,11 @@
 - `solve` lists no false roots for `ln(a*x) + ln(x) = 1` with `a` positive.
 - A conditional answer such as `int(ln(floor(x)), x)` no longer warns of an undefined case that
   its condition excludes.
+- Copy as MathML copies a declaration, such as `p :∈ Real (0, ∞)`.
+- Copy as LaTeX and the LaTeX export write the subscripts of a function name: `Z_rlc(R)` is Z
+  with the subscript rlc.
+- Copy as MathML declares the MathML namespace, so LibreOffice Math's "Import MathML from
+  Clipboard" no longer imports an empty formula.
 
 ## 1.4.0 — 2026-12-31
 

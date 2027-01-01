@@ -128,6 +128,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("app.quit", App, &["Ctrl+Q"], &[Home, Select, Plot]),
     ("entry.copy_text", App, &[], &[Home, Select]),
     ("entry.copy_mathml", App, &[], &[Home, Select]),
+    ("entry.copy_starmath", App, &[], &[Home, Select]),
     ("session.copy_text", App, &[], &[Home, Select, Plot]),
     ("plot.copy_image", App, &[], &[Home, Select, Plot]),
     // F6 toggles the pane; the location switch has no key.
@@ -359,6 +360,8 @@ fn commands_say_what_they_apply_to() {
         ("link.prev", NeedsComment),
         ("entry.copy_text", NeedsEntry),
         ("entry.copy_latex", NeedsEntry),
+        ("entry.copy_mathml", NeedsFormula),
+        ("entry.copy_starmath", NeedsFormula),
         ("entry.move_up", NeedsEntry),
         ("entry.move_down", NeedsEntry),
         ("entry.reevaluate", NeedsExpression),

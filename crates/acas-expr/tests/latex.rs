@@ -530,3 +530,16 @@ fn a_ragged_list_prints_every_item() {
         assert!(latex.contains(item), "{latex}");
     }
 }
+
+#[test]
+fn a_function_name_has_its_subscripts() {
+    assert_snapshot!(table(&[
+        "Z_rlc(R, L)", "angle_between(u, v)", "f_1(x)^2", "phi(x)", "Z_rlc(w) := w",
+    ]), @r"
+    Z_rlc(R, L)  =>  Z_{\mathrm{rlc}}(R, L)
+    angle_between(u, v)  =>  \operatorname{angle}_{\mathrm{between}}(u, v)
+    f_1(x)^2  =>  f_{1}(x)^{2}
+    phi(x)  =>  \phi(x)
+    Z_rlc(w) := w  =>  Z_{\mathrm{rlc}}(w) := w
+    ");
+}

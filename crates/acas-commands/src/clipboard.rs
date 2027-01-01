@@ -1,7 +1,11 @@
-//! The clipboard commands: Copy as MathML, Copy session as text and Copy plot as image.
+//! The clipboard commands: Copy as MathML, Copy as LibreOffice formula, Copy session as text
+//! and Copy plot as image.
 //!
 //! - `entry.copy_mathml`: routed through `copy_entry`, as Copy as text, with the
 //!   MathML printer and no highlight.
+//! - `entry.copy_starmath`: routed through `copy_entry` likewise, with the StarMath printer
+//!   for LibreOffice Math and no comment form, so a comment is refused by the command's
+//!   applicability.
 //! - `session.copy_text`: [`crate::Effect::CopyText`] of every entry, one line each in display
 //!   order joined by `\n` with no trailing newline: an expression's canonical text, a comment's
 //!   text as typed ([`comment_typed`]), its links shown as the entries' current positions. An

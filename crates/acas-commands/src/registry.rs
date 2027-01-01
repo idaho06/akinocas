@@ -7,7 +7,9 @@ use acas_i18n::Lang;
 
 use crate::menu::menu_path;
 use crate::spec::{
-    Applicability::{self, Always, NeedsComment, NeedsEntry, NeedsExpression, NeedsRelation},
+    Applicability::{
+        self, Always, NeedsComment, NeedsEntry, NeedsExpression, NeedsFormula, NeedsRelation,
+    },
     ArgKind, ArgSpec, ChoiceOption, CommandId,
     CommandKind::{self, App, Build, Rewrite},
     CommandSpec,
@@ -362,7 +364,10 @@ const COMMANDS: &[Row] = &[
     ("entry.copy_text", "Copy as text", "Copy the selected part as plain text.",
         App, &[], HOME_SELECT, NeedsEntry, no_args),
     ("entry.copy_mathml", "Copy as MathML", "Copy the selected part as MathML.",
-        App, &[], HOME_SELECT, NeedsExpression, no_args),
+        App, &[], HOME_SELECT, NeedsFormula, no_args),
+    ("entry.copy_starmath", "Copy as LibreOffice formula",
+        "Copy the selected part as a LibreOffice formula.",
+        App, &[], HOME_SELECT, NeedsFormula, no_args),
     ("session.copy_text", "Copy session as text", "Copy every entry as text, one per line.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("plot.copy_image", "Copy plot as image", "Copy the plot pane as an image.",

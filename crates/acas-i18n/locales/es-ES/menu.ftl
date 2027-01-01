@@ -32,6 +32,7 @@ menu-edit-redo = Rehacer
 menu-entry-copy_latex = Copiar como LaTeX
 menu-entry-copy_text = Copiar como texto
 menu-entry-copy_mathml = Copiar como MathML
+menu-entry-copy_starmath = Copiar como fórmula de LibreOffice
 menu-session-copy_text = Copiar sesión como texto
 menu-plot-copy_image = Copiar gráfica como imagen
 menu-entry-edit = Editar comentario

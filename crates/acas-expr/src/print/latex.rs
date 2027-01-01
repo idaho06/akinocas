@@ -3,15 +3,13 @@
 //! [`print_latex`] is the same in base 10.
 
 use super::{
-    IntervalPrint, Level, SumTerm, declaration_parts, factor_level, interval_print, is_frac,
-    is_int_one, is_negative_literal, is_sym, is_trailing_deg, leading_minus,
-    level_of as base_level_of, mark_op, piecewise_cases, product_needs_dot, sum_term,
-    write_decimal_point,
+    IntervalPrint, Level, NamePart, SumTerm, base_is_bare, declaration_parts, factor_level,
+    interval_print, is_frac, is_int_one, is_sym, is_trailing_deg, leading_minus, mark_op,
+    piecewise_cases, product_needs_dot, sum_term, typeset_level_of, write_decimal_point,
+    write_subscripted,
 };
 use crate::ast::{Decimal, Expr, Head};
-use crate::names::{
-    EULER_GAMMA, GREEK_NAMES, constant_letter, is_piecewise_function, is_solve_function,
-};
+use crate::names::{is_piecewise_function, is_solve_function};
 use crate::radix::{NumberStyle, RADIX_TEN, decimal_in_base, written_integer};
 
 /// Prints `expr` as math-mode LaTeX in base 10. Needs no package beyond `amsmath`.
@@ -28,26 +26,10 @@ pub fn print_latex_in(expr: &Expr, style: &NumberStyle) -> String {
     out
 }
 
-/// The level at which `expr` binds on its own in LaTeX, beyond the shared [`base_level_of`]:
-/// `25 \cdot 10^{2}` is a product, and `a \bmod b` binds like a product factor. A decimal with
-/// a negative mantissa keeps the `Neg` level the shared rule gives it.
-fn level_of(expr: &Expr) -> Level {
-    match expr {
-        Expr::Decimal(d) if d.exp10 >= 0 && !is_negative_literal(expr) => Level::Product,
-        _ if is_mod(expr) => Level::Product,
-        _ => base_level_of(expr),
-    }
-}
-
-/// Whether `expr` is the built-in `mod(a, b)`.
-fn is_mod(expr: &Expr) -> bool {
-    matches!(expr, Expr::Node(Head::Fn(name), children) if name.as_str() == "mod" && children.len() == 2)
-}
-
 /// Appends `expr` to `out`, parenthesised when its level is below `min`, the level the
 /// surrounding position requires. `in_exp` is set for the whole subtree under a `^{…}`.
 fn write_expr(style: &NumberStyle, expr: &Expr, min: Level, in_exp: bool, out: &mut String) {
-    if level_of(expr) < min {
+    if typeset_level_of(expr) < min {
         write_wrapped(style, expr, in_exp, out);
     } else {
         write_bare(style, expr, in_exp, out);
@@ -57,7 +39,7 @@ fn write_expr(style: &NumberStyle, expr: &Expr, min: Level, in_exp: bool, out: &
 /// Like [`write_expr`], but outside exponents a fraction is never parenthesised: `\frac{a}{b}`
 /// delimits itself (`x \frac{1}{3}`). An inline `a/b` in an exponent does not.
 fn write_loose(style: &NumberStyle, expr: &Expr, min: Level, in_exp: bool, out: &mut String) {
-    if level_of(expr) < min && !(is_frac(expr) && !in_exp) {
+    if typeset_level_of(expr) < min && !(is_frac(expr) && !in_exp) {
         write_wrapped(style, expr, in_exp, out);
     } else {
         write_bare(style, expr, in_exp, out);
@@ -103,7 +85,7 @@ fn write_bare(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) 
     match expr {
         Expr::Int(n) => out.push_str(&written_integer(n, style.radix)),
         Expr::Decimal(d) => write_decimal(style, d, out),
-        Expr::Sym(name) => write_name(name.as_str(), out),
+        Expr::Sym(name) => write_subscripted(name.as_str(), out, write_name_part),
         Expr::Rational(r) => {
             if in_exp {
                 // Inline inside an exponent.
@@ -343,21 +325,7 @@ fn write_product(style: &NumberStyle, factors: &[Expr], in_exp: bool, out: &mut 
 /// Appends a power base or factorial operand: parenthesised unless it is a name, a
 /// non-negative number or a function call.
 fn write_base(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) {
-    let bare = match expr {
-        Expr::Sym(_) => true,
-        // A negative number prints with a leading minus, so as a base it is parenthesised.
-        Expr::Int(_) => !is_negative_literal(expr),
-        Expr::Decimal(d) => d.exp10 < 0 && !is_negative_literal(expr),
-        // `a \bmod b` is not call-shaped, so it is parenthesised as a base; a transpose is
-        // call-shaped enough to stay bare as a factorial operand (`A^{\mathsf{T}}!`).
-        Expr::Node(Head::Fn(_) | Head::Call(_) | Head::Opaque(_) | Head::Transpose, _)
-            if !is_mod(expr) =>
-        {
-            true
-        }
-        Expr::Node(_, _) | Expr::Rational(_) => false,
-    };
-    if bare {
+    if base_is_bare(expr) {
         write_bare(style, expr, in_exp, out);
     } else {
         write_wrapped(style, expr, in_exp, out);
@@ -383,50 +351,31 @@ fn write_power_base(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut St
     }
 }
 
-/// Appends a name: one letter as is, a Greek name as `\alpha` (`omicron` as `o`), `inf`
-/// as `\infty`, `zoo` as `\pm\infty`, `nan` as `?`, other multi-letter names as
-/// `\mathrm{…}`; each `_` opens a `_{…}` that the next part is printed into, closed after
-/// the last part — in a loop, so a name with very many subscripts does not recurse once
-/// per `_`.
-fn write_name(name: &str, out: &mut String) {
-    let mut parts = name.split('_').peekable();
-    while let Some(part) = parts.next() {
-        write_name_part(part, out);
-        if parts.peek().is_some() {
-            out.push_str("_{");
-        }
-    }
-    for _ in 0..name.matches('_').count() {
-        out.push('}');
-    }
-}
-
-/// Appends one `_`-free part of a name.
+/// Appends one `_`-free part of a name: one letter as is, a Greek name as `\alpha`
+/// (`omicron` as `o`), `inf` as `\infty`, `zoo` as `\pm\infty`, `nan` as `?`, other
+/// multi-letter names as `\mathrm{…}`.
 fn write_name_part(part: &str, out: &mut String) {
-    let mut chars = part.chars();
-    if let (Some(c), None) = (chars.next(), chars.next()) {
-        out.push(c);
-    } else if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
-        out.push_str(part);
-    } else if part == "omicron" {
-        out.push('o');
-    } else if part == EULER_GAMMA {
-        out.push_str("\\gamma");
-    } else if let Some(letter) = constant_letter(part) {
-        out.push(letter);
-    } else if part == "inf" {
-        out.push_str("\\infty");
-    } else if part == "zoo" {
-        out.push_str("\\pm\\infty");
-    } else if part == "nan" {
-        out.push('?');
-    } else if GREEK_NAMES.contains(&part) {
-        out.push('\\');
-        out.push_str(part);
-    } else {
-        out.push_str("\\mathrm{");
-        out.push_str(part);
-        out.push('}');
+    match NamePart::of(part) {
+        NamePart::Digits(text) | NamePart::Letter(text) => out.push_str(text),
+        NamePart::Infinity => out.push_str("\\infty"),
+        NamePart::ComplexInfinity => out.push_str("\\pm\\infty"),
+        NamePart::Undefined => out.push('?'),
+        // Euler's constant is the command, as the variable `gamma` is.
+        NamePart::Constant('γ') => out.push_str("\\gamma"),
+        NamePart::Constant(letter) => out.push(letter),
+        // LaTeX has no `\omicron`.
+        NamePart::Greek {
+            name: "omicron", ..
+        } => out.push('o'),
+        NamePart::Greek { name, .. } => {
+            out.push('\\');
+            out.push_str(name);
+        }
+        NamePart::Word(word) => {
+            out.push_str("\\mathrm{");
+            out.push_str(word);
+            out.push('}');
+        }
     }
 }
 
@@ -517,14 +466,20 @@ fn write_indexed(
     write_paren_args(style, std::slice::from_ref(arg), in_exp, out);
 }
 
-/// Appends a user call or an opaque node: one letter as is, otherwise
-/// `\operatorname{name}`, then the parenthesised arguments.
+/// Appends a user call or an opaque node: the name, with its subscripts as a symbol's, then
+/// the parenthesised arguments.
 fn write_call(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
-    if name.chars().count() == 1 {
-        out.push_str(name);
-    } else {
-        write_operatorname(name, out);
-    }
+    let mut is_base = true;
+    write_subscripted(name, out, |part, out| {
+        // A word as a function name is an operator, where a word as a symbol is `\mathrm`.
+        let operator =
+            std::mem::take(&mut is_base) && matches!(NamePart::of(part), NamePart::Word(_));
+        if operator {
+            write_operatorname(part, out);
+        } else {
+            write_name_part(part, out);
+        }
+    });
     write_paren_args(style, args, in_exp, out);
 }
 
@@ -728,7 +683,7 @@ fn write_big_op(style: &NumberStyle, op: &str, children: &[Expr], in_exp: bool, 
 /// other symbol, anything else at the loosest level.
 fn write_variable(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) {
     match expr {
-        Expr::Sym(name) => write_name(name.as_str(), out),
+        Expr::Sym(name) => write_subscripted(name.as_str(), out, write_name_part),
         _ => write_loose(style, expr, Level::LOOSEST, in_exp, out),
     }
 }

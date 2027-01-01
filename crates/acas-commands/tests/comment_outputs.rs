@@ -74,6 +74,16 @@ fn copy_as_mathml_still_refuses_a_comment() {
 }
 
 #[test]
+fn copy_as_libreoffice_formula_refuses_a_comment() {
+    let mut state = with_comment("note");
+    assert!(run(&mut state, "entry.copy_starmath").is_empty());
+    assert_eq!(
+        status(&state),
+        "Copy as LibreOffice formula: the entry is a comment"
+    );
+}
+
+#[test]
 fn the_copies_still_need_a_highlighted_entry() {
     let mut state = AppState::new();
     assert!(run(&mut state, "entry.copy_text").is_empty());

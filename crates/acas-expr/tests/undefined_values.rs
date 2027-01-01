@@ -123,10 +123,10 @@ fn mathml_shows_plus_minus_infinity_and_a_question_mark() {
     let theme = MathTheme::default();
     assert_eq!(
         print_mathml(&sym("zoo"), None, &theme),
-        r#"<math display="block"><mrow><mo>±</mo><mi>∞</mi></mrow></math>"#
+        r#"<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mo>±</mo><mi>∞</mi></mrow></math>"#
     );
     assert_eq!(
         print_mathml(&sym("nan"), None, &theme),
-        r#"<math display="block"><mi>?</mi></math>"#
+        r#"<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mi>?</mi></math>"#
     );
 }
