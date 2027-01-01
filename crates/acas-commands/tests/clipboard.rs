@@ -1,6 +1,6 @@
-//! The clipboard commands: Copy as MathML, Copy session as text and Copy plot as image.
+//! The clipboard commands: Copy entry, Copy as MathML, Copy session as text and Copy plot as image.
 
-use acas_commands::{Action, AppState, CommandId, Effect, Registry, update};
+use acas_commands::{Action, AppState, CommandId, CopyFormat, Effect, Registry, update};
 use acas_expr::parser::parse;
 use acas_expr::print::mathml::MathTheme;
 use acas_expr::{print_canonical, print_mathml};
@@ -124,6 +124,74 @@ fn a_declaration_is_copied_as_mathml() {
             None,
             &MathTheme::default()
         ))]
+    );
+}
+
+// ---------------------------------------------------------------- copy entry
+
+/// What `entry.copy` puts on the clipboard for the last of `entries` with the preference
+/// `format`.
+fn copy_entry_as(format: CopyFormat, entries: &[&str]) -> Vec<Effect> {
+    let mut state = with_entries(entries);
+    state.prefs.copy_format = format;
+    run(&mut state, "entry.copy")
+}
+
+#[test]
+fn copy_entry_writes_the_preferred_format() {
+    for (format, command) in [
+        (CopyFormat::Latex, "entry.copy_latex"),
+        (CopyFormat::MathMl, "entry.copy_mathml"),
+        (CopyFormat::Text, "entry.copy_text"),
+        (CopyFormat::LibreOffice, "entry.copy_starmath"),
+    ] {
+        for entry in ["x^2/2", "p :∈ Real (0, ∞)"] {
+            let want = run(&mut with_entries(&[entry]), command);
+            assert!(!want.is_empty(), "{command} {entry}");
+            assert_eq!(copy_entry_as(format, &[entry]), want, "{format:?} {entry}");
+        }
+    }
+}
+
+#[test]
+fn copy_entry_copies_the_selected_part() {
+    let mut state = with_entries(&["a+b^2"]);
+    state.prefs.copy_format = CopyFormat::LibreOffice;
+    run(&mut state, "select.start");
+    run(&mut state, "select.next");
+    assert_eq!(
+        run(&mut state, "entry.copy"),
+        [Effect::CopyText("b^{2}".to_string())]
+    );
+}
+
+#[test]
+fn copy_entry_copies_a_comment_as_latex_or_else_as_typed() {
+    let comment = |format| {
+        let mut state = AppState::new();
+        state.prefs.copy_format = format;
+        state.highlight = Some(state.session.append_comment("# **Big** one".to_string()));
+        state
+    };
+    for (format, command) in [
+        (CopyFormat::Latex, "entry.copy_latex"),
+        (CopyFormat::MathMl, "entry.copy_text"),
+        (CopyFormat::Text, "entry.copy_text"),
+        (CopyFormat::LibreOffice, "entry.copy_text"),
+    ] {
+        let want = run(&mut comment(format), command);
+        assert!(!want.is_empty(), "{command}");
+        assert_eq!(run(&mut comment(format), "entry.copy"), want, "{format:?}");
+    }
+}
+
+#[test]
+fn copy_entry_needs_an_entry() {
+    let mut state = AppState::new();
+    assert!(run(&mut state, "entry.copy").is_empty());
+    assert_eq!(
+        state.status_text(&Registry::builtin()),
+        "Copy entry: no entry highlighted"
     );
 }
 

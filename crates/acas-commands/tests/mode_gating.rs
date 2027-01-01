@@ -101,6 +101,7 @@ fn math_author_entry_and_select_commands_do_not_run_in_plot() {
         "author.start",
         "entry.delete",
         "entry.reevaluate",
+        "entry.copy",
         "entry.copy_latex",
         "entry.copy_text",
         "nav.next",
