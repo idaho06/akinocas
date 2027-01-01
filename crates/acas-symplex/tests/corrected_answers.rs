@@ -1,7 +1,8 @@
 //! Answers that are easy to get wrong: numeric integrals with an endpoint singularity, symmetric
-//! integrals, antiderivatives of roots of powers, identities of inverse and special
-//! functions, factorial quotients, orders between values that are not real, the conditions of
-//! powers of zero and equations with a parameter whose candidates are not all roots.
+//! integrals, antiderivatives of roots of powers, definite integrals with a case split or a
+//! complex value, identities of inverse and special functions, factorial quotients, orders between
+//! values that are not real, the conditions of powers of zero and equations with a parameter whose
+//! candidates are not all roots.
 
 mod common;
 use common::*;
@@ -9,7 +10,7 @@ use common::*;
 use acas_engine::{
     Assumption, EngineOp, EngineOutput, EngineResponse, EvalSettings, SimplifyOptions,
 };
-use acas_expr::{Name, print_canonical};
+use acas_expr::{Name, print_canonical, substitute};
 
 fn answer(response: EngineResponse, text: &str) -> String {
     match response {
@@ -166,4 +167,94 @@ fn only_the_roots_of_an_equation_with_a_parameter_are_listed() {
         let texts: Vec<String> = results.iter().map(print_canonical).collect();
         assert_eq!(texts, expected, "{equation}");
     }
+}
+
+const BOTH_POSITIVE: &[&str] = &["a > 0", "b > 0"];
+
+const QUADRATIC: &str = "int(1/(x^2 + a*x + b), x, 0, 1)";
+
+const QUADRATIC_ANSWER: &str = "piecewise(2*atan(sqrt(4*b - a^2)/(a + 2*b))/sqrt(4*b - a^2), \
+     4*b > a^2, 2*atanh(sqrt(a^2 - 4*b)/(a + 2*b))/sqrt(a^2 - 4*b), a^2 > 4*b, 2/(a + 2*b))";
+
+#[test]
+fn a_quadratic_denominator_in_positive_letters_has_a_value_for_each_case() {
+    for (input, expected) in [
+        (QUADRATIC, QUADRATIC_ANSWER),
+        (QUADRATIC_ANSWER, QUADRATIC_ANSWER),
+        (
+            "int(1/(a*x^2 + b*(1 - x^2)), x, 0, 1)",
+            "piecewise(atan(sqrt(b*(a - b))/b)/sqrt(b*(a - b)), a > b, \
+             atanh(sqrt(b*(b - a))/b)/sqrt(b*(b - a)), b > a, 1/b)",
+        ),
+        (
+            "int(1/(x^2 + a*x + b), x, 0, inf)",
+            "piecewise(2*atan(sqrt(4*b - a^2)/a)/sqrt(4*b - a^2), 4*b > a^2, \
+             2*atanh(sqrt(a^2 - 4*b)/a)/sqrt(a^2 - 4*b), a^2 > 4*b, 2/a)",
+        ),
+    ] {
+        assert_eq!(simplify_in(BOTH_POSITIVE, input), expected, "{input}");
+    }
+}
+
+#[test]
+fn each_case_of_a_quadratic_denominator_agrees_with_the_integral_in_numbers() {
+    // One pair of letters for each of the three cases.
+    for (a, b) in [("1", "1"), ("3", "1"), ("2", "1")] {
+        let approximate = |text: &str| {
+            let pairs = [(typed("a"), typed(a)), (typed("b"), typed(b))];
+            let op = EngineOp::Approximate {
+                expr: substitute(&typed(text), &pairs),
+                digits: 12,
+            };
+            answer(run_default(op), text)
+        };
+        assert_eq!(
+            approximate(QUADRATIC_ANSWER),
+            approximate(QUADRATIC),
+            "a = {a}, b = {b}"
+        );
+    }
+}
+
+#[test]
+fn powers_of_a_circle_arc_have_a_value() {
+    for (input, expected) in [
+        ("int((a^2-x^2)^(3/2), x, 0, a)", "3*pi*a^4/16"),
+        ("int((a^2-x^2)^(5/2), x, 0, a)", "5*pi*a^6/32"),
+    ] {
+        assert_eq!(simplify_in(&["a > 0"], input), expected, "{input}");
+    }
+}
+
+#[test]
+fn a_logarithm_that_leaves_the_reals_has_its_complex_value() {
+    let text = "int(ln(x^2-1), x, 0, 2)";
+    let op = EngineOp::Simplify {
+        expr: typed(text),
+        options: SimplifyOptions::default(),
+    };
+    assert_eq!(
+        canonical_warned(run_default(op), &["the integrand is not real"]),
+        "ln(27) - 4 + pi*i"
+    );
+}
+
+#[test]
+fn a_pole_that_may_lie_between_the_bounds_keeps_the_warning() {
+    let op = EngineOp::Simplify {
+        expr: typed(QUADRATIC),
+        options: SimplifyOptions::default(),
+    };
+    let settings = declared(EvalSettings::default(), &["a < 0", "b > 0"]);
+    let out = run(op, settings).expect("simplify");
+    let warning = out.warning.as_deref().unwrap_or_default();
+    assert!(
+        warning.starts_with("Integral taken as F(b) - F(a)"),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn a_power_that_falls_too_slowly_diverges() {
+    assert_eq!(simplify_in(&["p < 1"], "int(1/x^p, x, 1, inf)"), "inf");
 }
