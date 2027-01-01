@@ -263,3 +263,21 @@ fn declarations() {
     x :∈ Real (-inf, 0]  =>  x : in setR ~ left ( - infinity , 0 right ]
     ");
 }
+
+#[test]
+fn a_trailing_degree_unit_is_the_degree_sign() {
+    assert_snapshot!(table(&["30*deg", "2*x*deg", "sin(30*deg)"]), @r"
+    30*deg  =>  30°
+    2*x*deg  =>  2 x°
+    sin(30*deg)  =>  sin left ( 30° right )
+    ");
+}
+
+#[test]
+fn a_quoted_number_still_counts_as_a_number_in_a_product() {
+    let e = parse_canonical("x*31").expect("parses");
+    assert_eq!(
+        print_starmath_in(&e, &NumberStyle::new(16, 10)),
+        r#"x cdot "1F""#
+    );
+}
