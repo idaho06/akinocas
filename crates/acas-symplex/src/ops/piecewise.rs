@@ -99,9 +99,11 @@ pub(crate) fn decide(condition: &Expr, settings: &EvalSettings) -> Option<bool> 
             super::check::Verdict::True => Some(true),
             super::check::Verdict::False => Some(false),
             // A condition decided here holds no free variable (see the guard above), so a
-            // verdict that names values or pieces cannot occur.
-            super::check::Verdict::TrueWhere(_) | super::check::Verdict::TrueOn { .. } => None,
-            super::check::Verdict::Undecided(_) => None,
+            // verdict that names values or pieces cannot occur; like an undecided verdict, it
+            // reads as None.
+            super::check::Verdict::TrueWhere(_)
+            | super::check::Verdict::TrueOn { .. }
+            | super::check::Verdict::Undecided(_) => None,
         },
     }
 }

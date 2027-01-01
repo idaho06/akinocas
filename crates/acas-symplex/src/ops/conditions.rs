@@ -100,7 +100,7 @@ fn collect(expr: &Expr, conditions: &mut Vec<Condition>) {
 }
 
 /// One condition requiring `kind`'s sign of `argument`.
-pub(crate) fn condition(argument: &Expr, kind: Kind) -> Condition {
+fn condition(argument: &Expr, kind: Kind) -> Condition {
     Condition {
         argument: argument.clone(),
         kind,

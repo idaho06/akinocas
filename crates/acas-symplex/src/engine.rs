@@ -199,7 +199,7 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
                 ops::check::Verdict::False => (sym("false"), None),
                 ops::check::Verdict::TrueWhere(values) => (
                     sym("true"),
-                    format_check_holds_where(values, &rescaled, radian.as_ref()),
+                    Some(format_check_holds_where(values, &rescaled, radian.as_ref())),
                 ),
                 ops::check::Verdict::TrueOn { name, pieces } => (
                     echo(),
@@ -317,28 +317,48 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
 /// wording without values.
 const CONDITION_CAP: usize = 60;
 
+/// `expr` in the session's angle unit: converted back (see [`result_to_degrees`]) when the
+/// degree-mode boundary ran the operation in radians, borrowed as it is otherwise.
+fn in_session_unit<'a>(
+    expr: &'a Expr,
+    rescaled: &BTreeSet<String>,
+    radian: Option<&EvalSettings>,
+) -> Cow<'a, Expr> {
+    match radian {
+        Some(radian) => Cow::Owned(result_to_degrees(expr, rescaled, radian)),
+        None => Cow::Borrowed(expr),
+    }
+}
+
 /// The printed conditions of a holds-where note: each of `values` once, in the session's angle
-/// unit, as `value /= 0`.
+/// unit, as `value /= 0`, joined by ", ".
 fn holds_where_conditions(
     values: Vec<Expr>,
     rescaled: &BTreeSet<String>,
     radian: Option<&EvalSettings>,
-) -> Vec<String> {
+) -> String {
     let mut printed: Vec<String> = Vec::new();
     for value in values {
-        let value = match radian {
-            Some(radian) => result_to_degrees(&value, rescaled, radian),
-            None => value,
-        };
         let condition = format!(
             "{} /= 0",
-            print_canonical(&ops::special_values::unsigned(present(value.clone())))
+            print_canonical(&ops::special_values::unsigned(present(
+                in_session_unit(&value, rescaled, radian).into_owned()
+            )))
         );
         if !printed.contains(&condition) {
             printed.push(condition);
         }
     }
-    printed
+    printed.join(", ")
+}
+
+/// The "holds only where {conditions}" text of the joined printed conditions.
+fn holds_where_text(conditions: String) -> Text {
+    text!(
+        "msg-engine-holds-where",
+        "holds only where {conditions}",
+        conditions
+    )
 }
 
 /// The warning naming where an answer holds: each of `values` once, in the session's angle
@@ -348,42 +368,27 @@ fn format_holds_where(
     rescaled: &BTreeSet<String>,
     radian: Option<&EvalSettings>,
 ) -> Option<Text> {
-    let printed = holds_where_conditions(values, rescaled, radian);
-    let conditions = printed.join(", ");
-    (!printed.is_empty()).then(|| {
-        text!(
-            "msg-engine-holds-where",
-            "holds only where {conditions}",
-            conditions
-        )
-    })
+    let conditions = holds_where_conditions(values, rescaled, radian);
+    (!conditions.is_empty()).then(|| holds_where_text(conditions))
 }
 
 /// The note of a Check that holds only where its sides are defined: the values that must not
-/// vanish, worded as in [`format_holds_where`], or the definedness wording when the joined
-/// conditions pass [`CONDITION_CAP`]. `None` when there is no value — a `TrueWhere` verdict is
-/// never empty.
+/// vanish, worded as in [`holds_where_text`], or the definedness wording when the joined
+/// conditions pass [`CONDITION_CAP`]. A `TrueWhere` verdict is never empty, so the note always
+/// stands.
 fn format_check_holds_where(
     values: Vec<Expr>,
     rescaled: &BTreeSet<String>,
     radian: Option<&EvalSettings>,
-) -> Option<Text> {
-    let printed = holds_where_conditions(values, rescaled, radian);
-    let conditions = printed.join(", ");
-    if printed.is_empty() {
-        return None;
-    }
+) -> Text {
+    let conditions = holds_where_conditions(values, rescaled, radian);
     if conditions.len() > CONDITION_CAP {
-        Some(text!(
+        text!(
             "msg-engine-holds-where-defined",
             "holds only where both sides are defined"
-        ))
+        )
     } else {
-        Some(text!(
-            "msg-engine-holds-where",
-            "holds only where {conditions}",
-            conditions
-        ))
+        holds_where_text(conditions)
     }
 }
 
@@ -399,13 +404,7 @@ fn format_true_on(
 ) -> Text {
     let printed: Vec<String> = pieces
         .iter()
-        .map(|piece| {
-            let piece = match radian {
-                Some(radian) => result_to_degrees(piece, rescaled, radian),
-                None => piece.clone(),
-            };
-            print_canonical(&piece)
-        })
+        .map(|piece| print_canonical(&in_session_unit(piece, rescaled, radian)))
         .collect();
     let condition = printed.join(" or ");
     if condition.len() > CONDITION_CAP {
@@ -430,10 +429,6 @@ fn format_special_warning(
     radian: Option<&EvalSettings>,
     silent_over_cap: bool,
 ) -> Option<Text> {
-    let back = |expr: &Expr| match radian {
-        Some(radian) => result_to_degrees(expr, rescaled, radian),
-        None => expr.clone(),
-    };
     let call = warning.call.clone();
     let parameters = warning.parameters.join(", ");
     let general = text!(
@@ -448,7 +443,14 @@ fn format_special_warning(
             let name = &warning.parameters[0];
             let checks = values
                 .iter()
-                .map(|value| format!("{name} = {}", print_canonical(&present(back(value)))))
+                .map(|value| {
+                    format!(
+                        "{name} = {}",
+                        print_canonical(&present(
+                            in_session_unit(value, rescaled, radian).into_owned()
+                        ))
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             Some(text!(
@@ -462,7 +464,14 @@ fn format_special_warning(
         ops::special_values::Kind::Condition(conditions) => {
             let printed = conditions
                 .iter()
-                .map(|condition| format!("{} = 0", print_canonical(&present(back(condition)))))
+                .map(|condition| {
+                    format!(
+                        "{} = 0",
+                        print_canonical(&present(
+                            in_session_unit(condition, rescaled, radian).into_owned()
+                        ))
+                    )
+                })
                 .map(Text::plain)
                 .reduce(|first, second| {
                     Text::new("msg-or", format!("{first} or {second}"))

@@ -14,6 +14,7 @@
 //! leave it open (see [`by_condition`]). A vector or matrix has no symplex tree, so list
 //! relations are decided from the shapes.
 
+use std::borrow::Borrow;
 use std::collections::BTreeSet;
 
 use acas_engine::{Capability, EngineError, EvalSettings, OpKind};
@@ -82,51 +83,77 @@ pub(crate) enum Verdict {
     Undecided(Text),
 }
 
+impl Verdict {
+    /// The three-valued reading of the verdict: `None` when it is undecided or located.
+    fn truth(&self) -> Option<bool> {
+        match self {
+            Verdict::True | Verdict::TrueWhere(_) => Some(true),
+            Verdict::False => Some(false),
+            Verdict::TrueOn { .. } | Verdict::Undecided(_) => None,
+        }
+    }
+
+    /// The values a `TrueWhere` verdict carries.
+    fn values(&self) -> Option<&[Expr]> {
+        match self {
+            Verdict::TrueWhere(values) => Some(values),
+            _ => None,
+        }
+    }
+
+    /// The verdict of a condition that holds where none of `values` vanishes, each named once:
+    /// `TrueWhere` of them, or `True` when there is none.
+    fn true_where(values: impl IntoIterator<Item = impl Borrow<Expr>>) -> Verdict {
+        let mut named: Vec<Expr> = Vec::new();
+        for value in values {
+            let value = value.borrow();
+            if !named.contains(value) {
+                named.push(value.clone());
+            }
+        }
+        if named.is_empty() {
+            Verdict::True
+        } else {
+            Verdict::TrueWhere(named)
+        }
+    }
+}
+
 /// The verdict of a relation that holds wherever its sides are defined: `TrueWhere` of the
-/// values its definedness conditions need nonzero, or `True` when the declarations leave none
-/// that can vanish (see [`conditions::holds_only_where`]). Each value is named by its factors
-/// (see [`conditions::nonzero_factors`] and [`symbol_factors`]). One that does not convert is not
-/// named.
-fn true_where_defined(expr: &Expr, settings: &EvalSettings) -> Verdict {
-    let nonzero: Vec<Condition> = conditions::of(expr)
+/// values its definedness conditions need nonzero, or `True` when none can vanish — no
+/// definedness condition names a free variable, the declared context cannot be built, or every
+/// value is proved nonzero (see [`conditions::holds_only_where`]). Each value is named by its
+/// factors (see [`conditions::nonzero_factors`] and [`symbol_factors`]); one that does not
+/// convert or holds no free variable is not named.
+fn true_where_defined(expr: &Expr, conditions: &[Condition], settings: &EvalSettings) -> Verdict {
+    let factors: Vec<Expr> = conditions
         .iter()
         .filter(|condition| {
             condition.kind == Kind::NonZero && has_free_variable(&condition.argument)
         })
         .flat_map(|condition| conditions::nonzero_factors(&condition.argument))
-        .map(|factor| conditions::condition(&factor, Kind::NonZero))
         .collect();
-    if nonzero.is_empty() {
+    if factors.is_empty() {
         return Verdict::True;
     }
     let Ok(ctx) = declared_context(expr, settings) else {
         return Verdict::True;
     };
-    let values = conditions::on_parameters(&ctx, &nonzero, &BTreeSet::new());
+    // A constant factor such as the `2` of `2*x` cannot vanish and is not named.
+    let values: Vec<Ex> = factors
+        .iter()
+        .filter(|factor| has_free_variable(factor))
+        .filter_map(|factor| to_ex(&ctx, factor).ok())
+        .collect();
     let values = values.iter().flat_map(symbol_factors).collect();
     // A sum can simplify to a product there, such as `4*sin(a)^2 - 4` to `-4*cos(a)^2`.
     let named = conditions::holds_only_where(values, &[], settings);
-    true_where(
+    Verdict::true_where(
         named
             .iter()
             .flat_map(conditions::nonzero_factors)
             .filter(has_free_variable),
     )
-}
-
-/// The verdict of a condition that holds where none of `values` vanishes, each named once.
-fn true_where(values: impl IntoIterator<Item = Expr>) -> Verdict {
-    let mut named: Vec<Expr> = Vec::new();
-    for value in values {
-        if !named.contains(&value) {
-            named.push(value);
-        }
-    }
-    if named.is_empty() {
-        Verdict::True
-    } else {
-        Verdict::TrueWhere(named)
-    }
 }
 
 /// The factors of `value` that hold a symbol, so a product names each factor: `x*y` gives `x`
@@ -212,12 +239,13 @@ fn not_a_relation() -> EngineError {
 /// A condition joined by `And`/`Or` — a chain read as the `And` of its two relations: each part
 /// decided by [`decide`], the verdicts combined three-valued (see
 /// [`super::combine_verdicts`]) — a false part makes an `And` false, a true part an `Or` true,
-/// and a `TrueWhere` part counts as true while it carries the values the verdict keeps. A
-/// `TrueOn` part counts as undecided with the plain "depends on …" note. Every part is looked
-/// at: an `Or` must tell a plain `True` from a `TrueWhere` one. An error in one part is not an
-/// error of the whole when another part settles the verdict. Left undecided, [`by_condition`]
-/// decides what the declared range of the one free variable proves; otherwise the verdict is
-/// undecided with the note of the first undecided part.
+/// and a `TrueWhere` part counts as true while it carries the values the verdict keeps. A part
+/// that settles the verdict ends the look — a false part of an `And`, a plain `True` part of an
+/// `Or`; a `TrueWhere` part never settles an `Or`, which must tell it from a plain `True`. A
+/// `TrueOn` part counts as undecided with the plain "depends on …" note. An error in one part is
+/// not an error of the whole when another part settles the verdict. Left undecided,
+/// [`by_condition`] decides what the declared range of the one free variable proves; otherwise
+/// the verdict is undecided with the note of the first undecided part.
 fn decide_joined(
     expr: &Expr,
     head: &Head,
@@ -226,34 +254,31 @@ fn decide_joined(
 ) -> Result<Verdict, EngineError> {
     let mut first_note = None;
     let mut first_error = None;
-    // Each part as its three-valued verdict and the values a `TrueWhere` carries.
-    let mut verdicts: Vec<(Option<bool>, Option<Vec<Expr>>)> = Vec::new();
+    // Each part's verdict as decided; an error reads as undecided while it is remembered.
+    let mut verdicts: Vec<Verdict> = Vec::new();
     for part in parts {
         match decide(part, settings) {
-            Ok(Verdict::True) => verdicts.push((Some(true), None)),
-            Ok(Verdict::TrueWhere(values)) => verdicts.push((Some(true), Some(values))),
-            Ok(Verdict::False) => verdicts.push((Some(false), None)),
-            Ok(Verdict::TrueOn { name, .. }) => {
+            Ok(Verdict::False) if *head == Head::And => return Ok(Verdict::False),
+            Ok(Verdict::True) if *head == Head::Or => return Ok(Verdict::True),
+            Ok(verdict) => {
                 if first_note.is_none() {
-                    first_note = Some(depends_on(&name));
+                    first_note = match &verdict {
+                        Verdict::Undecided(note) => Some(note.clone()),
+                        Verdict::TrueOn { name, .. } => Some(depends_on(name)),
+                        _ => None,
+                    };
                 }
-                verdicts.push((None, None));
-            }
-            Ok(Verdict::Undecided(note)) => {
-                if first_note.is_none() {
-                    first_note = Some(note);
-                }
-                verdicts.push((None, None));
+                verdicts.push(verdict);
             }
             Err(error) => {
                 if first_error.is_none() {
                     first_error = Some(error);
                 }
-                verdicts.push((None, None));
+                verdicts.push(Verdict::Undecided(could_not_decide()));
             }
         }
     }
-    let combined = super::combine_verdicts(head, verdicts.iter().map(|(verdict, _)| *verdict));
+    let combined = super::combine_verdicts(head, verdicts.iter().map(Verdict::truth));
     if let Some(holds) = combined {
         if !holds {
             return Ok(Verdict::False);
@@ -272,40 +297,26 @@ fn decide_joined(
 }
 
 /// The verdict of a joined condition its parts prove true. An `And` carries the union of its
-/// parts' values, each once in order, or is plain `True` when there are none. An `Or` is plain
-/// `True` when one part is, or when [`by_condition`] proves the whole condition over the
-/// declared range; otherwise it holds where every `TrueWhere` part holds — the values common to
-/// all of them — and is plain `True` when they have none in common.
-fn joined_true(
-    head: &Head,
-    expr: &Expr,
-    verdicts: &[(Option<bool>, Option<Vec<Expr>>)],
-    settings: &EvalSettings,
-) -> Verdict {
+/// parts' values, each once in order, or is plain `True` when there are none. An `Or` — a plain
+/// `True` part already returned in [`decide_joined`] — is plain `True` when [`by_condition`]
+/// proves the whole condition over the declared range; otherwise it holds where every `TrueWhere`
+/// part holds — the values common to all of them — and is plain `True` when they have none in
+/// common.
+fn joined_true(head: &Head, expr: &Expr, verdicts: &[Verdict], settings: &EvalSettings) -> Verdict {
     if *head == Head::And {
-        let values = verdicts.iter().filter_map(|(_, values)| values.as_ref());
-        return true_where(values.flatten().cloned());
-    }
-    if verdicts
-        .iter()
-        .any(|(verdict, values)| *verdict == Some(true) && values.is_none())
-    {
-        return Verdict::True;
+        return Verdict::true_where(verdicts.iter().filter_map(Verdict::values).flatten());
     }
     if matches!(by_condition(expr, settings), Some(Verdict::True)) {
         return Verdict::True;
     }
-    let parts: Vec<&Vec<Expr>> = verdicts
-        .iter()
-        .filter_map(|(_, values)| values.as_ref())
-        .collect();
+    let parts: Vec<&[Expr]> = verdicts.iter().filter_map(Verdict::values).collect();
     let Some(first) = parts.first() else {
         return Verdict::True;
     };
     let common = first
         .iter()
         .filter(|value| parts[1..].iter().all(|part| part.contains(value)));
-    true_where(common.cloned())
+    Verdict::true_where(common)
 }
 
 /// The setup the range steps [`by_range`] and [`by_condition`] share: the one free variable of
@@ -473,13 +484,13 @@ fn check_eq(
     let equal = lhs_ex.equals(&rhs_ex);
     let identity = Equation::new(lhs_ex, rhs_ex).is_identity();
     if equal == Some(true) || identity == Some(true) {
-        return Ok(true_where_defined(expr, settings));
+        return Ok(true_where_defined(expr, &conditions::of(expr), settings));
     }
     if equal == Some(false) {
         return Ok(Verdict::False);
     }
     if identity != Some(false) && proves_zero(expr, &difference, ctx) {
-        return Ok(true_where_defined(expr, settings));
+        return Ok(true_where_defined(expr, &conditions::of(expr), settings));
     }
     if matches!(by_range(expr, settings), Some(Verdict::False)) {
         return Ok(Verdict::False);
@@ -520,7 +531,7 @@ fn check_cells(
         }
     }
     if all_true {
-        Ok(true_where(values))
+        Ok(Verdict::true_where(&values))
     } else if any_undefined {
         Ok(Verdict::Undecided(undefined_note()))
     } else {
@@ -724,7 +735,7 @@ fn where_real(expr: &Expr, conditions: &[Condition], settings: &EvalSettings) ->
         })
         .collect();
     if open.is_empty() {
-        return true_where_defined(expr, settings);
+        return true_where_defined(expr, conditions, settings);
     }
     let names: BTreeSet<&str> = open
         .iter()
@@ -748,17 +759,72 @@ fn where_real(expr: &Expr, conditions: &[Condition], settings: &EvalSettings) ->
         }
     }
     if matches!(verdict, Verdict::True) {
-        true_where_defined(expr, settings)
+        true_where_defined(expr, conditions, settings)
     } else {
         verdict
     }
 }
 
+/// The declared range of the one variable `name` against the solution sets of `conditions`, in
+/// the declared context of `name` — which holds the request's declarations, so that `2n + 1` has
+/// no zero for an integer `n`: the setup and the classification the one-variable steps
+/// [`realness_in_one`] and [`by_condition_sets`] share.
+enum RangeSets {
+    /// The context, the range or the sets cannot be built.
+    Undecided,
+    /// The sets leave nothing of the range.
+    Empty,
+    /// Every set holds the range and none was skipped.
+    AllHeld,
+    /// No set leaves out a part of the range, but one is unproved or was skipped.
+    Open,
+    /// A set leaves out part of the range: the context, the range cut by the sets, and whether
+    /// a condition was skipped.
+    PartLeft {
+        ctx: symplex::context::Context,
+        cut: SetEx,
+        skipped: bool,
+    },
+}
+
+/// The [`RangeSets`] of the conditions of the one variable `name`.
+fn range_sets(conditions: &[&Condition], name: &str, settings: &EvalSettings) -> RangeSets {
+    let variable = sym(name);
+    let Ok(ctx) = declared_context(&variable, settings) else {
+        return RangeSets::Undecided;
+    };
+    let Some(range) = declared_range(&ctx, name, settings) else {
+        return RangeSets::Undecided;
+    };
+    let var = ctx.symbol(name);
+    let Ok((sets, skipped)) = condition_sets(conditions.iter().copied(), &ctx, &var, name) else {
+        return RangeSets::Undecided;
+    };
+    let cut = intersect_all(range.clone(), &sets);
+    if cut.is_empty() == Some(true) {
+        return RangeSets::Empty;
+    }
+    let held: Vec<Option<bool>> = sets.iter().map(|set| range.is_subset(set)).collect();
+    if held.contains(&Some(false)) {
+        return RangeSets::PartLeft {
+            ctx,
+            cut,
+            skipped: skipped.is_some(),
+        };
+    }
+    if skipped.is_none() && held.iter().all(|is_subset| *is_subset == Some(true)) {
+        RangeSets::AllHeld
+    } else {
+        RangeSets::Open
+    }
+}
+
 /// The unproved realness conditions of an order, all in the one variable `name`: the declared
-/// range against their solution sets. Sets leaving nothing of the range make the order false;
-/// every set holding the range, none skipped, leaves the order true where its sides are defined
-/// (see [`true_where_defined`]); a set leaving out a part of the range gives the pieces where
-/// the order holds (see [`true_on_pieces`]); anything undecidable stays "could not decide".
+/// range against their solution sets (see [`range_sets`]). Sets leaving nothing of the range
+/// make the order false; every set holding the range, none skipped, leaves the order true where
+/// its sides are defined (see [`true_where_defined`]); a set leaving out a part of the range
+/// gives the pieces where the order holds (see [`true_on_pieces`]); anything undecidable stays
+/// "could not decide".
 fn realness_in_one(
     expr: &Expr,
     open: &[&Condition],
@@ -766,51 +832,34 @@ fn realness_in_one(
     name: &str,
     settings: &EvalSettings,
 ) -> Verdict {
-    let undecided = || Verdict::Undecided(could_not_decide());
-    let variable = sym(name);
-    let Ok(ctx) = declared_context(&variable, settings) else {
-        return undecided();
-    };
-    let Some(range) = declared_range(&ctx, name, settings) else {
-        return undecided();
-    };
-    let var = ctx.symbol(name);
-    let Ok((sets, skipped)) = condition_sets(open.iter().copied(), &ctx, &var, name) else {
-        return undecided();
-    };
-    if intersect_all(range.clone(), &sets).is_empty() == Some(true) {
-        return Verdict::False;
+    match range_sets(open, name, settings) {
+        RangeSets::Undecided | RangeSets::Open => Verdict::Undecided(could_not_decide()),
+        RangeSets::Empty => Verdict::False,
+        RangeSets::AllHeld => true_where_defined(expr, conditions, settings),
+        RangeSets::PartLeft { ctx, cut, skipped } => {
+            if skipped {
+                Verdict::Undecided(depends_on(name))
+            } else {
+                true_on_pieces(conditions, name, &ctx, cut)
+            }
+        }
     }
-    let held: Vec<Option<bool>> = sets.iter().map(|set| range.is_subset(set)).collect();
-    if !held.contains(&Some(false)) {
-        return if skipped.is_none() && held.iter().all(|is_subset| *is_subset == Some(true)) {
-            true_where_defined(expr, settings)
-        } else {
-            undecided()
-        };
-    }
-    true_on_pieces(conditions, name, &ctx, range, &sets, skipped.is_some())
 }
 
-/// The pieces where an order holds when its unproved realness conditions share the one variable
-/// `name` and one of their sets leaves out part of the declared range: the intersection of the
-/// range with those sets and with the sets of the relation's definedness conditions in `name`,
-/// written as relations the way Solve writes its pieces (see
-/// [`super::inequality::piece_entry`]). The "depends on `name`" note stands when a realness set
-/// is skipped, a definedness condition lives in another variable or cannot be listed, or the
-/// pieces cannot be drawn; an intersection left empty means the order holds nowhere.
+/// The pieces where an order holds when one of its unproved realness conditions leaves out part
+/// of the declared range: the range cut by the realness sets (see [`range_sets`]), cut again by
+/// the sets of the relation's definedness conditions in the one variable `name`, written as
+/// relations the way Solve writes its pieces (see [`super::inequality::piece_entry`]). The
+/// "depends on `name`" note stands when a definedness condition lives in another variable or
+/// cannot be listed, or the pieces cannot be drawn; an intersection left empty means the order
+/// holds nowhere.
 fn true_on_pieces(
     conditions: &[Condition],
     name: &str,
     ctx: &symplex::context::Context,
-    range: SetEx,
-    sets: &[SetEx],
-    skipped: bool,
+    cut: SetEx,
 ) -> Verdict {
     let depends = || Verdict::Undecided(depends_on(name));
-    if skipped {
-        return depends();
-    }
     let nonzero: Vec<&Condition> = conditions
         .iter()
         .filter(|condition| condition.kind == Kind::NonZero)
@@ -831,8 +880,7 @@ fn true_on_pieces(
     if defined_skipped.is_some() {
         return depends();
     }
-    let all: Vec<SetEx> = sets.iter().chain(&defined_sets).cloned().collect();
-    let held = intersect_all(range, &all);
+    let held = intersect_all(cut, &defined_sets);
     if held.has_unevaluated() {
         return depends();
     }
@@ -876,33 +924,15 @@ fn condition_proved(condition: &Condition, settings: &EvalSettings) -> bool {
 }
 
 /// The declared range of `name` against the solution sets of `conditions`, all in that one
-/// variable: true when every set holds the range, false when they leave nothing of it, and
-/// undecided otherwise — naming the variable when a set leaves out a part of the range. The
-/// context holds the request's declarations, so that `2n + 1` has no zero for an integer `n`.
+/// variable (see [`range_sets`]): true when every set holds the range, false when they leave
+/// nothing of it, and undecided otherwise — naming the variable when a set leaves out a part of
+/// the range.
 fn by_condition_sets(conditions: &[&Condition], name: &str, settings: &EvalSettings) -> Verdict {
-    let undecided = || Verdict::Undecided(could_not_decide());
-    let variable = sym(name);
-    let Ok(ctx) = declared_context(&variable, settings) else {
-        return undecided();
-    };
-    let Some(range) = declared_range(&ctx, name, settings) else {
-        return undecided();
-    };
-    let Ok((sets, skipped)) =
-        condition_sets(conditions.iter().copied(), &ctx, &ctx.symbol(name), name)
-    else {
-        return undecided();
-    };
-    if intersect_all(range.clone(), &sets).is_empty() == Some(true) {
-        return Verdict::False;
-    }
-    let held: Vec<Option<bool>> = sets.iter().map(|set| range.is_subset(set)).collect();
-    if held.contains(&Some(false)) {
-        Verdict::Undecided(depends_note(&variable))
-    } else if skipped.is_none() && held.iter().all(|is_subset| *is_subset == Some(true)) {
-        Verdict::True
-    } else {
-        undecided()
+    match range_sets(conditions, name, settings) {
+        RangeSets::Undecided | RangeSets::Open => Verdict::Undecided(could_not_decide()),
+        RangeSets::Empty => Verdict::False,
+        RangeSets::AllHeld => Verdict::True,
+        RangeSets::PartLeft { .. } => Verdict::Undecided(depends_on(name)),
     }
 }
 
