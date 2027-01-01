@@ -58,6 +58,7 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Copy as LaTeX", "entry.copy_latex"),
             ("Copy as text", "entry.copy_text"),
             ("Copy as MathML", "entry.copy_mathml"),
+            ("Copy as LibreOffice formula", "entry.copy_starmath"),
             ("Copy session as text", "session.copy_text"),
             ("Copy plot as image", "plot.copy_image"),
             ("Edit comment", "entry.edit"),

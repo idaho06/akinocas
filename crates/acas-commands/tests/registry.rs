@@ -128,6 +128,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("app.quit", App, &["Ctrl+Q"], &[Home, Select, Plot]),
     ("entry.copy_text", App, &[], &[Home, Select]),
     ("entry.copy_mathml", App, &[], &[Home, Select]),
+    ("entry.copy_starmath", App, &[], &[Home, Select]),
     ("session.copy_text", App, &[], &[Home, Select, Plot]),
     ("plot.copy_image", App, &[], &[Home, Select, Plot]),
     // F6 toggles the pane; the location switch has no key.

@@ -68,6 +68,34 @@ fn copy_as_mathml_needs_an_expression() {
     assert!(run(&mut state, "entry.copy_mathml").is_empty());
 }
 
+// ---------------------------------------------------------------- copy as LibreOffice formula
+
+#[test]
+fn copy_as_libreoffice_formula_copies_the_entry() {
+    let mut state = with_entries(&["x^2 + 1"]);
+    assert_eq!(
+        run(&mut state, "entry.copy_starmath"),
+        [Effect::CopyText("x^{2} + 1".to_string())]
+    );
+}
+
+#[test]
+fn copy_as_libreoffice_formula_copies_the_selected_part() {
+    let mut state = with_entries(&["a+b^2"]);
+    run(&mut state, "select.start");
+    run(&mut state, "select.next");
+    assert_eq!(
+        run(&mut state, "entry.copy_starmath"),
+        [Effect::CopyText("b^{2}".to_string())]
+    );
+}
+
+#[test]
+fn copy_as_libreoffice_formula_needs_an_expression() {
+    let mut state = AppState::new();
+    assert!(run(&mut state, "entry.copy_starmath").is_empty());
+}
+
 // ---------------------------------------------------------------- copy session as text
 
 #[test]
