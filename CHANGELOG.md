@@ -17,6 +17,8 @@
   is `atan(1/a)/a` where `a /= 0`.
 - The branches of the Lambert W function can be typed: `LambertW(z, -1)`, shown as W with the branch
   as an index.
+- Edit → Copy as LibreOffice formula copies the entry, or the selected part, to paste into the
+  command box of LibreOffice Math.
 
 ### Changed
 

@@ -30,5 +30,6 @@ pub use path::PathError;
 pub use print::canonical::{parse_canonical, print_canonical, print_canonical_in};
 pub use print::latex::{print_latex, print_latex_in};
 pub use print::mathml::{MathTheme, print_mathml, print_mathml_in};
+pub use print::starmath::{print_starmath, print_starmath_in};
 pub use radix::NumberStyle;
 pub use substitute::{substitute, substitute_text};

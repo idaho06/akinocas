@@ -231,6 +231,9 @@ cmd-entry-copy_text = Copiar como texto
 cmd-entry-copy_mathml = Copiar como MathML
     .description = Copiar la parte seleccionada como MathML.
 
+cmd-entry-copy_starmath = Copiar como fórmula de LibreOffice
+    .description = Copiar la parte seleccionada como fórmula de LibreOffice.
+
 cmd-session-copy_text = Copiar sesión como texto
     .description = Copiar todas las entradas como texto, una por línea.
 

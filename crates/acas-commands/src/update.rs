@@ -8,7 +8,7 @@ use acas_expr::print::mathml::MathTheme;
 use acas_expr::relation::is_condition;
 use acas_expr::{
     Expr, Head, NumberStyle, ParseError, ParseErrorKind, Path, diagnose, index_subscripts,
-    print_canonical, print_latex_in, print_mathml_in,
+    print_canonical, print_latex_in, print_mathml_in, print_starmath_in,
 };
 use acas_session::{
     ArgValue, Body, EntryId, Provenance, Session, comment_edit_line, comment_line, comment_typed,
@@ -340,6 +340,10 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
                 |expr| print_mathml_in(expr, None, &MathTheme::default(), &style),
                 None,
             );
+        }
+        "entry.copy_starmath" => {
+            let style = copy_style(state);
+            return copy_entry(state, |expr| print_starmath_in(expr, &style), None);
         }
         "session.copy_text" => return clipboard::copy_session(state),
         "plot.copy_image" => return clipboard::copy_plot(state),
@@ -1370,19 +1374,20 @@ fn about(state: &mut AppState) {
     ));
 }
 
-/// The [`NumberStyle`] `entry.copy_latex` and `entry.copy_mathml` write numbers in: the
-/// session's output base and digits, with the window's own default digits when the session does
-/// not say.
+/// The [`NumberStyle`] `entry.copy_latex`, `entry.copy_mathml` and `entry.copy_starmath`
+/// write numbers in: the session's output base and digits, with the window's own default
+/// digits when the session does not say.
 fn copy_style(state: &AppState) -> NumberStyle {
     display_style(state.session.settings(), state.prefs.default_digits())
 }
 
-/// `entry.copy_text` / `entry.copy_latex` / `entry.copy_mathml` (Edit menu): the highlighted
-/// entry as one [`Effect::CopyText`] for the app to put on the clipboard; the mode and the
-/// selection are kept. An expression entry prints the selected part in Select mode, else the
-/// whole entry (see [`select::target_expr`]), with `print`; a comment with `comment`. The
-/// applicability check above already refused the command with `Copy as text: no entry
-/// highlighted` / `Copy as LaTeX: no entry highlighted` when nothing is highlighted.
+/// `entry.copy_text` / `entry.copy_latex` / `entry.copy_mathml` / `entry.copy_starmath`
+/// (Edit menu): the highlighted entry as one [`Effect::CopyText`] for the app to put on the
+/// clipboard; the mode and the selection are kept. An expression entry prints the selected
+/// part in Select mode, else the whole entry (see [`select::target_expr`]), with `print`; a
+/// comment with `comment`. The applicability check above already refused the command with
+/// `Copy as text: no entry highlighted` / `Copy as LaTeX: no entry highlighted` when nothing
+/// is highlighted.
 fn copy_entry(
     state: &AppState,
     print: impl Fn(&Expr) -> String,
@@ -1398,7 +1403,8 @@ fn copy_entry(
         Body::Expr(expr) => print(select::target_expr(expr, state.selection.as_ref())),
         Body::Comment(stored) => match comment {
             Some(print_comment) => print_comment(stored, &state.session),
-            // Copy as MathML refuses a comment by its applicability, so this never runs.
+            // Copy as MathML and Copy as LibreOffice formula refuse a comment by their
+            // applicability, so this never runs.
             None => return Vec::new(),
         },
     };

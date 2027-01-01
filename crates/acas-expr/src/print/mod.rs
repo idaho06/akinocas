@@ -1,4 +1,4 @@
-//! Printers: expression tree → text, plus the small helpers both printers share.
+//! Printers: expression tree → text, plus the small helpers the printers share.
 
 use std::borrow::Cow;
 
@@ -10,6 +10,7 @@ use num_bigint::{BigInt, Sign};
 pub mod canonical;
 pub mod latex;
 pub mod mathml;
+pub mod starmath;
 
 /// A precedence level of printed output, loosest to tightest — the parser's grammar order:
 /// `or`, `and`, relation/define, sum, product, unary sign, power, postfix `!`/`` ` ``, atom.
@@ -34,9 +35,9 @@ impl Level {
     pub(crate) const LOOSEST: Level = Level::Or;
 }
 
-/// The level at which `expr` binds on its own in both printers. A printer with extra forms at
-/// a tighter level than here — the LaTeX printer's scientific decimals and `a \bmod b` —
-/// overrides this.
+/// The level at which `expr` binds on its own in the printers. A printer with extra forms at
+/// a tighter level than here — the scientific decimals and the `mod` quotient the LaTeX,
+/// MathML and StarMath printers print — overrides this.
 pub(crate) fn level_of(expr: &Expr) -> Level {
     match expr {
         // A negative literal prints with a leading minus, so it binds like a `Neg`.
