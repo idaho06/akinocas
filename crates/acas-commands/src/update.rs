@@ -696,7 +696,8 @@ fn target_refusal(
 /// `<Name>: no entry highlighted` when there is neither an entry nor an expression, `<Name>: the
 /// entry is not a comment` when a comment is needed but the entry holds an expression,
 /// `<Name>: the entry is a comment` when there is an entry but no expression, `<Name>: a
-/// declaration has no value` when the expression's root is a `Head::Declare`, and
+/// declaration has no value` when the expression's root is a `Head::Declare` and the command
+/// needs more than a formula, and
 /// `<Name>: not a relation` when a condition is needed but `expr` is not one (see
 /// [`acas_expr::relation::is_condition`]).
 pub(crate) fn refusal_message(
@@ -736,7 +737,7 @@ pub(crate) fn refusal_message(
     let Some(expr) = expr else {
         return refusal("msg-is-a-comment", "the entry is a comment");
     };
-    if matches!(expr, Expr::Node(Head::Declare, _)) {
+    if applies_to != Applicability::NeedsFormula && matches!(expr, Expr::Node(Head::Declare, _)) {
         return refusal("msg-declaration-no-value", "a declaration has no value");
     }
     if applies_to == Applicability::NeedsRelation && !is_condition(expr) {

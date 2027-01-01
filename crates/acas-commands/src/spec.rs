@@ -135,6 +135,9 @@ pub enum Applicability {
     NeedsEntry,
     /// A highlighted entry that holds an expression (not a comment).
     NeedsExpression,
+    /// A highlighted entry that holds an expression, a declaration included: what can be
+    /// written as a formula.
+    NeedsFormula,
     /// A highlighted entry that holds a comment.
     NeedsComment,
     /// A highlighted expression that is a condition: a relation (`=`, `<`, …), a chain or an

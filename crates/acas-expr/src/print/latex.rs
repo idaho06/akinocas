@@ -470,13 +470,23 @@ fn write_indexed(
     write_paren_args(style, std::slice::from_ref(arg), in_exp, out);
 }
 
-/// Appends a user call or an opaque node: one letter as is, otherwise
-/// `\operatorname{name}`, then the parenthesised arguments.
+/// Appends a user call or an opaque node: the name, with its subscripts as a symbol's, then
+/// the parenthesised arguments.
 fn write_call(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
-    if name.chars().count() == 1 {
-        out.push_str(name);
+    let (base, subscript) = match name.split_once('_') {
+        Some((base, subscript)) => (base, Some(subscript)),
+        None => (name, None),
+    };
+    // A word as a function name is an operator, where a word as a symbol is `\mathrm`.
+    if base.chars().count() == 1 || GREEK_NAMES.contains(&base) {
+        write_name_part(base, out);
     } else {
-        write_operatorname(name, out);
+        write_operatorname(base, out);
+    }
+    if let Some(subscript) = subscript {
+        out.push_str("_{");
+        write_subscripted(subscript, out, write_name_part);
+        out.push('}');
     }
     write_paren_args(style, args, in_exp, out);
 }

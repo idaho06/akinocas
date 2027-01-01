@@ -54,6 +54,9 @@
 - `solve` lists no false roots for `ln(a*x) + ln(x) = 1` with `a` positive.
 - A conditional answer such as `int(ln(floor(x)), x)` no longer warns of an undefined case that
   its condition excludes.
+- Copy as MathML copies a declaration, such as `p :∈ Real (0, ∞)`.
+- Copy as LaTeX and the LaTeX export write the subscripts of a function name: `Z_rlc(R)` is Z
+  with the subscript rlc.
 - Copy as MathML declares the MathML namespace, so LibreOffice Math's "Import MathML from
   Clipboard" no longer imports an empty formula.
 
