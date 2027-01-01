@@ -565,7 +565,7 @@ fn symplex_results_convert() {
     ];
     for e in inputs {
         let ex = ctx.from_tree(&to_tree(&e).expect("converts"));
-        let result = from_tree(&ex.to_tree());
+        let result = from_tree(&ex.to_tree().unwrap());
         assert!(result.is_ok(), "{e:?} → {result:?}");
     }
 }

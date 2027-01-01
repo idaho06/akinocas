@@ -214,7 +214,7 @@ fn mixed_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr
     if im.is_zero() != Some(true)
         && let Some(re_value) = re.as_rational()
     {
-        return rational_and_decimal_imag(&re_value, &im, digits);
+        return rational_and_decimal_imag(&crate::num::big_rat(&re_value), &im, digits);
     }
     // `Value::Mixed` is the precision pass's, so a divergent integral stays as it is.
     decimal_value(expr, Divergent::Keep, digits, settings)

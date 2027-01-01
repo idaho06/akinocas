@@ -565,7 +565,7 @@ fn symplex_accepts_every_converted_tree() {
         let tree = conv(&e);
         let ex = ctx.from_tree(&tree);
         // A second trip through the tree is a fixpoint.
-        assert_eq!(ctx.from_tree(&ex.to_tree()), ex, "{e:?}");
+        assert_eq!(ctx.from_tree(&ex.to_tree().unwrap()), ex, "{e:?}");
     }
 }
 

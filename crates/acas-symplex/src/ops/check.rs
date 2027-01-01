@@ -554,10 +554,9 @@ fn proves_zero(expr: &Expr, difference: &Ex, ctx: &symplex::context::Context) ->
         }
         let denominator = denominator.simplify();
         denominator.is_zero() != Some(true)
-            && !matches!(
-                denominator.to_tree(),
-                ExprTree::NaN | ExprTree::ComplexInfinity
-            )
+            && denominator
+                .to_tree()
+                .is_ok_and(|tree| !matches!(tree, ExprTree::NaN | ExprTree::ComplexInfinity))
     };
     let has_angle_function = || {
         expr.any(|node| {
@@ -654,8 +653,8 @@ fn check_order(
     }
     let simplified = to_ex(ctx, expr)?.simplify();
     match simplified.to_tree() {
-        ExprTree::BoolTrue => Ok(Verdict::True),
-        ExprTree::BoolFalse => Ok(Verdict::False),
+        Ok(ExprTree::BoolTrue) => Ok(Verdict::True),
+        Ok(ExprTree::BoolFalse) => Ok(Verdict::False),
         _ => match expr {
             Expr::Node(head, _) if proves_zero(expr, &(lhs_ex - rhs_ex), ctx) => {
                 Ok(of_equal_sides(head))
@@ -982,14 +981,15 @@ fn by_range(expr: &Expr, settings: &EvalSettings) -> Option<Verdict> {
 /// relation decides. Conversion alone yields NaN. Complex infinity (`1/0`) and `inf` are values,
 /// not undefined.
 pub(crate) fn is_undefined(side: &Ex) -> bool {
-    side.to_tree() == ExprTree::NaN
+    matches!(side.to_tree(), Ok(ExprTree::NaN))
 }
 
 /// Whether both sides are infinite in a way that leaves open which is larger, or whether they
 /// are equal: infinities of one sign, or the undirected infinity against any infinity. `inf`
 /// against `-inf` is not such a pair.
 fn incomparable(lhs: &Ex, rhs: &Ex) -> bool {
-    match (infinity(&lhs.to_tree()), infinity(&rhs.to_tree())) {
+    let end = |side: &Ex| side.to_tree().ok().and_then(|tree| infinity(&tree));
+    match (end(lhs), end(rhs)) {
         (Some(lhs), Some(rhs)) => lhs == rhs || [lhs, rhs].contains(&ExprTree::ComplexInfinity),
         _ => false,
     }

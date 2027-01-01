@@ -268,7 +268,7 @@ fn optimize(
             entries.push(corner_entry(&ctx, unknowns, corner)?);
         }
     }
-    entries.push(present(from_ex(&ctx.from_ratio(value))?));
+    entries.push(present(from_ex(&ctx.from_rational(value))?));
     Ok(vector(entries))
 }
 

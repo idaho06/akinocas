@@ -50,7 +50,7 @@ pub(crate) fn declared_context(
 /// A symplex value converted back to our AST, raw (no presentation): [`from_tree`] of its
 /// tree.
 pub(crate) fn from_ex(ex: &Ex) -> Result<Expr, EngineError> {
-    Ok(from_tree(&ex.to_tree())?)
+    Ok(from_tree(&ex.to_tree().map_err(math)?)?)
 }
 
 /// A symplex error as an engine error, mapped by its [`ErrorKind`]: the user reads what

@@ -320,7 +320,7 @@ enum CoeffSign {
 /// declarations of the request, so a symbol declared `k > 0` is positive.
 fn coefficient_sign(c: &Ex) -> CoeffSign {
     if let Some(q) = c.as_rational() {
-        return match q.numer().sign() {
+        return match crate::num::big(q.numer()).sign() {
             Sign::Plus => CoeffSign::Positive,
             Sign::Minus => CoeffSign::Negative,
             Sign::NoSign => CoeffSign::Unknown,

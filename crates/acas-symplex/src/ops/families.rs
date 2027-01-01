@@ -60,7 +60,11 @@ fn same_value(x: &Ex, y: &Ex) -> bool {
 /// `(x - b)/a` cleaned to a rational number, when it is one: the multiple of the period `a`
 /// that carries the offset `b` to `x`.
 fn offset_quotient(x: &Ex, b: &Ex, a: &Ex) -> Option<BigRational> {
-    ((x - b) / a).simplify().ratsimp().as_rational()
+    ((x - b) / a)
+        .simplify()
+        .ratsimp()
+        .as_rational()
+        .map(|q| crate::num::big_rat(&q))
 }
 
 /// The merge of two linear families with the same period `a` and offsets `b1`, `b2`, when

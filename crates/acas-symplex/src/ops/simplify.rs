@@ -445,7 +445,7 @@ pub(crate) fn real_value(node: &Expr, exp: &BigRational) -> Result<Expr, EngineE
     let root = base_ex.real_root(index).map_err(math)?;
     // `(real_root)^p` as a tree, so a large numerator `p` needs no i64.
     let power = ExprTree::Pow {
-        base: Box::new(root.to_tree()),
+        base: Box::new(root.to_tree().map_err(math)?),
         exp: Box::new(ExprTree::Num {
             numer: exp.numer().to_string(),
             denom: "1".to_owned(),

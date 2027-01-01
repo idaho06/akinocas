@@ -139,5 +139,5 @@ fn abs_below_one(c: &Ex, ctx: &Context) -> bool {
         return false;
     }
     let comparison = c.abs().lt(&ctx.int(1)).eval();
-    matches!(comparison.to_tree(), ExprTree::BoolTrue)
+    matches!(comparison.to_tree(), Ok(ExprTree::BoolTrue))
 }

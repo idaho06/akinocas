@@ -112,13 +112,13 @@ fn to_expr(ex: &Ex) -> Result<Expr, EngineError> {
 
 /// An integer ≥ 2 factors into primes, ascending; a prime stays itself.
 fn factor_integer(n: &BigInt) -> Expr {
-    let primes = symplex::ntheory::factorint(n.clone());
+    let primes = symplex::ntheory::factorint(crate::num::int(n));
     if primes.len() == 1 && primes[0].1 == 1 {
         return Expr::Int(n.clone());
     }
     let factors: Vec<Expr> = primes
         .iter()
-        .map(|(p, m)| power(Expr::Int(p.clone()), *m))
+        .map(|(p, m)| power(Expr::Int(crate::num::big(p)), *m))
         .collect();
     present(product(factors))
 }

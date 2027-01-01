@@ -140,7 +140,7 @@ pub(crate) fn corner_entry(
         .map(|(name, value)| {
             Ok(eq(
                 sym(name),
-                present(from_ex(&ctx.from_ratio(value.clone()))?),
+                present(from_ex(&ctx.from_rational(value.clone()))?),
             ))
         })
         .collect::<Result<Vec<_>, EngineError>>()?;

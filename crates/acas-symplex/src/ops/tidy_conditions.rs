@@ -306,8 +306,8 @@ fn solve_linear(relation: &Expr, settings: &EvalSettings) -> Option<Expr> {
     let [constant, linear] = coeffs.as_slice() else {
         return None;
     };
-    let constant = constant.as_rational()?;
-    let linear = linear.as_rational()?;
+    let constant = crate::num::big_rat(&constant.as_rational()?);
+    let linear = crate::num::big_rat(&linear.as_rational()?);
     if linear.numer().sign() == Sign::NoSign {
         return None;
     }
