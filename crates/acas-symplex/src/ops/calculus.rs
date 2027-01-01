@@ -7,12 +7,12 @@
 use acas_i18n::Text;
 use std::collections::BTreeSet;
 
-use acas_engine::{EngineError, EvalSettings, VarDomain};
+use acas_engine::{Domain, EngineError, EvalSettings, VarDomain};
 use acas_expr::build::{add, int, mul, neg, sym};
 use acas_expr::exact_number;
 use acas_expr::free_variables;
 use acas_expr::names::is_piecewise_function;
-use acas_expr::relation::is_relation_or_chain;
+use acas_expr::relation::is_condition;
 use acas_expr::substitute;
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
@@ -22,15 +22,18 @@ use symplex::context::Context;
 use symplex::expr::Ex;
 
 use super::divergence::{
-    Outcome, classify, constant_factor_divergence, proven_divergent, simplified_integrand,
+    DefiniteOutcome, Outcome, attempt_definite, classify, constant_factor_divergence,
+    simplified_integrand,
 };
 use super::matrix::{holds_list, is_matrix};
 use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
-    all_names, declare_forced, declared_context, free_names, from_ex, new_context, to_ex, to_ex_in,
+    all_names, declare_forced, declared_context, free_names, from_ex, new_context, proved_not_real,
+    to_ex, to_ex_in,
 };
 use crate::present::{
     contains_sym, holds_binder, infinity, is_special_constant, is_undefined_constant, is_zero,
+    request_holds_no_i,
 };
 use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 
@@ -48,8 +51,8 @@ pub(crate) fn eval(
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
-    // The children are already walked, so a sum or product in the default value has become
-    // the conditional piecewise of [`eval_sum_or_product`] by now.
+    // The children are already walked, so a sum, product or integral in the default value has
+    // become the conditional piecewise of [`eval_sum_or_product`] or [`eval_integral`] by now.
     if matches!(&expr, Expr::Node(head, _) if super::piecewise::is_piecewise_head(head)) {
         return Ok(super::piecewise::collapse_repeated_default(expr));
     }
@@ -134,7 +137,7 @@ fn command_name(head: &Head) -> &'static str {
     }
 }
 
-/// Names the failing element in a calculus command's `Unsupported` or `Math` message:
+/// Names the failing element in a calculus command's `Unsupported`, `Math` or `TooLarge` message:
 /// `diff: element 1: <m>`. Only a plain element's error reaches this — a nested list's error
 /// already names the innermost element — and every other error kind passes through unchanged.
 fn element_error(name: &str, index: usize, error: EngineError) -> EngineError {
@@ -148,6 +151,7 @@ fn element_error(name: &str, index: usize, error: EngineError) -> EngineError {
     match error {
         EngineError::Unsupported(m) => EngineError::Unsupported(named(m)),
         EngineError::Math(m) => EngineError::Math(named(m)),
+        EngineError::TooLarge(m) => EngineError::TooLarge(named(m)),
         other => other,
     }
 }
@@ -216,14 +220,17 @@ fn order_above_cap() -> EngineError {
 
 /// `Integral [f, x]` or `[f, x, a, b]`: the indefinite, respectively definite, integral of `f`
 /// with respect to `x` (the bounds may be infinite). A variable that is not a symbol stays
-/// unchanged. An integral symplex leaves unevaluated is retried once with the integrand
-/// simplified first (see [`simplified_integrand`]); an indefinite answer whose `piecewise`
-/// has a `ln` in a value after the first is anchored at `x = 1` (see [`anchor_at_one`]). A
-/// definite integral still unevaluated after that is answered by the first of these that
-/// applies, each skipping the rest: the proven-divergence answers (see [`proven_divergent`],
-/// [`divergent_answer`], [`classify`]), the constant-factor divergence warning (see
-/// [`constant_factor_divergence`]), the `F(b) - F(a)` fallback (see [`fallback`]), and the
-/// shifted-parameter retry (see [`shifted_answer`]).
+/// unchanged. An indefinite integral symplex leaves unevaluated is retried once with the
+/// integrand simplified first (see [`integral_with_retry`]); an indefinite answer whose
+/// `piecewise` has a `ln` in a value after the first is anchored at `x = 1` (see
+/// [`anchor_at_one`]). A definite integral runs the single attempt of [`attempt_definite`], on
+/// the integrand and, unless that gave a value or proved divergence, on the simplified
+/// integrand when it differs: a value answers, a proven divergence is answered by the first of
+/// [`divergent_answer`] and [`classify`] that applies, and a refusal is answered by the first
+/// of these that applies, each skipping the rest: the constant-factor divergence warning (see
+/// [`constant_factor_divergence`]), the conditional closed form (see [`conditional_answer`]),
+/// tried only when a parameter is free in the integrand or the bounds, the `F(b) - F(a)`
+/// fallback (see [`fallback`]), and the shifted-parameter retry (see [`shifted_answer`]).
 fn eval_integral(
     node: &Expr,
     settings: &EvalSettings,
@@ -252,69 +259,157 @@ fn eval_integral(
             Ok(anchor_at_one(&expr, var))
         }
         Some((lo, hi)) => {
-            let expr = integral_with_retry(node, &parts[0], |integrand| {
-                integrand.integrate_definite(&sym, &parts[1], &parts[2])
-            })?;
-            if expr == *node {
-                if proven_divergent(&parts[0], &sym, &parts[1], &parts[2]) {
+            match attempt_definite(&parts[0], &sym, &parts[1], &parts[2])? {
+                DefiniteOutcome::Value(expr) => {
+                    answered(expr, body, lo, hi, settings, &ctx, warnings)
+                }
+                DefiniteOutcome::Divergent => {
                     if let Some(answer) = divergent_answer(body, name.as_str(), lo, hi, settings)? {
                         return Ok(answer);
                     }
                     let divergence = classify(body, name.as_str(), lo, hi, settings)?;
-                    return match divergence.outcome {
-                        Outcome::Value(answer) => Ok(answer),
+                    match divergence.outcome {
+                        Outcome::Value(answer) => {
+                            answered(answer, body, lo, hi, settings, &ctx, warnings)
+                        }
                         Outcome::Warning(warning) => {
                             warnings.push(warning);
-                            Ok(expr)
+                            Ok(node.clone())
                         }
-                    };
+                    }
                 }
-                // A constant factor symplex cannot sign hides a divergence the rest of the
-                // integrand has on its own.
-                if let Some(warning) = constant_factor_divergence(
-                    body,
-                    name.as_str(),
-                    (lo, hi),
-                    (&parts[1], &parts[2]),
-                    settings,
-                    &ctx,
-                    &sym,
-                )? {
-                    warnings.push(warning);
-                    return Ok(expr);
-                }
-                if let Some(answer) = fallback(body, var, lo, hi, settings)? {
-                    warnings.push(Text::new("msg-engine-fallback", FALLBACK_WARNING));
-                    return Ok(answer);
-                }
-                if let Some(answer) = shifted_answer(node, body, var, settings)? {
-                    return Ok(answer);
-                }
-                // The integral stays unevaluated: name the points inside the interval where
-                // the integrand is not defined, when the bounds are numeric and symplex can
-                // list them.
-                if free_names(lo).is_empty()
-                    && free_names(hi).is_empty()
-                    && let Some(warning) = super::student_warnings::pole_warning(
-                        &ctx,
-                        &parts[0],
-                        &sym,
+                DefiniteOutcome::Refused => {
+                    // A constant factor symplex cannot sign hides a divergence the rest of the
+                    // integrand has on its own.
+                    if let Some(warning) = constant_factor_divergence(
+                        body,
                         name.as_str(),
-                        &parts[1],
-                        &parts[2],
-                    )
-                {
-                    warnings.push(warning);
+                        (lo, hi),
+                        (&parts[1], &parts[2]),
+                        settings,
+                        &ctx,
+                        &sym,
+                    )? {
+                        warnings.push(warning);
+                        return Ok(node.clone());
+                    }
+                    // A value symplex knows only under a condition on a parameter: the plain
+                    // attempt refuses it, and a second integration answers it as a piecewise
+                    // (see [`conditional_answer`]). That integration cannot help when no
+                    // parameter is free in the integrand or the bounds.
+                    if has_free_parameter(body, lo, hi, name)
+                        && let Some(answer) = conditional_answer(
+                            node, &parts[0], &sym, &parts[1], &parts[2], settings,
+                        )?
+                    {
+                        return Ok(answer);
+                    }
+                    if let Some(answer) = fallback(body, var, lo, hi, settings)? {
+                        warnings.push(Text::new("msg-engine-fallback", FALLBACK_WARNING));
+                        return Ok(answer);
+                    }
+                    if let Some(answer) = shifted_answer(node, body, var, settings)? {
+                        return Ok(answer);
+                    }
+                    // The integral stays unevaluated: name the points inside the interval where
+                    // the integrand is not defined, when the bounds are numeric and symplex can
+                    // list them.
+                    if free_names(lo).is_empty()
+                        && free_names(hi).is_empty()
+                        && let Some(warning) = super::student_warnings::pole_warning(
+                            &ctx,
+                            &parts[0],
+                            &sym,
+                            name.as_str(),
+                            &parts[1],
+                            &parts[2],
+                        )
+                    {
+                        warnings.push(warning);
+                    }
+                    Ok(node.clone())
                 }
             }
-            Ok(expr)
         }
     }
 }
 
-/// The integral of `integrand` by `attempt`, retried once with the integrand simplified first
-/// (see [`simplified_integrand`]) when the first attempt left `node` unevaluated; the retried
-/// answer replaces the first only when it evaluates.
+/// Whether the integrand `body` or a bound `lo`, `hi` has a free variable other than the
+/// integration variable `name`: the gate for the conditional answer and the `F(b) - F(a)`
+/// fallback, which a purely numeric integral does not need.
+fn has_free_parameter(body: &Expr, lo: &Expr, hi: &Expr, name: &Name) -> bool {
+    let mut free = free_variables(body);
+    free.extend(free_variables(lo));
+    free.extend(free_variables(hi));
+    free.iter().any(|n| n != name)
+}
+
+/// A definite integral's plain `value` answer, with the not-real warning pushed when it
+/// applies (see [`not_real_warning`]).
+fn answered(
+    value: Expr,
+    body: &Expr,
+    lo: &Expr,
+    hi: &Expr,
+    settings: &EvalSettings,
+    ctx: &Context,
+    warnings: &mut Vec<Text>,
+) -> Result<Expr, EngineError> {
+    if let Some(warning) = not_real_warning(&value, body, lo, hi, settings, ctx) {
+        warnings.push(warning);
+    }
+    Ok(value)
+}
+
+/// The warning a definite integral's plain value carries when the value is proved not real in
+/// the real domain: the integrand is not real on part of the interval, so the value leaves the
+/// reals. The numeric path of Approximate shares this text (see [`super::approximate`]).
+pub(crate) fn integrand_not_real_warning() -> Text {
+    Text::new(
+        "msg-engine-integrand-not-real",
+        "the integrand is not real on part of the interval",
+    )
+}
+
+/// Whether the not-real check applies to a definite integral with integrand `body` and bounds
+/// `lo`, `hi`: the real domain and a request written without the imaginary unit. The numeric
+/// path of Approximate shares this gate (see [`super::approximate`]).
+pub(crate) fn not_real_check_applies(
+    settings: &EvalSettings,
+    body: &Expr,
+    lo: &Expr,
+    hi: &Expr,
+) -> bool {
+    settings.domain == Domain::Real && request_holds_no_i(body, lo, hi)
+}
+
+/// The not-real warning for a definite integral's plain `value`: `Some` only when the not-real
+/// check applies (see [`not_real_check_applies`]) and the value is proved not real (see
+/// [`proved_not_real`]). The written form decides nothing either way — a real value can be
+/// written with `i`, and a not-real one without it — so the converted value's imaginary part is
+/// the cheap test, and the simplifying proof runs only when that part is nonzero, which keeps
+/// real integrals fast.
+fn not_real_warning(
+    value: &Expr,
+    body: &Expr,
+    lo: &Expr,
+    hi: &Expr,
+    settings: &EvalSettings,
+    ctx: &Context,
+) -> Option<Text> {
+    if !not_real_check_applies(settings, body, lo, hi) {
+        return None;
+    }
+    let ex = to_ex(ctx, value).ok()?;
+    if ex.as_real_imag().1.is_zero() == Some(true) {
+        return None;
+    }
+    proved_not_real(&ex).then(integrand_not_real_warning)
+}
+
+/// The indefinite integral of `integrand` by `attempt`, retried once with the integrand
+/// simplified first (see [`simplified_integrand`]) when the first attempt left `node`
+/// unevaluated; the retried answer replaces the first only when it evaluates.
 fn integral_with_retry(
     node: &Expr,
     integrand: &Ex,
@@ -399,6 +494,27 @@ fn bound_value(expr: &Expr) -> Option<BoundValue> {
 /// check for singularities between them, and declaring the symbols gives a checked answer.
 const FALLBACK_WARNING: &str = "Integral taken as F(b) - F(a) with no check for singularities between the bounds; declare the symbols (e.g. a positive) for a checked answer";
 
+/// The conditional closed form of a definite integral the plain attempt of [`attempt_definite`]
+/// refused. symplex knows such a value only under a condition on a parameter: the piecewise it
+/// builds — `piecewise(value, condition, the integral)` — holds the unevaluated integral in its
+/// default, so `try_integrate_definite` refuses it and `integrate_definite` returns it.
+/// [`conditional_closed_form`] keeps that shape and puts the node itself as the default, so the
+/// answer carries no warning. `Ok(None)` when the integration returns no such piecewise or its
+/// result does not convert.
+fn conditional_answer(
+    node: &Expr,
+    integrand: &Ex,
+    sym: &Ex,
+    lo: &Ex,
+    hi: &Ex,
+    settings: &EvalSettings,
+) -> Result<Option<Expr>, EngineError> {
+    let Ok(converted) = from_ex(&integrand.integrate_definite(sym, lo, hi)) else {
+        return Ok(None);
+    };
+    Ok(conditional_closed_form(node, &converted, settings))
+}
+
 /// The `F(b) - F(a)` fallback for a definite integral `[body, var, lo, hi]` that symplex left
 /// unevaluated: the antiderivative at the bounds. Eligible only
 /// when neither bound mentions `var` or an infinite or undefined constant (`inf`, `zoo`,
@@ -408,8 +524,10 @@ const FALLBACK_WARNING: &str = "Integral taken as F(b) - F(a) with no check for 
 /// and no `piecewise` in it mentions `var` in a condition. The candidate `F(hi) - F(lo)` (see
 /// [`definite_from`]) is simplified once (see [`simplified_once`]) and refused — the integral
 /// stays unevaluated — when that answer contains `inf`, `zoo` or `nan`, or a power of the
-/// literal zero (see [`refused`]). `Ok(None)` when the fallback does not apply, `Ok(Some)` with
-/// the answer otherwise.
+/// literal zero (see [`refused`]). A candidate that holds the imaginary unit `i` while neither
+/// the body nor the bounds do gets the expanded form of [`real_form`] when that form holds no
+/// `i`, no undefined value and no unevaluated node. `Ok(None)` when the fallback does not apply,
+/// `Ok(Some)` with the answer otherwise.
 fn fallback(
     body: &Expr,
     var: &Expr,
@@ -427,10 +545,7 @@ fn fallback(
     {
         return Ok(None);
     }
-    let mut free = free_variables(body);
-    free.extend(free_variables(lo));
-    free.extend(free_variables(hi));
-    if !free.iter().any(|n| n != name) {
+    if !has_free_parameter(body, lo, hi, name) {
         return Ok(None);
     }
     let indefinite = Expr::Node(Head::Integral, vec![body.clone(), var.clone()]);
@@ -445,6 +560,9 @@ fn fallback(
     let candidate = simplified_once(&definite_from(&antiderivative, var, lo, hi), settings)?;
     if refused(&candidate) {
         return Ok(None);
+    }
+    if let Some(form) = real_form(&candidate, body, lo, hi, settings)? {
+        return Ok(Some(form));
     }
     Ok(Some(candidate))
 }
@@ -468,8 +586,9 @@ enum End<'a> {
 /// declarations — declared `Positive` for an open end and `NonNegative` for a closed one; every
 /// other symbol keeps its declarations and `b` does not occur in it. The shifted integral runs the
 /// same evaluation (see [`eval_integral`], retries included); its answer is accepted only when
-/// that evaluation produced an answer (not the echo) without a warning — the fallback's answer
-/// is the only warned one — and with no calculus node left in it, and, for a closed end, only
+/// that evaluation produced an answer (not the echo) without a warning — a warned answer (the
+/// fallback's, or a plain value proved not real, see [`not_real_warning`]) is refused — and
+/// with no calculus node left in it, and, for a closed end, only
 /// when the answer also holds at `s = 0` (the closed end admits the point where the integral
 /// may diverge: `b >= 1` lets `b = 1`, where ∫₁^∞ 1/x diverges, so symplex refusing the
 /// non-negative shifted symbol is what keeps that case an echo). The accepted answer is unshifted
@@ -697,6 +816,34 @@ fn refused(expr: &Expr) -> bool {
     expr.any(|node| is_special_constant(node) || zero_base_pow(node))
 }
 
+/// The real form of the fallback candidate, when expanding cancels its imaginary unit: the
+/// candidate holds `i` but neither the integrand nor the bounds do, so the `i` comes from the
+/// antiderivative's logarithms of negative and imaginary arguments, and expanding the logarithms
+/// ([`Ex::expand_log`]), distributing the products ([`Ex::expand`]) and simplifying
+/// ([`Ex::simplify`]) in the declared context (see [`setup`]) lets the imaginary parts cancel —
+/// `a^2*ln(2*a*i)*i/2 - a^2*ln(-(2*a))*i/2` becomes `pi*a^2/4`. The expanded form replaces the
+/// candidate only when it holds no `i`, no undefined value (see [`undefined`]) and no unevaluated
+/// node (see [`holds_binder`]); `Ok(None)` otherwise, and the candidate stays.
+fn real_form(
+    candidate: &Expr,
+    body: &Expr,
+    lo: &Expr,
+    hi: &Expr,
+    settings: &EvalSettings,
+) -> Result<Option<Expr>, EngineError> {
+    if !contains_sym(candidate, "i") || !request_holds_no_i(body, lo, hi) {
+        return Ok(None);
+    }
+    let (_ctx, parts) = setup(candidate, &[candidate], settings)?;
+    let Ok(form) = from_ex(&parts[0].expand_log().expand().simplify()) else {
+        return Ok(None);
+    };
+    if contains_sym(&form, "i") || undefined(&form) || holds_binder(&form) {
+        return Ok(None);
+    }
+    Ok(Some(form))
+}
+
 /// Anchors a piecewise antiderivative at `x = 1` when a value of a branch after the first
 /// (the 3rd, 5th, … argument, the `else` value included) contains a `ln` call: every value `v` of
 /// that piecewise becomes `v - v[x := 1]`, its conditions staying unchanged. The antiderivative
@@ -844,18 +991,20 @@ fn eval_sum_or_product(
         body.product_over(&var, &lower, &upper)
     };
     let converted = from_ex(&result)?;
-    if let Some(answer) = conditional_closed_form(node, &converted) {
+    if let Some(answer) = conditional_closed_form(node, &converted, settings) {
         return Ok(answer);
     }
     finish(node, &result)
 }
 
-/// The conditional closed form of a sum or product, when `converted` is one: a
-/// `piecewise(value, condition, default)` call whose value holds no binder (a real closed form)
-/// and whose default is a node of `node`'s head. The answer is that piecewise with `node` as
-/// the default, so the sum or product stays exactly as it was walked; [`finish`] would drop the
-/// closed form, that default being a binder node.
-fn conditional_closed_form(node: &Expr, converted: &Expr) -> Option<Expr> {
+/// The conditional closed form of a sum, product or definite integral, when `converted` is one:
+/// a `piecewise(value, condition, default)` call whose value holds no binder (a real closed
+/// form) and whose default is a node of `node`'s head. The answer is that piecewise with `node`
+/// as the default, so the node stays exactly as it was walked; [`finish`] would drop the closed
+/// form, that default being a binder node. The condition gains each nonzero
+/// requirement of the value it does not already imply (see [`defined_where`]): the closed form
+/// must be defined where its condition holds.
+fn conditional_closed_form(node: &Expr, converted: &Expr, settings: &EvalSettings) -> Option<Expr> {
     let Expr::Node(head, args) = converted else {
         return None;
     };
@@ -874,10 +1023,78 @@ fn conditional_closed_form(node: &Expr, converted: &Expr) -> Option<Expr> {
     if !matches!(default, Expr::Node(default_head, _) if default_head == node_head) {
         return None;
     }
+    // Tidied here as well as in the answer: simplifying an answer again must build the same
+    // condition it already holds, or the node in its default nests a second piecewise.
+    let condition =
+        super::tidy_conditions::tidy(&defined_where(value, condition, settings), settings);
     Some(Expr::Node(
         head.clone(),
-        vec![value.clone(), condition.clone(), node.clone()],
+        vec![value.clone(), condition, node.clone()],
     ))
+}
+
+/// The condition of a conditional closed form, with each nonzero requirement of the value
+/// added that the condition does not already imply: the closed form must be defined where its
+/// condition holds. This runs only when the value and the condition hold one free variable
+/// between them, and it is the same one — with more variables the condition is returned
+/// unchanged. A requirement `u /= 0` the condition implies is left out; anything undecided
+/// counts as not implied, and the requirement is added as a further part of the `and`.
+fn defined_where(value: &Expr, condition: &Expr, settings: &EvalSettings) -> Expr {
+    let value_names = free_names(value);
+    if value_names.len() != 1 || value_names != free_names(condition) {
+        return condition.clone();
+    }
+    let Some(name) = value_names.iter().next() else {
+        return condition.clone();
+    };
+    let mut parts = match condition {
+        Expr::Node(Head::And, children) => children.clone(),
+        other => vec![other.clone()],
+    };
+    let mut added = false;
+    for requirement in super::conditions::of(value) {
+        if requirement.kind != super::conditions::Kind::NonZero
+            || implied(condition, &requirement.argument, name, settings)
+        {
+            continue;
+        }
+        parts.push(Expr::Node(
+            Head::Ne,
+            vec![requirement.argument.clone(), int(0)],
+        ));
+        added = true;
+    }
+    if added {
+        Expr::Node(Head::And, parts)
+    } else {
+        condition.clone()
+    }
+}
+
+/// Whether the condition implies `u /= 0` in the variable `name`: the solution set of the
+/// condition (see [`super::inequality_system::condition_set`]) is a proved subset of the
+/// solution set of `u /= 0` — the reals without the zeros of `u`. An unevaluated set, an
+/// undecided set operation or a conversion that fails proves nothing.
+fn implied(condition: &Expr, u: &Expr, name: &str, settings: &EvalSettings) -> bool {
+    let Ok(ctx) = declared_context(condition, settings) else {
+        return false;
+    };
+    let var = ctx.symbol(name);
+    let Ok((set, _)) = super::inequality_system::condition_set(condition, &ctx, &var, name) else {
+        return false;
+    };
+    let set = set.simplify();
+    if set.has_unevaluated() {
+        return false;
+    }
+    let Ok(u) = to_ex(&ctx, u) else {
+        return false;
+    };
+    let nonzero = ctx.reals().difference(&u.solve_as_set(&var)).simplify();
+    if nonzero.has_unevaluated() {
+        return false;
+    }
+    set.is_subset(&nonzero) == Some(true)
 }
 
 impl IndexCall {
@@ -985,11 +1202,11 @@ fn index_terms(body: &Expr, index: &Name, lower: &Expr, upper: &Expr) -> Option<
     Some(terms)
 }
 
-/// Whether some vector of `expr` has a relation or a chain among its elements.
-fn lists_a_relation(expr: &Expr) -> bool {
+/// Whether some vector of `expr` has a condition among its elements.
+fn lists_a_condition(expr: &Expr) -> bool {
     expr.any(|node| {
         matches!(node, Expr::Node(Head::Vector, items)
-            if items.iter().any(is_relation_or_chain))
+            if items.iter().any(is_condition))
     })
 }
 
@@ -1088,7 +1305,7 @@ pub(crate) fn waiting_binder(
     // Equations in a list do not add or multiply into anything, so such a node stays too.
     let terms = typed
         .first()
-        .filter(|body| !super::lists::holds_open_binder(body, index) && !lists_a_relation(body))
+        .filter(|body| !super::lists::holds_open_binder(body, index) && !lists_a_condition(body))
         .and_then(|body| index_terms(body, index, lower, upper));
     let Some(terms) = terms else {
         return Ok(Some(IndexCall::Held));

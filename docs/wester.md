@@ -8,7 +8,7 @@ survey shows what AkinoCAS can do and what changes from one version to the next.
 
 ## Results
 
-AkinoCAS 1.4.0, with `symplex` 0.61.0, answers **187 of 393 problems (48%)**: 163 as typed and 24
+AkinoCAS 1.4.0, with `symplex` 0.65.0, answers **191 of 393 problems (49%)**: 168 as typed and 23
 after rewording.
 
 | Section | Problems | Pass | Reworded | Partly | Unevaluated | Error | Wrong | Missing |
@@ -22,8 +22,8 @@ after rewording.
 | I. Trigonometry | 12 | 7 | 0 | 1 | 3 | 1 | 0 | 0 |
 | J. Special functions | 18 | 5 | 1 | 0 | 5 | 1 | 0 | 6 |
 | K. Complex numbers | 10 | 7 | 0 | 1 | 1 | 0 | 0 | 1 |
-| L. Zero equivalence | 9 | 2 | 3 | 0 | 4 | 0 | 0 | 0 |
-| M. Equations | 37 | 19 | 2 | 2 | 14 | 0 | 0 | 0 |
+| L. Zero equivalence | 9 | 5 | 0 | 0 | 4 | 0 | 0 | 0 |
+| M. Equations | 37 | 20 | 2 | 2 | 13 | 0 | 0 | 0 |
 | N. Inequalities | 17 | 8 | 3 | 0 | 5 | 0 | 0 | 1 |
 | O. Vector analysis | 6 | 2 | 3 | 0 | 0 | 0 | 0 | 1 |
 | P. Matrices | 45 | 21 | 3 | 0 | 8 | 1 | 0 | 12 |
@@ -31,12 +31,12 @@ after rewording.
 | S. Products | 10 | 4 | 0 | 1 | 5 | 0 | 0 | 0 |
 | T. Limits | 14 | 11 | 0 | 0 | 2 | 0 | 0 | 1 |
 | U. Differential calculus | 14 | 3 | 5 | 0 | 1 | 1 | 0 | 4 |
-| V. Indefinite integrals | 16 | 13 | 0 | 0 | 2 | 0 | 0 | 1 |
+| V. Indefinite integrals | 16 | 14 | 0 | 0 | 1 | 0 | 0 | 1 |
 | W. Definite integrals | 28 | 12 | 0 | 0 | 14 | 0 | 0 | 2 |
 | X. Series | 22 | 8 | 1 | 1 | 6 | 0 | 0 | 6 |
-| Y. Transforms | 13 | 1 | 1 | 0 | 3 | 0 | 0 | 8 |
+| Y. Transforms | 13 | 1 | 3 | 0 | 3 | 0 | 0 | 6 |
 | Z. Recurrences and differential equations | 6 | 0 | 1 | 0 | 0 | 0 | 0 | 5 |
-| **All** | **393** | **163** | **24** | **13** | **105** | **6** | **0** | **82** |
+| **All** | **393** | **168** | **23** | **13** | **103** | **6** | **0** | **80** |
 
 - **Pass**: the answer is correct for the input a user would type.
 - **Reworded**: it is correct only for an input the user has to work out, such as a determinant in

@@ -9,13 +9,15 @@ use acas_expr::names::{
     ATAN2, CATALAN_CONSTANT, EULER_GAMMA, PIECEWISE_FUNCTION, ROOT_OF, TRANSPOSE_FUNCTION,
     is_builtin_function,
 };
+use acas_expr::relation::is_condition;
 use acas_expr::{Expr, Head, Name, has_free_variable};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use symplex::tree::ExprTree;
 
 use crate::ConvertError;
-use crate::to_tree::{BINOMIAL, BINOMIAL_HELD, PRODUCT_HELD, SUM_HELD};
+use crate::present::flatten;
+use crate::to_tree::{BESSELJ, BINOMIAL, BINOMIAL_HELD, LAMBERTW, PRODUCT_HELD, SUM_HELD};
 
 /// Converts a symplex tree to an expression.
 ///
@@ -128,8 +130,8 @@ pub fn from_tree(tree: &ExprTree) -> Result<Expr, ConvertError> {
         ExprTree::PhysicalConstant { value, .. } => Ok(opaque("PhysicalConstant", all(&[value])?)),
         ExprTree::BoolTrue => Ok(opaque("BoolTrue", Vec::new())),
         ExprTree::BoolFalse => Ok(opaque("BoolFalse", Vec::new())),
-        ExprTree::And { args } => Ok(opaque("And", kids(args)?)),
-        ExprTree::Or { args } => Ok(opaque("Or", kids(args)?)),
+        ExprTree::And { args } => and_or(Head::And, "And", args),
+        ExprTree::Or { args } => and_or(Head::Or, "Or", args),
         ExprTree::Not { arg } => Ok(opaque("Not", all(&[arg])?)),
         ExprTree::Piecewise { pieces } => piecewise(pieces),
         ExprTree::EmptySet => Ok(opaque("EmptySet", Vec::new())),
@@ -253,9 +255,12 @@ fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
     }
     if let Some(head) = factorial_head(name) {
         Ok(node(head, kids(args)?))
-    } else if name == "besselj" && args.len() == 2 {
+    } else if name == BESSELJ && args.len() == 2 {
         // The engine's Bessel function of the first kind reads back as `BesselJ`.
         Ok(func("BesselJ", kids(args)?))
+    } else if name == LAMBERTW && args.len() == 2 {
+        // A branch of the Lambert W function reads back as `LambertW`, like the principal one.
+        Ok(func("LambertW", kids(args)?))
     } else if let Some(dir) = one_sided_limit(name)
         && args.len() == 3
     {
@@ -304,8 +309,8 @@ fn held_sum_or_product(name: &str) -> Option<Head> {
     }
 }
 
-/// `Piecewise`: the `piecewise(v1, c1, …)` call when every condition converts to a relation
-/// node and a `true` condition belongs only to the last pair (it is the unpaired final `else`
+/// `Piecewise`: the `piecewise(v1, c1, …)` call when every condition converts to a condition
+/// and a `true` condition belongs only to the last pair (it is the unpaired final `else`
 /// value); otherwise the opaque node with every (value, condition) pair as a child, in order.
 fn piecewise(pieces: &[(ExprTree, ExprTree)]) -> Result<Expr, ConvertError> {
     if let Some(call) = piecewise_call(pieces)? {
@@ -320,8 +325,8 @@ fn piecewise(pieces: &[(ExprTree, ExprTree)]) -> Result<Expr, ConvertError> {
 }
 
 /// The `piecewise(v1, c1, …)` call for `pieces`, or `None` when a pair has no call form: a
-/// condition that does not convert to a relation node, a `true` condition outside the last
-/// pair, or no pair besides a lone `else`.
+/// condition that is no condition, a `true` condition outside the last pair, or no pair
+/// besides a lone `else`.
 fn piecewise_call(pieces: &[(ExprTree, ExprTree)]) -> Result<Option<Expr>, ConvertError> {
     if pieces.is_empty() {
         return Ok(None);
@@ -335,7 +340,7 @@ fn piecewise_call(pieces: &[(ExprTree, ExprTree)]) -> Result<Option<Expr>, Conve
         if is_else {
             // The last pair's `true` condition is the unpaired final `else` value.
             children.push(value);
-        } else if matches!(&condition, Expr::Node(head, _) if head.is_relation()) {
+        } else if is_condition(&condition) {
             children.push(value);
             children.push(condition);
         } else {
@@ -364,6 +369,18 @@ fn func1(name: &str, arg: &ExprTree) -> Result<Expr, ConvertError> {
 /// `Opaque(name)[children]`.
 fn opaque(name: &str, children: Vec<Expr>) -> Expr {
     node(Head::Opaque(name.to_owned()), children)
+}
+
+/// An `And`/`Or` tree: the `Head::And`/`Head::Or` node with every argument converted and the
+/// same-head children flattened in, when every argument converts to a condition; otherwise the
+/// opaque node with the variant name.
+fn and_or(head: Head, name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
+    let converted = kids(args)?;
+    if !converted.iter().all(is_condition) {
+        return Ok(opaque(name, converted));
+    }
+    let flat = flatten(converted, &head);
+    Ok(Expr::Node(head, flat))
 }
 
 /// The golden ratio, which has no name here, as `(1 + sqrt(5))/2`.

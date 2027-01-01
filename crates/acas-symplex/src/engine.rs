@@ -90,13 +90,14 @@ impl Engine for SymplexEngine {
 /// The rest of the request boundary, under the settings the operation runs with: the units
 /// resolve, the degree-mode boundary converts every expression to radians and each result
 /// back, the plan's list, operand and integer passes run, the operation itself runs, the
-/// notes and warnings the command walks collect — including the structured parameter warnings
-/// of the solve calls they evaluated, formatted like a top-level solve's own — join the
-/// output's note and warning, the special-values warnings of the matrix calls in the
-/// expression as asked join the output's warning (Check excepted), the warnings for an
-/// argument of the wrong kind left in a result join it too (Check and the solve operations
-/// excepted), and a successful output is expanded with `env`'s definitions again and
-/// precision-applied.
+/// conditions of the piecewise calls in its results are tidied (see [`ops::tidy_conditions`])
+/// before any warning reads them, the notes and warnings the command walks collect —
+/// including the structured parameter warnings of the solve calls they evaluated, formatted
+/// like a top-level solve's own — join the output's note and warning, the special-values
+/// warnings of the matrix calls in the expression as asked join the output's warning (Check
+/// excepted), the warnings for an argument of the wrong kind left in a result join it too
+/// (Check and the solve operations excepted), and a successful output is expanded with `env`'s
+/// definitions again and precision-applied.
 fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineResponse {
     let mut op = resolve_units_op(op, session);
     let plan = OpPlan::of(&op, session);
@@ -155,7 +156,11 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
         EngineOp::Factor { expr, amount, vars } => ops::factor::run(expr, *amount, vars, settings),
         EngineOp::Approximate { expr, digits } => {
             match ops::approximate::run(expr, *digits, settings) {
-                Err(error @ (EngineError::Unsupported(_) | EngineError::Math(_))) => {
+                Err(
+                    error @ (EngineError::Unsupported(_)
+                    | EngineError::Math(_)
+                    | EngineError::TooLarge(_)),
+                ) => {
                     approximate_simplified(expr, *digits, settings, &mut remarks).map_err(|_| error)
                 }
                 output => output,
@@ -185,15 +190,22 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
                 )),
                 None => ops::check::decide(expr, settings)?,
             };
+            // The relation as asked, its integer calls evaluated: what an undecided Check
+            // echoes, and what a located verdict echoes with its note.
+            let echo =
+                || ops::integers::evaluate(&asked, settings).unwrap_or_else(|| asked.clone());
             let (result, note) = match verdict {
                 ops::check::Verdict::True => (sym("true"), None),
                 ops::check::Verdict::False => (sym("false"), None),
-                // The relation as asked, its integer calls evaluated: what an undecided
-                // Check echoes.
-                ops::check::Verdict::Undecided(note) => (
-                    ops::integers::evaluate(&asked, settings).unwrap_or_else(|| asked.clone()),
-                    Some(note),
+                ops::check::Verdict::TrueWhere(values) => (
+                    sym("true"),
+                    Some(format_check_holds_where(values, &rescaled, radian.as_ref())),
                 ),
+                ops::check::Verdict::TrueOn { name, pieces } => (
+                    echo(),
+                    Some(format_true_on(&name, &pieces, &rescaled, radian.as_ref())),
+                ),
+                ops::check::Verdict::Undecided(note) => (echo(), Some(note)),
             };
             Ok(EngineOutput {
                 results: vec![result],
@@ -202,6 +214,12 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             })
         }
     }?;
+    // The conditions of the piecewise calls symplex returned are tidied here, before any
+    // warning reads the results: an unpaired final `nan` drops out, so the undefined warning
+    // stays silent for an answer that means it (see [`ops::tidy_conditions`]).
+    for result in &mut output.results {
+        *result = ops::tidy_conditions::tidy_answer(result, &asked, settings);
+    }
     // The notes the command walks collected: a solve or optimization call's answer carries
     // one, and the expression form has no channel of its own.
     if let Some(collected) = ops::simplify::joined_warnings(&remarks.notes) {
@@ -299,6 +317,50 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
 /// wording without values.
 const CONDITION_CAP: usize = 60;
 
+/// `expr` in the session's angle unit: converted back (see [`result_to_degrees`]) when the
+/// degree-mode boundary ran the operation in radians, borrowed as it is otherwise.
+fn in_session_unit<'a>(
+    expr: &'a Expr,
+    rescaled: &BTreeSet<String>,
+    radian: Option<&EvalSettings>,
+) -> Cow<'a, Expr> {
+    match radian {
+        Some(radian) => Cow::Owned(result_to_degrees(expr, rescaled, radian)),
+        None => Cow::Borrowed(expr),
+    }
+}
+
+/// The printed conditions of a holds-where note: each of `values` once, in the session's angle
+/// unit, as `value /= 0`, joined by ", ".
+fn holds_where_conditions(
+    values: Vec<Expr>,
+    rescaled: &BTreeSet<String>,
+    radian: Option<&EvalSettings>,
+) -> String {
+    let mut printed: Vec<String> = Vec::new();
+    for value in values {
+        let condition = format!(
+            "{} /= 0",
+            print_canonical(&ops::special_values::unsigned(present(
+                in_session_unit(&value, rescaled, radian).into_owned()
+            )))
+        );
+        if !printed.contains(&condition) {
+            printed.push(condition);
+        }
+    }
+    printed.join(", ")
+}
+
+/// The "holds only where {conditions}" text of the joined printed conditions.
+fn holds_where_text(conditions: String) -> Text {
+    text!(
+        "msg-engine-holds-where",
+        "holds only where {conditions}",
+        conditions
+    )
+}
+
 /// The warning naming where an answer holds: each of `values` once, in the session's angle
 /// unit, must not vanish. `None` when there is none.
 fn format_holds_where(
@@ -306,28 +368,54 @@ fn format_holds_where(
     rescaled: &BTreeSet<String>,
     radian: Option<&EvalSettings>,
 ) -> Option<Text> {
-    let mut printed: Vec<String> = Vec::new();
-    for value in values {
-        let value = match radian {
-            Some(radian) => result_to_degrees(&value, rescaled, radian),
-            None => value,
-        };
-        let condition = format!(
-            "{} /= 0",
-            print_canonical(&ops::special_values::unsigned(present(value.clone())))
-        );
-        if !printed.contains(&condition) {
-            printed.push(condition);
-        }
-    }
-    let conditions = printed.join(", ");
-    (!printed.is_empty()).then(|| {
+    let conditions = holds_where_conditions(values, rescaled, radian);
+    (!conditions.is_empty()).then(|| holds_where_text(conditions))
+}
+
+/// The note of a Check that holds only where its sides are defined: the values that must not
+/// vanish, worded as in [`holds_where_text`], or the definedness wording when the joined
+/// conditions pass [`CONDITION_CAP`]. A `TrueWhere` verdict is never empty, so the note always
+/// stands.
+fn format_check_holds_where(
+    values: Vec<Expr>,
+    rescaled: &BTreeSet<String>,
+    radian: Option<&EvalSettings>,
+) -> Text {
+    let conditions = holds_where_conditions(values, rescaled, radian);
+    if conditions.len() > CONDITION_CAP {
         text!(
-            "msg-engine-holds-where",
-            "holds only where {conditions}",
-            conditions
+            "msg-engine-holds-where-defined",
+            "holds only where both sides are defined"
         )
-    })
+    } else {
+        holds_where_text(conditions)
+    }
+}
+
+/// The note of a Check order that holds exactly where one variable lies in the given pieces:
+/// "depends on {name}: true where {condition}", the pieces printed canonically, joined by
+/// " or ", each in the session's angle unit. Past [`CONDITION_CAP`] the plain "depends on
+/// {name}" note stands.
+fn format_true_on(
+    name: &str,
+    pieces: &[Expr],
+    rescaled: &BTreeSet<String>,
+    radian: Option<&EvalSettings>,
+) -> Text {
+    let printed: Vec<String> = pieces
+        .iter()
+        .map(|piece| print_canonical(&in_session_unit(piece, rescaled, radian)))
+        .collect();
+    let condition = printed.join(" or ");
+    if condition.len() > CONDITION_CAP {
+        return ops::check::depends_on(name);
+    }
+    text!(
+        "msg-engine-depends-true-where",
+        "depends on {name}: true where {condition}",
+        name,
+        condition
+    )
 }
 
 /// The text of one special-values warning: the call, its parameters, and what to check. Values
@@ -341,10 +429,6 @@ fn format_special_warning(
     radian: Option<&EvalSettings>,
     silent_over_cap: bool,
 ) -> Option<Text> {
-    let back = |expr: &Expr| match radian {
-        Some(radian) => result_to_degrees(expr, rescaled, radian),
-        None => expr.clone(),
-    };
     let call = warning.call.clone();
     let parameters = warning.parameters.join(", ");
     let general = text!(
@@ -359,7 +443,14 @@ fn format_special_warning(
             let name = &warning.parameters[0];
             let checks = values
                 .iter()
-                .map(|value| format!("{name} = {}", print_canonical(&present(back(value)))))
+                .map(|value| {
+                    format!(
+                        "{name} = {}",
+                        print_canonical(&present(
+                            in_session_unit(value, rescaled, radian).into_owned()
+                        ))
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             Some(text!(
@@ -373,7 +464,14 @@ fn format_special_warning(
         ops::special_values::Kind::Condition(conditions) => {
             let printed = conditions
                 .iter()
-                .map(|condition| format!("{} = 0", print_canonical(&present(back(condition)))))
+                .map(|condition| {
+                    format!(
+                        "{} = 0",
+                        print_canonical(&present(
+                            in_session_unit(condition, rescaled, radian).into_owned()
+                        ))
+                    )
+                })
                 .map(Text::plain)
                 .reduce(|first, second| {
                     Text::new("msg-or", format!("{first} or {second}"))

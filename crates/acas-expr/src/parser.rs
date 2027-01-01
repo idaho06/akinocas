@@ -23,7 +23,7 @@ use crate::names::{
     paren_function_spelling, split_character_mode,
 };
 use crate::normal::are_matrix_rows;
-use crate::relation::{self, is_relation, is_relation_or_chain};
+use crate::relation;
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use std::collections::BTreeMap;
@@ -145,14 +145,13 @@ pub enum Input {
     /// An ordinary entry: an expression, relation or definition.
     Expr(Expr),
     /// `expr =` with nothing after the `=`: store `expr = Simplify(expr)`. `expr` is not a
-    /// relation, a chained relation or a definition.
+    /// condition or a definition.
     Guess(Expr),
 }
 
 /// Parses an author-line input: like [`parse`], but a trailing `=` with nothing after it
-/// gives [`Input::Guess`] of the expression before it. A trailing `=` after a relation or a
-/// chained relation is `ChainedRelation` and after a definition `UnexpectedEnd`, both as in
-/// [`parse`].
+/// gives [`Input::Guess`] of the expression before it. A trailing `=` after a condition is
+/// `ChainedRelation` and after a definition `UnexpectedEnd`, both as in [`parse`].
 pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError> {
     let tokens = match lex(input, ctx.radix_in) {
         Ok(tokens) => tokens,
@@ -172,7 +171,7 @@ pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError>
     }
     let before = &input[..trailing_eq.start];
     match parse(before, ctx) {
-        Ok(expr) if is_relation_or_chain(&expr) => Err(ParseError {
+        Ok(expr) if relation::is_condition(&expr) => Err(ParseError {
             kind: ParseErrorKind::ChainedRelation,
             span: trailing_eq,
             hint: None,
@@ -247,7 +246,7 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
         ctx.entries,
         canonical,
     );
-    let expr = parse_relation(&mut parser)?;
+    let expr = parse_condition(&mut parser)?;
     Ok(expr)
 }
 
@@ -311,9 +310,9 @@ fn prepare_tokens(
     }
 }
 
-/// Parses a full `relation` from `parser` and rejects any leftover token (top := relation EOF).
-fn parse_relation(parser: &mut Parser<'_>) -> Result<Expr, ParseError> {
-    let expr = parser.relation()?;
+/// Parses a full `condition` from `parser` and rejects any leftover token (top := condition EOF).
+fn parse_condition(parser: &mut Parser<'_>) -> Result<Expr, ParseError> {
+    let expr = parser.condition()?;
     if let Some(tok) = parser.peek() {
         return Err(unexpected_token(tok.span.clone()));
     }
@@ -322,7 +321,7 @@ fn parse_relation(parser: &mut Parser<'_>) -> Result<Expr, ParseError> {
 
 /// Parses a definition: `tokens[d]` is the first `:=`, of span `define_span`. The left
 /// side `tokens[..d]` is read in word mode and must be a name or `f(parameters)`; the
-/// right side `tokens[d+1..]` is parsed as a full `relation` with the defined name and the
+/// right side `tokens[d+1..]` is parsed as a full `condition` with the defined name and the
 /// parameters added to the known names, so they are read whole in character mode.
 fn parse_definition(
     tokens: Vec<Token>,
@@ -367,7 +366,7 @@ fn parse_definition(
         canonical,
     );
     let mut parser = Parser::from_tokens(rhs, input, is_tight(ctx), &names, ctx.entries, canonical);
-    let rhs = parse_relation(&mut parser)?;
+    let rhs = parse_condition(&mut parser)?;
     let rhs_span = parser.operand_span(0);
     let target = if params.is_empty() {
         parser.leaf(Expr::Sym(Name::new(name)), &target_span)?
@@ -429,12 +428,21 @@ fn parse_declaration(
     }
     let whole = || 0..input.len();
     // The left side: exactly one name token, read in word mode. A reserved name is
-    // `NotImplemented` on that token, as on the left of `:=`.
+    // `NotImplemented` on that token, as on the left of `:=`; an `and`/`or` operator token is
+    // the reserved word it stands for.
     let name = match tokens.get(..d) {
         Some([tok]) => match &tok.kind {
             TokenKind::Name(raw) => {
                 check_reserved(raw, &tok.span)?;
                 normalize_name(raw)
+            }
+            TokenKind::And | TokenKind::Or => {
+                // The operator token stands for its word, which `check_reserved` refuses on
+                // this token.
+                if let Some(word) = target_name(tok) {
+                    check_reserved(&word, &tok.span)?;
+                }
+                return Err(bad_declaration(whole()));
             }
             _ => return Err(bad_declaration(whole())),
         },
@@ -611,16 +619,25 @@ fn define_not_top_level(span: Range<usize>) -> ParseError {
     }
 }
 
+/// The text of a token that can be a definition target name: a `Name` token's text, or the
+/// word of an `and`/`or` operator token, which `check_reserved` refuses.
+fn target_name(tok: &Token) -> Option<String> {
+    match &tok.kind {
+        TokenKind::Name(name) => Some(name.clone()),
+        TokenKind::And => Some("and".to_string()),
+        TokenKind::Or => Some("or".to_string()),
+        _ => None,
+    }
+}
+
 /// The `Name` or `Name ( Name {, Name} )` shape of the left side of `:=`, or `None` if the
 /// tokens have any other shape (at least one parameter, so `f()` is not a definition target).
 pub(crate) fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
     let name_tok = lhs.first()?;
-    let TokenKind::Name(name) = &name_tok.kind else {
-        return None;
-    };
+    let name = target_name(name_tok)?;
     if lhs.len() == 1 {
         return Some(DefinitionTarget {
-            name: name.clone(),
+            name,
             name_span: name_tok.span.clone(),
             params: Vec::new(),
         });
@@ -635,16 +652,14 @@ pub(crate) fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
     let mut params = Vec::new();
     for (i, tok) in middle.iter().enumerate() {
         if i % 2 == 0 {
-            let TokenKind::Name(param) = &tok.kind else {
-                return None;
-            };
-            params.push((param.clone(), tok.span.clone()));
+            let param = target_name(tok)?;
+            params.push((param, tok.span.clone()));
         } else if tok.kind != TokenKind::Comma {
             return None;
         }
     }
     Some(DefinitionTarget {
-        name: name.clone(),
+        name,
         name_span: name_tok.span.clone(),
         params,
     })
@@ -707,17 +722,22 @@ fn normalize_name(name: impl Into<String>) -> String {
 /// A reserved unimplemented function name ([`UNIMPLEMENTED_FUNCTIONS`](crate::names::UNIMPLEMENTED_FUNCTIONS))
 /// — `curl`, `trace`, … — may not be defined, used as a parameter or declared:
 /// `curl := 3`, `f(trace) := 1`, `curl :∈ Real` are the `NotImplemented` error spanning that
-/// name's token, naming it as typed. A built-in function or a reserved constant
-/// ([`CONSTANTS`]: `pi`, `e`, `i`, `inf`, `zoo`, `nan`, `deg`, `rad`) is `ReservedName` on
-/// the normalized name, so an alias is refused on its own token's span: `sin := 3`,
-/// `conjugate := 3`, `π := 3`. `i` is reserved too, though it is an ordinary variable in
-/// the real domain — the constants `pi` and `î` are reserved there too.
+/// name's token, naming it as typed. A built-in function, a reserved constant
+/// ([`CONSTANTS`]: `pi`, `e`, `i`, `inf`, `zoo`, `nan`, `deg`, `rad`) or the condition
+/// operator word `and`/`or` is `ReservedName` on the normalized name, so an alias is refused
+/// on its own token's span: `sin := 3`, `conjugate := 3`, `π := 3`, `and := 3`. `i` is
+/// reserved too, though it is an ordinary variable in the real domain — the constants `pi`
+/// and `î` are reserved there too.
 fn check_reserved(raw: &str, span: &Range<usize>) -> Result<(), ParseError> {
     if is_unimplemented_function(raw) {
         return Err(not_implemented(raw, span));
     }
     let name = normalize_name(raw);
-    if is_builtin_function(&name) || CONSTANTS.contains(&name.as_str()) {
+    if name == "and"
+        || name == "or"
+        || is_builtin_function(&name)
+        || CONSTANTS.contains(&name.as_str())
+    {
         return Err(ParseError {
             kind: ParseErrorKind::ReservedName,
             span: span.clone(),
@@ -839,19 +859,20 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `{',' parse_item}` after one item parsed by `parse_item`: the items of an argument list
-    /// ([`Self::sum`]) or of a bracket list ([`Self::relation`] — its items may be relations). Each item comes
-    /// with its span.
-    fn comma_list(
+    /// `{sep parse_item}` after one item parsed by `parse_item`: the items of an argument
+    /// list ([`Self::sum`]), of a bracket list or of an `and`/`or` chain ([`Self::condition`]
+    /// — its items may be conditions). Each item comes with its span.
+    fn separated_list(
         &mut self,
         parse_item: fn(&mut Self) -> Result<Expr, ParseError>,
+        sep: TokenKind,
     ) -> Result<Vec<(Expr, Range<usize>)>, ParseError> {
         let mut items = Vec::new();
         loop {
             let start = self.pos;
             let item = parse_item(self)?;
             items.push((item, self.operand_span(start)));
-            if self.peek_kind() != Some(&TokenKind::Comma) {
+            if self.peek_kind() != Some(&sep) {
                 return Ok(items);
             }
             self.bump();
@@ -870,7 +891,7 @@ impl<'a> Parser<'a> {
 
     /// Builds one node from its `operands` and applies equation arithmetic to it right away
     ///, so a relation operand is distributed as soon as its node exists. A lone operand
-    /// of an `Add`/`Mul` is returned unchanged (normal form: ≥ 2 children); otherwise the
+    /// of an `Add`/`Mul`/`And`/`Or` is returned unchanged (normal form: ≥ 2 children); otherwise the
     /// operands are spliced flat first, each spliced child keeping the span of the operand it
     /// came from. The canonical context splices nothing: there a same-head
     /// operand can only come from parentheses, so it is a nested group. A relation error is reported on the span of the child at fault.
@@ -882,7 +903,7 @@ impl<'a> Parser<'a> {
         operands: Vec<(Expr, Range<usize>)>,
     ) -> Result<Expr, ParseError> {
         let mut flat = operands;
-        if matches!(head, Head::Add | Head::Mul) {
+        if matches!(head, Head::Add | Head::Mul | Head::And | Head::Or) {
             if flat.len() == 1
                 && let Some((only, _)) = flat.pop()
             {
@@ -1012,6 +1033,18 @@ impl<'a> Parser<'a> {
     fn leaf(&mut self, expr: Expr, span: &Range<usize>) -> Result<Expr, ParseError> {
         self.charge(1, span.clone())?;
         Ok(expr)
+    }
+
+    /// condition := conjunction { 'or' conjunction } — flat `Or`, `or` the loosest operator.
+    fn condition(&mut self) -> Result<Expr, ParseError> {
+        let operands = self.separated_list(Self::conjunction, TokenKind::Or)?;
+        self.build(Head::Or, operands)
+    }
+
+    /// conjunction := relation { 'and' relation } — flat `And`, `and` binding tighter than `or`.
+    fn conjunction(&mut self) -> Result<Expr, ParseError> {
+        let operands = self.separated_list(Self::relation, TokenKind::And)?;
+        self.build(Head::And, operands)
     }
 
     /// relation := sum [relop sum] — an ascending second relop (`<`/`≤` after `<`/`≤`) reads a
@@ -1249,7 +1282,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    /// primary := Int | Decimal | Name | '#n' | '(' relation ')' | '[' [relation {',' relation}] ']'.
+    /// primary := Int | Decimal | Name | '#n' | '(' condition ')' | '[' [condition {',' condition}] ']'.
     /// A `Name` goes through [`Parser::name_operand`]: a function application or a plain `Sym`.
     fn primary(&mut self) -> Result<Expr, ParseError> {
         let Some(tok) = self.peek().cloned() else {
@@ -1271,9 +1304,9 @@ impl<'a> Parser<'a> {
             TokenKind::LParen => {
                 let span = tok.span.clone();
                 self.bump();
-                // A `(` adds a nesting level covering the parenthesized relation.
+                // A `(` adds a nesting level covering the parenthesized condition.
                 self.nested(span, |p| {
-                    let inner = p.relation()?;
+                    let inner = p.condition()?;
                     p.expect(TokenKind::RParen)?;
                     Ok(inner)
                 })
@@ -1374,20 +1407,20 @@ impl<'a> Parser<'a> {
     /// Parses the `args…)` of a parenthesized call whose `(` is already consumed:
     /// comma-separated arguments, the argument count checked, then the node built. The
     /// arguments parse at the `sum` level, except `solve`'s, `piecewise`'s and `if`'s, which
-    /// parse at the `relation` level because their arguments include relations
+    /// parse at the `condition` level because their arguments include relations
     /// (`solve(sin(x) = 1/2, x)`, `piecewise(m, r = 1, f)` and `if(r, t, f)`), and an
     /// optimization function's, whose objective (the first argument) parses at the `sum`
-    /// level and whose constraints parse at the `relation` level
+    /// level and whose constraints parse at the `condition` level
     /// (`maximize(3x + 2y, x + y <= 4)`).
     fn call_args(&mut self, span: Range<usize>, mut name: String) -> Result<Expr, ParseError> {
         let mut args = if is_optimize_function(&name) {
-            // The objective is a sum-level expression; the constraints are relations.
+            // The objective is a sum-level expression; the constraints are conditions.
             let start = self.pos;
             let objective = Self::sum(self)?;
             let mut args = vec![(objective, self.operand_span(start))];
             if self.peek_kind() == Some(&TokenKind::Comma) {
                 self.bump();
-                args.extend(self.comma_list(Self::relation)?);
+                args.extend(self.separated_list(Self::condition, TokenKind::Comma)?);
             }
             args
         } else {
@@ -1395,11 +1428,11 @@ impl<'a> Parser<'a> {
                 || is_piecewise_function(&name)
                 || is_if_function(&name)
             {
-                Self::relation
+                Self::condition
             } else {
                 Self::sum
             };
-            self.comma_list(parse_arg)?
+            self.separated_list(parse_arg, TokenKind::Comma)?
         };
         let close = self.expect(TokenKind::RParen)?;
         let accepts = if is_builtin_function(&name) {
@@ -1441,13 +1474,13 @@ impl<'a> Parser<'a> {
             name = PIECEWISE_FUNCTION.to_string();
         }
         // Every condition of a `piecewise` call (the 2nd, 4th, … argument) must be a
-        // relation — for an `if` call that is its rearranged first argument.
+        // condition — for an `if` call that is its rearranged first argument.
         if is_piecewise_function(&name)
             && let Some((_, arg_span)) = args
                 .iter()
                 .skip(1)
                 .step_by(2)
-                .find(|(arg, _)| !is_relation(arg))
+                .find(|(arg, _)| !relation::is_condition(arg))
         {
             return Err(ParseError {
                 kind: ParseErrorKind::ConditionNotRelation,
@@ -1713,7 +1746,7 @@ impl<'a> Parser<'a> {
 
     /// Parses `[item, …]` after the `[`: a matrix when every item is a non-empty vector of one
     /// length (the rows) and no cell is a relation, else a vector of the items as they are,
-    /// which may be relations or vectors. `[]` and `[ ]` are the empty list, a vector with no
+    /// which may be conditions or vectors. `[]` and `[ ]` are the empty list, a vector with no
     /// items.
     fn bracket_list(&mut self) -> Result<Expr, ParseError> {
         self.bump();
@@ -1722,7 +1755,7 @@ impl<'a> Parser<'a> {
             self.bump();
             return self.build(Head::Vector, Vec::new());
         }
-        let items = self.comma_list(Self::relation)?;
+        let items = self.separated_list(Self::condition, TokenKind::Comma)?;
         self.expect(TokenKind::RBracket)?;
         let head = if are_matrix_rows(items.iter().map(|(row, _)| row)) {
             Head::Matrix

@@ -657,3 +657,62 @@ fn a_piecewise_survives_the_round_trip_through_the_tree() {
         assert_eq!(back(&to_tree(&e).expect("converts")), e);
     }
 }
+
+#[test]
+fn a_piecewise_with_and_or_conditions_is_a_piecewise_call() {
+    let r1 = eq_t(s("r"), num("1", "1"));
+    let r2 = ne_t(s("t"), num("0", "1"));
+    let r3 = ne_t(s("u"), num("0", "1"));
+    let c1 = eq(sym("r"), int(1));
+    let c2 = node(Head::Ne, vec![sym("t"), int(0)]);
+    let c3 = node(Head::Ne, vec![sym("u"), int(0)]);
+    for (condition, expected) in [
+        (
+            T::And {
+                args: vec![r1.clone(), r2.clone()],
+            },
+            node(Head::And, vec![c1.clone(), c2.clone()]),
+        ),
+        (
+            T::Or {
+                args: vec![r1.clone(), r2.clone()],
+            },
+            node(Head::Or, vec![c1.clone(), c2.clone()]),
+        ),
+        // Nested conditions of one kind are one flat condition.
+        (
+            T::And {
+                args: vec![
+                    T::And {
+                        args: vec![r1.clone(), r2.clone()],
+                    },
+                    r3.clone(),
+                ],
+            },
+            node(Head::And, vec![c1.clone(), c2.clone(), c3.clone()]),
+        ),
+    ] {
+        let got = back(&T::Piecewise {
+            pieces: vec![(s("m"), condition), (s("f"), T::BoolTrue)],
+        });
+        assert!(is_normal_form(&got), "{got:?}");
+        assert_eq!(got, func("piecewise", vec![sym("m"), expected, sym("f")]));
+    }
+}
+
+#[test]
+fn a_piecewise_whose_condition_holds_a_negation_stays_opaque() {
+    let r = eq_t(s("r"), num("1", "1"));
+    let got = back(&T::Piecewise {
+        pieces: vec![(
+            s("a"),
+            T::And {
+                args: vec![r.clone(), T::Not { arg: bx(r) }],
+            },
+        )],
+    });
+    assert!(
+        matches!(&got, Expr::Node(Head::Opaque(name), _) if name == "Piecewise"),
+        "{got:?}"
+    );
+}

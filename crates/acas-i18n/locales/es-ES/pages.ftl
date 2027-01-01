@@ -7,7 +7,7 @@ help-a-decimal-is-exact-3-2-598065c2 = Un decimal es exacto: 3/2.
 help-scientific-notation-1500-02b61acc = Notación científica: 1500.
 help-with-the-input-base-16-session-radix-the-numbe-d8a1918a = Con la base de entrada 16 (Sesión ▸ Base numérica…): el número 255; un número empieza por una cifra y un nombre por una letra.
 help-one-name-with-a-subscript-a-name-with-is-never-084bfe34 = Un solo nombre con subíndice; un nombre con `_` nunca se divide.
-help-character-mode-splits-a-run-of-letters-2-x-y-a-ec9db0f1 = El modo carácter divide una serie de letras: 2·x·y. También divide una palabra: no existen `and` ni `or`.
+help-character-mode-splits-a-run-of-letters-2-x-y-a-145e27be = El modo carácter divide una serie de letras: 2·x·y. También divide una palabra, pero `and` y `or` son operadores.
 help-in-character-mode-a-spelling-before-ends-a-lon-5fb896a9 = En modo carácter, una grafía antes de `(` termina una serie de letras más larga: x·tan(x); sin `(` las letras siguen siendo letras, tg = t·g.
 help-digits-after-a-letter-are-a-number-factor-x-2-15ba9b54 = Las cifras tras una letra son un factor numérico: x·2.
 help-a-greek-letter-name-in-character-mode-40a2cde7 = El nombre de una letra griega en modo carácter: α.
@@ -69,6 +69,7 @@ help-differentiate-integrate-limit-taylor-sum-and-p-cd3e1dc6 = Derivar, integrar
 help-the-6th-term-the-function-applied-six-times-to-ca4b61d2 = El sexto término: la función aplicada seis veces a 1.8.
 help-the-terms-up-to-the-first-repeat-2-2-715494e1 = Los términos hasta la primera repetición: [2, 2].
 help-the-solutions-as-equations-x-pi-6-x-5-pi-6-eaa92eb6 = Las soluciones como ecuaciones: [x = pi/6, x = 5*pi/6].
+help-a-root-that-needs-a-condition-x-piecewise-a-2-f5c15cd7 = Una raíz que necesita una condición: [x = piecewise(a^2, a >= 0)].
 help-the-system-s-solution-vector-x-16-y-11-fb58c90f = El vector solución del sistema: [x = 16, y = 11].
 help-the-factored-form-x-1-x-1-37f72c8c = La forma factorizada: (x + 1)*(x - 1).
 help-the-expanded-form-x-3-3-x-2-3-x-1-f78ef972 = La forma desarrollada: x^3 + 3*x^2 + 3*x + 1.
@@ -82,6 +83,7 @@ help-define-the-name-a-7ebe345b = Define el nombre a.
 help-an-equation-b57d82fa = Una ecuación.
 help-an-inequality-solve-answers-one-entry-per-piec-fb15fff8 = Una inecuación: Resolver da una entrada por cada tramo de su solución.
 help-a-chained-relation-what-solve-answers-for-a-bo-d965e8fd = Una relación encadenada, lo que Resolver da para un tramo acotado.
+help-both-conditions-or-for-either-one-and-binds-ti-f5ff797e = Las dos condiciones; `or` para cualquiera de ellas. `and` une más fuerte que `or`.
 help-a-relation-to-check-with-k-check-1e0753c9 = Una relación, para comprobarla con K (Comprobar).
 help-a-trailing-stores-expr-simplify-expr-2212d64a = Un `=` final guarda expr = Simplificar(expr).
 help-comments-52582af7 = Comentarios

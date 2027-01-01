@@ -7,23 +7,22 @@
 //! outside what the request declares for its unknown, where the typed equation is undefined, or
 //! where it is not real for an unknown declared real or narrower, is left out and counted in the message (see
 //! [`super::declared`], [`super::conditions`]). A lone inequality is solved piece by piece
-//! (see [`super::inequality`]), a lone chain or a list holding an inequality or a chain as a
-//! system of relations in one unknown (see [`super::inequality_system`]).
+//! (see [`super::inequality`]), a lone chain, a list holding an inequality or a chain, and a
+//! condition joined by `and`/`or` as a system of relations in one unknown (see
+//! [`super::inequality_system`]).
 
 use acas_i18n::Text;
 use std::collections::BTreeSet;
 
 use acas_engine::{
     Capability, Domain, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind,
-    SimplifyOptions,
 };
 use acas_expr::build::{add, div, eq, int, mul, neg, node, sym, vector};
 use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head, Name};
-use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::context::Context;
-use symplex::errors::SymplexError;
+use symplex::errors::{ErrorKind, SymplexError};
 use symplex::expr::Ex;
 use symplex::polysys::{LinearSolution, linsolve, solve_system_ex};
 
@@ -33,8 +32,8 @@ use super::declared::{Declared, check_solutions, declared_answer};
 use super::identity;
 use super::log_constants::present_value;
 use crate::context::{
-    declare, declare_except, declare_forced, free_names, from_ex, has_free_variable, math,
-    new_context, single_var, target_vars, to_ex,
+    declare, declare_except, declare_forced, free_names, from_ex, math, new_context, single_var,
+    target_vars, to_ex,
 };
 use crate::present::{contains_sym, present};
 
@@ -71,7 +70,9 @@ pub(crate) fn periodic_warning() -> Text {
     Text::new("msg-engine-periodic", PERIODIC_WARNING)
 }
 
-/// The refusal of `≠`, on its own or among the relations of a system.
+/// The refusal of `≠` where it stays unsolved: on its own, among a system's equations, in
+/// several unknowns — a relation system in one unknown solves it as two inequalities (see
+/// [`super::inequality_system::condition_set`]).
 pub(crate) fn ne_refusal() -> EngineError {
     EngineError::Unsupported(Text::new("msg-engine-ne", NE_REFUSAL))
 }
@@ -84,13 +85,25 @@ pub(crate) fn system_inequality_refusal() -> EngineError {
     ))
 }
 
-/// The refusal of `≠`, on its own or among the relations of a system.
+/// The refusal of an `or` condition in several unknowns: a region is one intersection of
+/// half-spaces, which a union of conditions is not (see [`OR_ONE_UNKNOWN_REFUSAL`]).
+pub(crate) fn or_one_unknown_refusal() -> EngineError {
+    EngineError::Unsupported(Text::new(
+        "msg-engine-or-one-unknown",
+        OR_ONE_UNKNOWN_REFUSAL,
+    ))
+}
+
+/// The refusal of `≠` where it stays unsolved (see [`ne_refusal`]).
 pub(crate) const NE_REFUSAL: &str = "solving ≠ is not available yet";
 
 /// The refusal of a system with an inequality: an inequality among a system's equations, or
 /// a relation system without exactly one unknown.
 pub(crate) const SYSTEM_INEQUALITY_REFUSAL: &str =
     "solving a system with an inequality is not available yet";
+
+/// The refusal of an `or` condition in several unknowns (see [`or_one_unknown_refusal`]).
+pub(crate) const OR_ONE_UNKNOWN_REFUSAL: &str = "solve takes `or` with one unknown only";
 
 /// What this operation adds to the engine's capabilities: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
@@ -102,10 +115,12 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 /// [`vector_relation`]), one of two matrices cell by cell (see [`matrix_equation`]), anything
 /// else a single equation — a lone inequality (`<`, `≤`, `>`, `≥`) between scalars is solved
 /// piece by piece instead (see [`super::inequality::solve_inequality`]), a lone chain as the
-/// conjunction of its two relations (see [`super::inequality_system::solve_chain`]), and a
-/// vector holding an inequality or a chain as a system of relations — in one unknown (see
-/// [`super::inequality_system::solve_relations`]), in several unknowns the corner points of the
-/// region (see [`super::region`]). See [`solve_equation`] and [`solve_system`].
+/// conjunction of its two relations (see [`super::inequality_system::solve_chain`]), a
+/// condition joined by `and`/`or` and a vector holding an inequality, a chain or such a
+/// condition as a system of relations — in one unknown (see
+/// [`super::inequality_system::solve_relations`]), in several unknowns the corner points of
+/// the region (see [`super::region`]), an `and` reading as a list and an `or` refused (see
+/// [`or_one_unknown_refusal`]). See [`solve_equation`] and [`solve_system`].
 ///
 /// `asked` is `expr` before evaluation. Without `vars`, its names are unknowns of a vector or
 /// matrix equality too: evaluating a product drops a name whose coefficients are all zero.
@@ -149,6 +164,14 @@ pub(crate) fn run_with_analysis(
         Expr::Node(Head::Vector, _) => solve_system(expr, expr, vars, settings, findings),
         // A lone chain is the conjunction of its two relations.
         Expr::Node(Head::Chain(_), _) => super::inequality_system::solve_chain(
+            expr,
+            asked,
+            vars,
+            settings,
+            &mut findings.holds_where,
+        ),
+        // A condition joined by `and`/`or` is a system of relations.
+        Expr::Node(Head::And | Head::Or, _) => super::inequality_system::solve_relations(
             expr,
             asked,
             vars,
@@ -388,15 +411,13 @@ fn matrix_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 /// The built input of a single-equation solve, handed to the special-values analysis (see
 /// [`super::special_values::solve_warning`]) so the analysis reads the same equation in the
 /// same context.
-struct BuiltEquation {
+pub(crate) struct BuiltEquation {
     /// The context the equation's names are declared in.
     ctx: Context,
     /// The equation as `lhs - rhs`.
-    equation_ex: Ex,
+    pub(crate) equation_ex: Ex,
     /// The unknown as a symbol of `ctx`.
-    var: Ex,
-    /// Whether the one-`abs` path keeps the unknown real (see [`solve_equation`]).
-    real_abs: bool,
+    pub(crate) var: Ex,
 }
 
 /// Builds the input of a single-equation solve (see [`BuiltEquation`]): a fresh context with
@@ -405,15 +426,14 @@ struct BuiltEquation {
 /// complex, `abs(x - 1) = 3` is a circle symplex cannot list. A request that declares the
 /// unknown with a range or integer gets it plain real instead: symplex would enforce the
 /// declaration silently and drop roots the filter counts.
-fn build_equation(
+pub(crate) fn build_equation(
     expr: &Expr,
     unknown: &str,
     equation_ast: &Equation<'_>,
     settings: &EvalSettings,
 ) -> Result<BuiltEquation, EngineError> {
     let ctx = new_context();
-    let real_abs = abs_calls(expr) == 1 && settings.domain == Domain::Real;
-    if real_abs {
+    if abs_calls(expr) == 1 && settings.domain == Domain::Real {
         match Declared::of(settings, unknown) {
             Some(declared) if declared.narrows() => {
                 declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
@@ -429,7 +449,6 @@ fn build_equation(
         ctx,
         equation_ex,
         var,
-        real_abs,
     })
 }
 
@@ -481,16 +500,19 @@ pub(crate) fn single_analysis(
 /// symplex's own answer stands. When symplex refuses the equation and
 /// [`poly_roots::symbolic_poly_roots`] finds no roots either — no formula gives them (degree
 /// above 4 once reduced, Abel–Ruffini) or the equation is not a polynomial — the equation is
-/// solved in a scaled unknown where that applies (see [`scaled_roots`]), and otherwise echoed
-/// as one result entry instead of an error (see [`echo_entry`]).
+/// solved in a scaled unknown where that applies (see [`scaled_roots`]). When neither gives
+/// roots, roots that hold only under a condition on the other letters are answered through
+/// [`declared_answer`] as `unknown = piecewise(root, condition)` entries like plain roots, an
+/// unreadable condition echoing with the advice to declare signs and any other set echoing the
+/// equation (see [`super::conditional_roots`], [`echo_entry`]).
 /// Solutions of an equation that is periodic in the unknown (see [`periodic_kind`]) are only
 /// the principal ones, and carry the warning `periodic_warning` gives their kind — Solve's own
 /// text, or General solve's own when it falls back here. A nested periodic equation (see
 /// [`nested_periodic`]) with no principal root is echoed unsolved rather than answered with no
 /// solutions (see [`echo_entry`]).
 /// An equation with exactly one `abs` call in the real domain keeps the unknown real (see
-/// [`build_equation`]), so symplex solves both branches; every root is checked against the
-/// equation (see [`checked_abs_roots`]).
+/// [`build_equation`]), so symplex solves both branches and drops the candidates that fail the
+/// equation.
 pub(crate) fn solve_equation(
     expr: &Expr,
     vars: &[Name],
@@ -518,7 +540,6 @@ pub(crate) fn solve_equation(
     let ctx = &built.ctx;
     let equation_ex = &built.equation_ex;
     let var = &built.var;
-    let real_abs = built.real_abs;
     let simplified = equation_ex.simplify();
     // An identity `0 = 0` answers the values of the unknown where the typed equation holds.
     if simplified.is_zero_structural() {
@@ -526,20 +547,24 @@ pub(crate) fn solve_equation(
         let holds_where = &mut findings.holds_where;
         return with_parameter_conditions(values, expr, &[unknown], settings, holds_where);
     }
-    let roots = match found_roots(equation_ex, var)? {
-        Some(roots) => roots,
-        None => match scaled_roots(ctx, expr, unknown)? {
-            Some(roots) => roots,
-            None => return echo_response(&equation_ast, equation_ex, var),
-        },
-    };
-    let roots = if real_abs {
-        match checked_abs_roots(&equation_ast, unknown, roots, settings)? {
-            Some(roots) => roots,
-            None => return echo_response(&equation_ast, equation_ex, var),
-        }
-    } else {
+    // Roots that hold only for some values of the other letters, with their conditions (see
+    // [`super::conditional_roots`]); a set with no accepted shape echoes instead.
+    let roots = if let Some(roots) = found_roots(equation_ex, var)? {
         roots
+    } else if let Some(roots) = scaled_roots(ctx, expr, unknown)? {
+        roots
+    } else if let Some(response) = super::conditional_roots::answer(
+        equation_ex,
+        var,
+        unknown,
+        &equation_ast,
+        expr,
+        settings,
+        findings,
+    )? {
+        return response;
+    } else {
+        return echo_response(&equation_ast, equation_ex, var);
     };
     // The roots against the request's own declaration of the unknown and the equation's
     // conditions (see [`super::declared`], [`super::conditions`]).
@@ -579,7 +604,7 @@ pub(crate) fn solve_equation(
 /// The roots of `equation_ex = 0`, empty when there is no solution. `None` when symplex
 /// refuses the equation and our own polynomial roots find none either, or when the roots can
 /// only be written with one of symplex's own symbols.
-fn found_roots(equation_ex: &Ex, var: &Ex) -> Result<Option<Vec<Ex>>, EngineError> {
+pub(crate) fn found_roots(equation_ex: &Ex, var: &Ex) -> Result<Option<Vec<Ex>>, EngineError> {
     let roots = roots_as_written(equation_ex, var)?;
     if roots.as_deref().is_none_or(readable) {
         return Ok(roots);
@@ -632,7 +657,7 @@ fn roots_as_written(equation_ex: &Ex, var: &Ex) -> Result<Option<Vec<Ex>>, Engin
     );
     match roots {
         Ok(roots) => Ok(Some(roots)),
-        Err(EngineError::Math(_)) if none_found => Ok(None),
+        Err(EngineError::Math(_) | EngineError::TooLarge(_)) if none_found => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -647,7 +672,10 @@ fn scaled_roots(ctx: &Context, expr: &Expr, unknown: &str) -> Result<Option<Vec<
     // A scaled equation symplex cannot take leaves the answer to the one as written.
     match found_roots(&equation_ex, &ctx.symbol(unknown)) {
         Ok(Some(roots)) => Ok(Some(scale.unscale(ctx, &roots)?)),
-        Ok(None) | Err(EngineError::Math(_)) => Ok(None),
+        Ok(None)
+        | Err(EngineError::Math(_) | EngineError::TooLarge(_) | EngineError::Unsupported(_)) => {
+            Ok(None)
+        }
         Err(e) => Err(e),
     }
 }
@@ -788,11 +816,12 @@ impl SystemInput {
     }
 }
 
-/// Whether a vector's items hold an inequality or a chain — a system of relations, solved by
-/// [`super::inequality_system::solve_relations`] instead of as a system of equations.
+/// Whether a vector's items hold an inequality, a chain or a condition joined by `and`/`or` —
+/// a system of relations, solved by [`super::inequality_system::solve_relations`] instead of
+/// as a system of equations.
 fn holds_relation_item(items: &[Expr]) -> bool {
     items.iter().any(|item| {
-        matches!(item, Expr::Node(head, _) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_)))
+        matches!(item, Expr::Node(head, _) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_) | Head::And | Head::Or))
     })
 }
 
@@ -858,7 +887,7 @@ fn build_system(
 }
 
 /// Solves a system — a vector of equations.
-/// A vector holding an inequality or a chain is handed to
+/// A vector holding an inequality, a chain or a condition joined by `and`/`or` is handed to
 /// [`super::inequality_system::solve_relations`] instead: a system of relations, solved in one
 /// unknown piece by piece and in several unknowns with the corner points of the region (see
 /// [`super::region`]). The equations and unknowns are built by [`build_system`].
@@ -885,7 +914,7 @@ fn solve_system(
             "a system of equations is a vector".into(),
         ));
     };
-    // A list holding an inequality or a chain is a system of relations in one unknown.
+    // A list holding an inequality, a chain or a joined condition is a system of relations.
     if holds_relation_item(items) {
         return super::inequality_system::solve_relations(
             system,
@@ -964,8 +993,8 @@ fn solve_system(
 /// Why a system has no answer, in the user's terms: the solver's own messages name its
 /// internals. `unnamed` says that no unknowns were given.
 fn system_error(error: &SymplexError, unnamed: bool) -> EngineError {
-    let message = match error {
-        SymplexError::InfiniteSolutions { .. } => {
+    let message = match error.kind() {
+        ErrorKind::InfiniteSolutions => {
             // A parameter taken for an unknown is what leaves such a system open.
             if unnamed {
                 text!(
@@ -980,14 +1009,15 @@ fn system_error(error: &SymplexError, unnamed: bool) -> EngineError {
                 )
             }
         }
-        SymplexError::ComputationFailed { .. } => text!(
+        ErrorKind::BudgetExhausted => text!(
+            "msg-engine-system-large",
+            "this system is too large for the solver"
+        ),
+        // Undetermined also covers Unevaluable, so this arm tests the variant.
+        _ if matches!(error, SymplexError::ComputationFailed { .. }) => text!(
             "msg-engine-system-shape",
             "this system cannot be solved: it is neither linear nor a polynomial system the \
              solver handles"
-        ),
-        SymplexError::BudgetExhausted { .. } | SymplexError::ExpressionSwell { .. } => text!(
-            "msg-engine-system-large",
-            "this system is too large for the solver"
         ),
         _ => text!("msg-engine-system-unsolved", "this system cannot be solved"),
     };
@@ -1187,37 +1217,6 @@ fn abs_calls(expr: &Expr) -> usize {
     usize::from(own) + children.iter().map(abs_calls).sum::<usize>()
 }
 
-/// The roots of an equation with one absolute value that satisfy the equation, each tried in
-/// `left - right`: a numeric root that leaves a non-zero number is extraneous (`abs(x) = x - 2`)
-/// and dropped; a root that leaves anything else — a symbolic root such as `a + 1` of
-/// `abs(x - 1) = a`, which fails for `a < 0` — cannot be told from a valid one, so `None`
-/// asks for the echo instead of a possibly wrong answer.
-fn checked_abs_roots(
-    equation_ast: &Equation,
-    unknown: &str,
-    roots: Vec<Ex>,
-    settings: &EvalSettings,
-) -> Result<Option<Vec<Ex>>, EngineError> {
-    let residual = match equation_ast {
-        Equation::Sides(l, r) => add(vec![(*l).clone(), neg((*r).clone())]),
-        Equation::Whole(e) => (*e).clone(),
-    };
-    let mut kept = Vec::new();
-    for root in roots {
-        let value = present(from_ex(&root)?);
-        let at_root = acas_expr::substitute(&residual, &[(sym(unknown), value.clone())]);
-        let (simplified, _) =
-            super::simplify::simplify(&at_root, &SimplifyOptions::default(), settings)?;
-        let left = super::simplify::numeric_value(&simplified);
-        match left {
-            Some(n) if n.numer().sign() == Sign::NoSign => kept.push(root),
-            Some(_) if !has_free_variable(&value) => {}
-            _ => return Ok(None),
-        }
-    }
-    Ok(Some(kept))
-}
-
 /// One solution entry `name = value`, presented.
 pub(crate) fn solution_entry(name: &str, value: &Ex) -> Result<Expr, EngineError> {
     Ok(presented_entry(name, present_value(from_ex(value)?)))
@@ -1233,7 +1232,11 @@ pub(crate) fn presented_entry(name: &str, value: Expr) -> Expr {
 /// terms), in the unknown's descending powers (see [`polynomial_echo`]); anything else as
 /// `left − right = 0` — `x = cos(x)` as `cos(x) - x = 0`, with a bare unknown on the left
 /// moved to the right — and a bare expression as `e = 0`.
-fn echo_entry(equation_ast: &Equation, equation_ex: &Ex, var: &Ex) -> Result<Expr, EngineError> {
+pub(crate) fn echo_entry(
+    equation_ast: &Equation,
+    equation_ex: &Ex,
+    var: &Ex,
+) -> Result<Expr, EngineError> {
     if let Some(echo) = polynomial_echo(equation_ex, var)? {
         return Ok(echo);
     }
@@ -1260,13 +1263,18 @@ fn echo_entry(equation_ast: &Equation, equation_ex: &Ex, var: &Ex) -> Result<Exp
 const UNSOLVED_WARNING: &str =
     "could not solve this; it is shown unsolved, which does not mean there are no solutions";
 
-/// What Solve could not solve, shown back as the one result with [`UNSOLVED_WARNING`].
-pub(crate) fn echo(expr: &Expr) -> EngineResponse {
+/// What Solve could not solve, shown back as the one result with `warning`.
+pub(crate) fn echo_with(expr: &Expr, warning: Text) -> EngineResponse {
     Ok(EngineOutput {
         results: vec![expr.clone()],
         note: None,
-        warning: Some(Text::new("msg-engine-unsolved", UNSOLVED_WARNING)),
+        warning: Some(warning),
     })
+}
+
+/// What Solve could not solve, shown back as the one result with [`UNSOLVED_WARNING`].
+pub(crate) fn echo(expr: &Expr) -> EngineResponse {
+    echo_with(expr, Text::new("msg-engine-unsolved", UNSOLVED_WARNING))
 }
 
 /// The echo of an unsolvable equation as the only result, not an error (see [`echo_entry`]).
@@ -1332,7 +1340,7 @@ fn or_no_solution<T>(
 ) -> Result<Vec<T>, EngineError> {
     match solve() {
         Ok(values) => Ok(values),
-        Err(SymplexError::NoSolution { .. }) => Ok(Vec::new()),
+        Err(e) if e.kind() == ErrorKind::NoSolution => Ok(Vec::new()),
         Err(e) => Err(refusal(e)),
     }
 }

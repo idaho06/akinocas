@@ -197,6 +197,9 @@ fn a_conditional_sum_simplifies_to_itself() {
     for input in [
         "sum(k*k!, k, m, n)",
         "prod(k, k, m, n)",
+        "sum((x-1)^k/k, k, 1, inf)",
+        "sum((-1)^k*x^(2k+1)/(2k+1), k, 0, inf)",
+        "sum(x^k/(k+1), k, 0, inf)",
         "[sum(k*k!, k, m, n), 1]",
         "2*sum(k*k!, k, m, n) + 1",
     ] {
@@ -205,4 +208,65 @@ fn a_conditional_sum_simplifies_to_itself() {
         assert_eq!(once.matches("piecewise").count(), 1, "{input}: {once}");
         assert_eq!(simplify(&once), once, "{input}");
     }
+}
+
+#[test]
+fn a_closed_form_that_holds_under_an_and_condition_is_a_piecewise() {
+    let got = simplify("sum(x^k/k, k, 1, inf)");
+    assert!(got.starts_with("piecewise(-ln(1 - x), "), "{got}");
+    assert!(got.contains(" and "), "{got}");
+    assert!(got.ends_with(", sum(x^k/k, k, 1, inf))"), "{got}");
+}
+
+// ---- The conditions of answers are short and hold ----
+
+#[test]
+fn the_condition_of_a_closed_form_is_short_and_holds() {
+    let mut failures = Vec::new();
+    for (input, value, condition) in [
+        (
+            "sum(x^k/k, k, 1, inf)",
+            "-ln(1 - x)",
+            "abs(x) <= 1 and x /= 1",
+        ),
+        (
+            "sum((x-1)^k/k, k, 1, inf)",
+            "-ln(2 - x)",
+            "abs(x - 1) <= 1 and x /= 2",
+        ),
+        (
+            "sum((-1)^k*x^(2k+1)/(2k+1), k, 0, inf)",
+            "atan(x)",
+            "abs(x) <= 1",
+        ),
+    ] {
+        let expected = format!(
+            "piecewise({value}, {condition}, {})",
+            acas_expr::print_canonical(&typed(input))
+        );
+        let got = simplify(input);
+        if got != expected {
+            failures.push(format!("{input}: expected {expected}, got {got}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_closed_form_is_not_claimed_where_it_is_undefined() {
+    // The closed form `-ln(1 - x)/x` has no value at 0, where the sum is 1.
+    let got = simplify("sum(x^k/(k+1), k, 0, inf)");
+    assert!(got.contains("abs(x) <= 1 and x /= 1 and x /= 0"), "{got}");
+}
+
+#[test]
+fn a_condition_that_the_declarations_settle_is_dropped() {
+    let got = canonical_one(run(
+        EngineOp::Simplify {
+            expr: typed("sum(x^k/k, k, 1, inf)"),
+            options: SimplifyOptions::default(),
+        },
+        declared(EvalSettings::default(), &["x > 0", "x < 1"]),
+    ));
+    assert_eq!(got, "-ln(1 - x)");
 }

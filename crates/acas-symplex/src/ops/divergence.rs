@@ -3,7 +3,9 @@
 //! variable positive or negative according to the side of 0 it lies on, never as an
 //! `F(b) - F(a)` difference across the interval. A sign is taken only when the integrand there
 //! is provably real and holds no imaginary unit; any computation that fails means undecided,
-//! never an error.
+//! never an error. The integral itself is attempted on the raw integrand and, unless that gave
+//! a value or proved divergence, on the simplified one (see [`attempt_definite`]), the single
+//! attempt `eval_integral` and the constant-factor check both run.
 
 use acas_i18n::Text;
 use std::cmp::Ordering;
@@ -11,12 +13,12 @@ use std::collections::BTreeSet;
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{add, div, int, neg, sym};
-use acas_expr::{Expr, Head};
+use acas_expr::{Expr, Head, parse_canonical, print_canonical};
 use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
-use symplex::errors::SymplexError;
+use symplex::errors::ErrorKind;
 use symplex::expr::Ex;
 
 use super::student_warnings::{MAX_POLES, print_point, singular_points};
@@ -230,8 +232,54 @@ fn diverges(var_name: &str, points: &[String]) -> Text {
     .arg("points", points)
 }
 
-/// An integrand prepared for another integration attempt — the retry of `eval_integral` and the
-/// divergence re-check of [`proven_divergent`]: `ex` simplified by symplex in the same context.
+/// The warning for an expression whose numeric evaluation symplex proved divergent for
+/// `reason`. `None` when the expression holds a sum or a product, or does not hold exactly one
+/// integral, so that something else could be what diverges. Otherwise the warning names the
+/// variable and the point the `reason` carries (see [`approached_point`]), and is the plain
+/// warning when the reason carries no point.
+pub(crate) fn proved_numerically(expr: &Expr, reason: &str) -> Option<Text> {
+    let mut variables = Vec::new();
+    if !only_integrals(expr, &mut variables) {
+        return None;
+    }
+    let [variable] = variables.as_slice() else {
+        return None;
+    };
+    let points: Vec<String> = approached_point(reason).into_iter().collect();
+    Some(diverges(variable, &points))
+}
+
+/// Collects the integration variables of `expr`; `false` when it holds a sum or a product.
+fn only_integrals<'a>(expr: &'a Expr, variables: &mut Vec<&'a str>) -> bool {
+    let Expr::Node(head, children) = expr else {
+        return true;
+    };
+    match (head, children.as_slice()) {
+        (Head::Sum | Head::Product, _) => return false,
+        (Head::Integral, [_, Expr::Sym(variable), ..]) => variables.push(variable.as_str()),
+        _ => {}
+    }
+    children
+        .iter()
+        .all(|child| only_integrals(child, variables))
+}
+
+/// The point in symplex's "not integrable as x → 0⁺ (…)", without the side it is approached
+/// from. The error carries the point in this text alone, which always calls the variable `x`;
+/// any other text names no point.
+fn approached_point(reason: &str) -> Option<String> {
+    let (_, rest) = reason.split_once("not integrable as x → ")?;
+    let (point, _) = rest.split_once(" (comparison")?;
+    let point = point
+        .trim_end_matches(['⁺', '⁻'])
+        .replace('−', "-")
+        .replace('∞', "inf");
+    let point = parse_canonical(&point).ok()?;
+    Some(print_canonical(&point))
+}
+
+/// An integrand prepared for a second integration attempt, which [`attempt_definite`] and the
+/// indefinite retry of `eval_integral` both run: `ex` simplified by symplex in the same context.
 /// `simplify()` normalizes the arithmetic, and the powers are denested because `simplify()`'s
 /// size heuristic keeps a quotient like `1/x^(t + 1)` — which arrives as `(x^(t + 1))^(-1)` —
 /// nested, while the integrator only recognizes the power form `x^(-t - 1)`.
@@ -239,28 +287,77 @@ pub(crate) fn simplified_integrand(ex: &Ex) -> Ex {
     ex.simplify().powdenest(false)
 }
 
-/// Whether symplex proves the definite integral of `integrand` in `sym` from `lo` to `hi`
-/// divergent: the raw integrand or its simplified form (see [`simplified_integrand`]) refused
-/// with `SymplexError::Divergent`. This is the divergence check of `eval_integral`, run on the
-/// whole integrand and on the rest left after the constant factors are taken out.
-pub(crate) fn proven_divergent(integrand: &Ex, sym: &Ex, lo: &Ex, hi: &Ex) -> bool {
-    matches!(
-        integrand.try_integrate_definite(sym, lo, hi),
-        Err(SymplexError::Divergent { .. })
-    ) || matches!(
-        simplified_integrand(integrand).try_integrate_definite(sym, lo, hi),
-        Err(SymplexError::Divergent { .. })
-    )
+/// The outcome of [`attempt_definite`].
+pub(crate) enum DefiniteOutcome {
+    /// A form integrated to this value, which holds no binder.
+    Value(Expr),
+    /// A form proved the integral divergent.
+    Divergent,
+    /// Neither form gave a value or proved divergence.
+    Refused,
+}
+
+/// The definite integral of `integrand` in `sym` from `lo` to `hi`, attempted on the raw
+/// integrand and, unless that gave a value or proved divergence, on its simplified form (see
+/// [`simplified_integrand`]) when that differs from the raw one. A form gives a value when
+/// `try_integrate_definite` succeeds and the result converts to an expression holding no
+/// binder, and proves divergence when it fails with `SymplexError::Divergent`; any other error
+/// refuses the form. The binder check matters because a one-sided limit or a held sum or
+/// product round-trips as an ordinary call, which `try_integrate_definite` does not refuse and
+/// which converts back to a binder — a result still holding one is a refusal, not a value. The
+/// raw form's value is kept even when the simplified form presents it differently. This is the
+/// single integration attempt of `eval_integral`, run on the whole integrand, and of
+/// [`constant_factor_divergence`], run on the rest left after the constant factors are taken
+/// out.
+pub(crate) fn attempt_definite(
+    integrand: &Ex,
+    sym: &Ex,
+    lo: &Ex,
+    hi: &Ex,
+) -> Result<DefiniteOutcome, EngineError> {
+    if let Some(outcome) = attempt_form(integrand, sym, lo, hi)? {
+        return Ok(outcome);
+    }
+    let simplified = simplified_integrand(integrand);
+    if simplified.id() != integrand.id()
+        && let Some(outcome) = attempt_form(&simplified, sym, lo, hi)?
+    {
+        return Ok(outcome);
+    }
+    Ok(DefiniteOutcome::Refused)
+}
+
+/// One form's attempt in [`attempt_definite`]: the value or the divergence the form gave, or
+/// `None` when the form is refused.
+fn attempt_form(
+    integrand: &Ex,
+    sym: &Ex,
+    lo: &Ex,
+    hi: &Ex,
+) -> Result<Option<DefiniteOutcome>, EngineError> {
+    match integrand.try_integrate_definite(sym, lo, hi) {
+        Ok(value) => {
+            let expr = from_ex(&value)?;
+            if holds_binder(&expr) {
+                Ok(None)
+            } else {
+                Ok(Some(DefiniteOutcome::Value(expr)))
+            }
+        }
+        Err(e) if e.kind() == ErrorKind::Divergent => Ok(Some(DefiniteOutcome::Divergent)),
+        Err(_) => Ok(None),
+    }
 }
 
 /// The constant-factor divergence check of `eval_integral`: when the bounds have no free names
 /// and the body is a product or quotient with a variable-free factor that carries a free name,
 /// the rest left after taking those factors out is checked for divergence (see
-/// [`proven_divergent`]); when it diverges, the whole integral diverges unless the factor is
+/// [`attempt_definite`]); when it diverges, the whole integral diverges unless the factor is
 /// zero, and the integral stays unevaluated with a warning naming the points [`classify`]
 /// found . `Ok(None)` when the check does not apply — a bound
 /// with a free name, any other body, a rest that does not convert, or a rest symplex does not
-/// prove divergent. The conversions run in the caller's context; `classify`'s errors propagate.
+/// prove divergent. The conversions run in the caller's context; the errors of the attempt and
+/// of `classify` propagate.
 pub(crate) fn constant_factor_divergence(
     body: &Expr,
     var_name: &str,
@@ -279,7 +376,10 @@ pub(crate) fn constant_factor_divergence(
     let Ok(rest_ex) = to_ex(ctx, &rest) else {
         return Ok(None);
     };
-    if !proven_divergent(&rest_ex, sym, lo_ex, hi_ex) {
+    if !matches!(
+        attempt_definite(&rest_ex, sym, lo_ex, hi_ex)?,
+        DefiniteOutcome::Divergent
+    ) {
         return Ok(None);
     }
     let divergence = classify(&rest, var_name, lo, hi, settings)?;
@@ -540,7 +640,7 @@ fn classify_end(
     // An unevaluated antiderivative or limit: the definite integral over the half decides.
     match integrand.try_integrate_definite(&var, &lo, &hi) {
         Ok(_) => Ok(CutEnd::Finite),
-        Err(SymplexError::Divergent { .. }) => {
+        Err(e) if e.kind() == ErrorKind::Divergent => {
             let limit = integrand_limit.unwrap_or_else(|| end_limit(&integrand));
             match limit_sign(&limit, infinite_end) {
                 // Here the sign is the sign of the integrand, with no negation for a lower end.

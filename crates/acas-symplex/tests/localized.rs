@@ -67,3 +67,33 @@ fn an_unsupported_request_reads_in_spanish() {
     );
     assert_eq!(error.render(Lang::En), error.to_string());
 }
+
+#[test]
+fn a_divergence_found_numerically_reads_in_spanish() {
+    let op = EngineOp::Approximate {
+        expr: typed("int(1/(t + sin(t)), t, 1, inf)"),
+        digits: 6,
+    };
+    let Err(EngineError::Math(message)) = run(op, EvalSettings::default()) else {
+        panic!("a math error");
+    };
+    assert_says(
+        &Some(message),
+        "the integral diverges at t = inf",
+        "la integral diverge en t = inf",
+    );
+}
+
+#[test]
+fn the_conditions_of_a_verdict_read_in_spanish() {
+    assert_says(
+        &check("x/x = 1").note,
+        "holds only where x /= 0",
+        "solo vale donde x /= 0",
+    );
+    assert_says(
+        &check("sqrt(x) + 1 > sqrt(x)").note,
+        "depends on x: true where x >= 0",
+        "depende de x: se cumple donde x >= 0",
+    );
+}

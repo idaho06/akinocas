@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use acas_expr::build::{add, neg};
 use acas_expr::names::is_integer_parameter;
-use acas_expr::relation::is_relation_or_chain;
+use acas_expr::relation::is_condition;
 use acas_expr::{Expr, Head, Name, build, free_variables, names};
 
 use crate::PlotError;
@@ -127,7 +127,8 @@ pub fn classify(expr: &Expr) -> Result<CurveKind, PlotError> {
         match head {
             Head::Define => return Err(PlotError::unsupported("a definition")),
             Head::Ne => return Err(PlotError::unsupported("an inequality")),
-            Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_) => {
+            Head::Or => return Err(PlotError::unsupported("a region with `or`")),
+            Head::And | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_) => {
                 return classify_region(std::slice::from_ref(expr), &vars);
             }
             Head::Matrix => return classify_matrix(children),
@@ -160,19 +161,20 @@ fn first_variable(vars: &BTreeSet<Name>) -> Name {
         .unwrap_or_else(|| Name::new("x"))
 }
 
-/// Whether `expr` is an inequality (`<`, `<=`, `>` or `>=`) or a chain — the relations that make
-/// a lone expression or a list a region. `/=` is not one: classify refuses it.
-pub(crate) fn is_inequality_or_chain(expr: &Expr) -> bool {
+/// Whether `expr` is an inequality (`<`, `<=`, `>` or `>=`), a chain or an `and` — the
+/// conditions that make a lone expression or a list a region. `/=` is not one: classify
+/// refuses it.
+pub(crate) fn is_region_condition(expr: &Expr) -> bool {
     matches!(
         expr,
         Expr::Node(
-            Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_),
+            Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_) | Head::And,
             _
         )
     )
 }
 
-/// The items of a region — a lone inequality or chain, or the elements of a list holding one —
+/// The items of a region — a lone inequality, chain or `and`, or the elements of a list holding one —
 /// as the curve they plot. With no equation among them the items are the conditions that must
 /// all hold; with exactly one equation among inequalities the curve is the implicit curve of
 /// that equation, restricted to the inequalities; more than one equation is refused. Three or
@@ -197,9 +199,9 @@ fn classify_region(items: &[Expr], vars: &BTreeSet<Name>) -> Result<CurveKind, P
 }
 
 /// One item of a region, expanded into the scalar relations it stands for: a chain splits into
-/// its two relations, a relation between two vectors holds element by element, and an equation
-/// counts toward the system rather than the conditions. Anything else — `/=` among them — is
-/// refused.
+/// its two relations, an `and` into its children, a relation between two vectors holds element
+/// by element, and an equation counts toward the system rather than the conditions. Anything
+/// else — `/=` or an `or` among them — is refused.
 fn expand_item(
     item: &Expr,
     conds: &mut Vec<Expr>,
@@ -209,6 +211,13 @@ fn expand_item(
         return Err(PlotError::unsupported("a vector"));
     };
     match head {
+        Head::And => {
+            for child in children {
+                expand_item(child, conds, equations)?;
+            }
+            Ok(())
+        }
+        Head::Or => Err(PlotError::unsupported("a region with `or`")),
         Head::Chain(kind) => {
             let [a, middle, b] = children.as_slice() else {
                 return Err(PlotError::unsupported("an inequality"));
@@ -329,11 +338,11 @@ fn row_times_vector(row: &Expr, items: &[Expr]) -> Option<Expr> {
     }
 }
 
-/// A vector: a list holding an inequality or a chain is a region (see [`classify_region`]); a
+/// A vector: a list holding an inequality, a chain or an `and` is a region (see [`classify_region`]); a
 /// list of constant pairs is a point set, a 2-vector in one variable is parametric, a constant
 /// 2-vector a single point, anything else a vector.
 fn classify_vector(children: &[Expr], vars: &BTreeSet<Name>) -> Result<CurveKind, PlotError> {
-    if children.iter().any(is_inequality_or_chain) {
+    if children.iter().any(is_region_condition) {
         return classify_region(children, vars);
     }
     if let Some(points) = point_set(children) {
@@ -360,9 +369,9 @@ fn classify_matrix(rows: &[Expr]) -> Result<CurveKind, PlotError> {
     point_set(rows).ok_or_else(|| PlotError::unsupported("a matrix"))
 }
 
-/// Whether `expr` can be one coordinate of a point: not a list and not a relation.
+/// Whether `expr` can be one coordinate of a point: not a list and not a condition.
 fn is_coordinate(expr: &Expr) -> bool {
-    !matches!(expr, Expr::Node(Head::Vector | Head::Matrix, _)) && !is_relation_or_chain(expr)
+    !matches!(expr, Expr::Node(Head::Vector | Head::Matrix, _)) && !is_condition(expr)
 }
 
 /// Whether `expr` is a 2-element vector of constants: one point of a point set.

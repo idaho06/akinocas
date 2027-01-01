@@ -6,10 +6,10 @@
 //! 2. `Add` and `Mul` have ≥ 2 children, and no child has the same head as its parent (flat).
 //! 3. Subtraction is a negated term: `a - b + c` = `Add[a, Neg b, c]`.
 //! 4. `Div`, `Pow`, the relations and `Define` are binary; `Neg`, `Factorial`,
-//!    `DoubleFactorial` and `Transpose` are unary; `Vector` has any number of children (`[]`
-//!    is the empty list); `Matrix` has ≥ 1 child, all `Vector` rows of equal length (a row is
-//!    never empty and holds no relation); `Declare` is `[Sym, Sym, Sym]` or the five-child
-//!    range shape (see [`Head::Declare`]).
+//!    `DoubleFactorial` and `Transpose` are unary; `And` and `Or` are n-ary (≥ 2) and flat;
+//!    `Vector` has any number of children (`[]` is the empty list); `Matrix` has ≥ 1 child,
+//!    all `Vector` rows of equal length (a row is never empty and holds no relation);
+//!    `Declare` is `[Sym, Sym, Sym]` or the five-child range shape (see [`Head::Declare`]).
 //! 5. Calculus nodes: `Diff [f, x, n]`, `Integral [f, x]` or `[f, x, a, b]`, `Limit [f, x, p]` or
 //!    `[f, x, p, dir]`, `Sum`/`Product [f, k, a, b]`, `Taylor [f, x, p, n]`.
 //! 6. No `Rational` and no `Opaque` (these come only from the engine).
@@ -198,6 +198,14 @@ pub enum Head {
     /// `[a, x, b]`, the kind saying which of the two relations are `≤`. Only an ascending chain
     /// exists. It is not a relation for [`Head::is_relation`].
     Chain(ChainKind),
+    /// Conjunction `c1 and c2 and …`, n-ary (≥ 2), flat: no child has the same head. Every
+    /// child is a relation, a [`Head::Chain`] or an `And`/`Or`. It is not a relation for
+    /// [`Head::is_relation`].
+    And,
+    /// Disjunction `c1 or c2 or …`, n-ary (≥ 2), flat: no child has the same head. Every child
+    /// is a relation, a [`Head::Chain`] or an `And`/`Or`. It is not a relation for
+    /// [`Head::is_relation`].
+    Or,
     /// Definition `a := b` or `f(x) := b`.
     Define,
     /// Declaration `x :∈ Real (0, ∞)`:

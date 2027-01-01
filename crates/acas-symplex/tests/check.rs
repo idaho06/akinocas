@@ -477,13 +477,18 @@ const COMBINED_IDENTITIES: [&str; 6] = [
 #[test]
 fn an_identity_of_fractions_holds_for_every_relation() {
     for identity in COMBINED_IDENTITIES {
-        assert_eq!(check("-", identity), "true | -", "{identity}");
+        let got = check("-", identity);
+        assert!(got.starts_with("true | "), "{identity}: {got}");
         for (head, verdict) in [(">=", "true"), ("<=", "true"), ("/=", "false")] {
+            // Only real values are ordered, and a square root is real only for some.
+            if head != "/=" && identity.contains("sqrt") {
+                continue;
+            }
             let relation = identity.replacen(" = ", &format!(" {head} "), 1);
-            assert_eq!(
-                check("-", &relation),
-                format!("{verdict} | -"),
-                "{relation}"
+            let got = check("-", &relation);
+            assert!(
+                got.starts_with(&format!("{verdict} | ")),
+                "{relation}: {got}"
             );
         }
     }
@@ -508,7 +513,10 @@ fn a_near_miss_is_not_proven() {
 #[test]
 fn a_piecewise_condition_selects_its_branch_by_the_same_proof() {
     let relation = "piecewise(1, 1/x + 1/y = (x + y)/(x*y), 2) = 1";
-    assert_eq!(check("-", relation), "true | -");
+    assert_eq!(
+        check("-", relation),
+        "true | holds only where x /= 0, y /= 0"
+    );
 }
 
 #[test]
@@ -529,4 +537,47 @@ fn sides_without_variables_agree_for_every_relation() {
             "{relation}"
         );
     }
+}
+
+// ---- Conditions joined by `and` and `or`, and chains ----
+
+#[test]
+fn a_condition_is_decided_from_its_parts() {
+    let mut failures = Vec::new();
+    for (input, expected) in [
+        ("2 > 1 and 3 > 1", "true"),
+        ("2 > 1 and 1 > 3", "false"),
+        ("1 > 2 or 3 > 1", "true"),
+        ("0 < 1 < 3", "true"),
+        // One part settles the condition although the other stays undecided.
+        ("x > 0 and 1 > 2", "false"),
+        ("x > 0 or 2 > 1", "true"),
+        // Neither part alone settles these.
+        ("x < 2 or x > 1", "true"),
+        ("x < 1 and x > 2", "false"),
+        ("x^2 >= 0 and x^2 + 1 > 0", "true"),
+        ("0/0 = 0/0 and 1 > 2", "false"),
+    ] {
+        let got = check("-", input);
+        if got != format!("{expected} | -") && !got.starts_with(&format!("{expected} | ")) {
+            failures.push(format!("{input}: expected {expected}, got {got}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn an_undecided_condition_is_echoed_with_a_note() {
+    let input = "x > 0 and y > 0";
+    let got = check("-", input);
+    let (echo, note) = got.split_once(" | ").unwrap_or_else(|| panic!("{got}"));
+    assert_eq!(echo, input);
+    assert_ne!(note, "-", "{got}");
+}
+
+#[test]
+fn a_part_outside_its_domain_does_not_hold() {
+    // Neither relation holds where the root is not real.
+    let got = check("-", "sqrt(x) >= 0 or sqrt(x) < 0");
+    assert!(!got.starts_with("true |"), "{got}");
 }

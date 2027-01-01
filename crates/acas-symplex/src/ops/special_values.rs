@@ -515,7 +515,7 @@ fn analyze_matrix(
             GenericResult::Entries(entries)
         }
         "eigenvectors" => {
-            let groups = m.eigenvects().map_err(math)?;
+            let groups = m.eigenvects().map_err(super::matrix::eigen_error)?;
             // Eigenvalues in radicals or RootOf make the checking expensive: no values then.
             for (value, _, _) in &groups {
                 if holds_radical(&from_ex(value)?) {

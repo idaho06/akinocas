@@ -4,6 +4,7 @@ use acas_expr::build::*;
 use acas_expr::{Expr, NumberStyle, Path};
 use acas_render::{DisplayItem, DisplayList, LoadedFont, MathFont, render};
 use insta::assert_snapshot;
+use skrifa::MetadataProvider;
 use skrifa::raw::{FontRef, TableProvider};
 
 const SIZE: f32 = 20.0;
@@ -311,6 +312,23 @@ fn a_piecewise_is_laid_out_as_a_braced_table_taller_than_a_line() {
         for path in [vec![0], vec![1], vec![2]] {
             let list = lay(&cases, Some(&Path(path.clone())), font);
             assert_eq!(backgrounds(&list).len(), 1, "{}: path {path:?}", font.name);
+        }
+    }
+}
+
+#[test]
+fn the_condition_operators_have_a_glyph_in_every_font() {
+    let condition = acas_expr::parse_canonical("x > 0 and y > 0 or z > 0").expect("parses");
+    for font in MathFont::bundled() {
+        let face = FontRef::new(font.bytes).expect("bundled font parses");
+        let drawn = glyphs(&lay(&condition, None, font));
+        for symbol in ['∧', '∨'] {
+            let id = face.charmap().map(symbol).map(|id| id.to_u32());
+            assert!(
+                drawn.iter().any(|&(g, ..)| Some(u32::from(g)) == id),
+                "{}: {symbol}",
+                font.name
+            );
         }
     }
 }

@@ -18,19 +18,53 @@ use acas_expr::{Expr, Head};
 use crate::context::{declared_context, has_free_variable, to_ex};
 use crate::present::flatten_groups;
 
+/// The relations of a condition: a relation itself, the two relations of a chain (`a < x < b`
+/// is `a < x` and `x < b`, a closed end as `≤`), and the relations of every child of an
+/// `And`/`Or`, recursively.
+pub(crate) fn relations_of(condition: &Expr) -> Vec<Expr> {
+    match condition {
+        Expr::Node(Head::Chain(kind), children) => {
+            let [a, mid, b] = children.as_slice() else {
+                return vec![condition.clone()];
+            };
+            let lower_head = if kind.lower_closed() {
+                Head::Le
+            } else {
+                Head::Lt
+            };
+            let upper_head = if kind.upper_closed() {
+                Head::Le
+            } else {
+                Head::Lt
+            };
+            vec![
+                Expr::Node(lower_head, vec![a.clone(), mid.clone()]),
+                Expr::Node(upper_head, vec![mid.clone(), b.clone()]),
+            ]
+        }
+        Expr::Node(Head::And | Head::Or, children) => {
+            children.iter().flat_map(relations_of).collect()
+        }
+        _ => vec![condition.clone()],
+    }
+}
+
 /// Whether `node` is a `piecewise` call with a condition that has an undefined side — a side
-/// that converts to NaN (see [`super::check::is_undefined`]), which no relation decides.
+/// of one of its relations that converts to NaN (see [`super::check::is_undefined`]), which no
+/// relation decides.
 fn node_holds_undefined(node: &Expr, settings: &EvalSettings) -> bool {
     let undefined = |condition: &Expr| {
-        let Expr::Node(head, sides) = condition else {
-            return false;
-        };
-        head.is_relation()
-            && declared_context(condition, settings).is_ok_and(|ctx| {
-                sides
-                    .iter()
-                    .any(|side| to_ex(&ctx, side).is_ok_and(|ex| super::check::is_undefined(&ex)))
-            })
+        relations_of(condition).iter().any(|relation| {
+            let Expr::Node(head, sides) = relation else {
+                return false;
+            };
+            head.is_relation()
+                && declared_context(relation, settings).is_ok_and(|ctx| {
+                    sides.iter().any(|side| {
+                        to_ex(&ctx, side).is_ok_and(|ex| super::check::is_undefined(&ex))
+                    })
+                })
+        })
     };
     matches!(node, Expr::Node(head, args)
         if is_piecewise_head(head)
@@ -43,15 +77,34 @@ pub(crate) fn holds_undefined(expr: &Expr, settings: &EvalSettings) -> bool {
 }
 
 /// Whether a condition between numbers holds; `None` when it has a free variable or Check
-/// cannot tell.
+/// cannot tell. An `And`/`Or` node combines the verdicts of its children (see
+/// [`super::combine_verdicts`]), a chain is the `And` of its relations, and any other condition
+/// is decided by Check.
 pub(crate) fn decide(condition: &Expr, settings: &EvalSettings) -> Option<bool> {
     if has_free_variable(condition) {
         return None;
     }
-    match super::check::decide(condition, settings).ok()? {
-        super::check::Verdict::True => Some(true),
-        super::check::Verdict::False => Some(false),
-        super::check::Verdict::Undecided(_) => None,
+    match condition {
+        Expr::Node(head @ (Head::And | Head::Or), children) => {
+            super::combine_verdicts(head, children.iter().map(|child| decide(child, settings)))
+        }
+        Expr::Node(Head::Chain(_), _) => {
+            let relations = relations_of(condition);
+            super::combine_verdicts(
+                &Head::And,
+                relations.iter().map(|relation| decide(relation, settings)),
+            )
+        }
+        _ => match super::check::decide(condition, settings).ok()? {
+            super::check::Verdict::True => Some(true),
+            super::check::Verdict::False => Some(false),
+            // A condition decided here holds no free variable (see the guard above), so a
+            // verdict that names values or pieces cannot occur; like an undecided verdict, it
+            // reads as None.
+            super::check::Verdict::TrueWhere(_)
+            | super::check::Verdict::TrueOn { .. }
+            | super::check::Verdict::Undecided(_) => None,
+        },
     }
 }
 
@@ -240,7 +293,10 @@ pub(crate) fn collapse_repeated_default(node: Expr) -> Expr {
         return node;
     }
     let (inner_pairs, inner_otherwise) = inner_args.as_chunks::<2>();
-    let repeated = |condition: &Expr| pairs.iter().any(|[_, own]| own == condition);
+    // Compared as presented: a condition the engine has just built orders its terms its own way.
+    let presented = |condition: &Expr| crate::present::present(condition.clone());
+    let own: Vec<Expr> = pairs.iter().map(|[_, own]| presented(own)).collect();
+    let repeated = |condition: &Expr| own.contains(&presented(condition));
     if !inner_pairs.iter().any(|[_, condition]| repeated(condition)) {
         return node;
     }

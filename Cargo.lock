@@ -4171,9 +4171,9 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "symplex"
-version = "0.61.0"
+version = "0.65.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34dde5696f48e102b1148cc525a56be898c17c23425a196a3a4b2e52e862178b"
+checksum = "c0cc8a778f23859310e810dcc40bfd47b64bbddd7df99584d460b418e915a47f"
 dependencies = [
  "astro-float",
  "bitflags 2.13.3",
@@ -4195,9 +4195,9 @@ dependencies = [
 
 [[package]]
 name = "symplex-macros"
-version = "0.3.5"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "344e03bc1dfb1021177262abf850c6093cd7943dea1db27746f00daffe26c084"
+checksum = "fe731114e7e8510ab9445c97577c8dafcb7701b7858fdf70a119345b5f6ab57d"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5587,9 +5587,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.19.2"
+version = "5.19.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab2f4ff70bd33dde7eeb4f4cc8d227d919fdbb45227c26ea72e4e343fb9ffd7b"
+checksum = "02fe17943936ef422f1e867126531aff27e0380c0d7e4485deb083601536085b"
 dependencies = [
  "async-broadcast",
  "async-executor",
@@ -5646,9 +5646,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "5.19.2"
+version = "5.19.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7c03dd632319a517712c52b4839b3ea69b4fe702dc4d695886db808dc5307bd"
+checksum = "3d49a8f2c32a21402df58d0ac294716baf057c957baddef07664074211a2c7cf"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",

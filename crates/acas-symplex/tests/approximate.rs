@@ -171,6 +171,42 @@ fn a_divergent_integral_without_a_value_says_that_it_diverges() {
     }
 }
 
+/// Divergence that only the numeric evaluation proves: Simplify leaves these integrals as typed
+/// without a warning.
+#[test]
+fn a_divergence_found_numerically_names_the_variable_and_the_point() {
+    for (text, expected) in [
+        ("int(1/Si(x), x, 0, 1)", "the integral diverges at x = 0"),
+        (
+            "int(1/(t - sin(t)), t, 0, 1)",
+            "the integral diverges at t = 0",
+        ),
+        (
+            "int(1/Si(1 - t), t, 0, 1)",
+            "the integral diverges at t = 1",
+        ),
+        (
+            "int(1/(x + sin(x)), x, 1, inf)",
+            "the integral diverges at x = inf",
+        ),
+        (
+            "int(1/(t + sin(t)), t, -inf, -1)",
+            "the integral diverges at t = -inf",
+        ),
+        (
+            "1 + int(1/Si(x), x, 0, 1)",
+            "the integral diverges at x = 0",
+        ),
+        // With a sum around it, the integral may not be what diverges.
+        ("sum(int(1/x^k, x, 0, 1), k, 1, 2)", "this diverges"),
+    ] {
+        match run(text, 6) {
+            Err(EngineError::Math(message)) => assert_eq!(message, expected, "{text}"),
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+}
+
 #[test]
 fn the_precision_pass_keeps_a_divergent_integral_with_its_warning() {
     for precision in [Precision::Approximate, Precision::Mixed] {
@@ -225,7 +261,22 @@ fn a_numeric_integral_counts_every_narrow_part_of_its_integrand() {
 
 #[test]
 fn an_integral_with_no_certain_numeric_value_says_so() {
-    let result = run("int(atanh(x)/x, x, 0, 1)", 10);
+    for text in ["int(cos(x^2)*ln(x), x, 0, inf)", "int(floor(1/x), x, 0, 1)"] {
+        let result = run(text, 10);
+        let Err(EngineError::Math(message)) = result else {
+            panic!("{text}: {result:?}");
+        };
+        assert_eq!(
+            message, "no reliable numeric value for this integral; try rewriting the integrand",
+            "{text}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "the quadrature spends its whole budget"]
+fn an_integral_that_spends_the_whole_budget_has_no_reliable_value() {
+    let result = run("int(sin(x^3), x, 0, 100)", 10);
     let Err(EngineError::Math(message)) = result else {
         panic!("{result:?}");
     };

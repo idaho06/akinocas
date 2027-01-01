@@ -83,13 +83,17 @@ fn diagnostics() -> Vec<DiagnosticKind> {
             index: "k".to_owned(),
         },
         DiagnosticKind::BooleanWord {
-            word: "and".to_owned(),
+            word: "xor".to_owned(),
+        },
+        DiagnosticKind::BooleanWord {
+            word: "not".to_owned(),
         },
     ]
 }
 
 /// The phrases the plot refuses with, besides the names of functions.
-const PLOT_PHRASES: [&str; 8] = [
+const PLOT_PHRASES: [&str; 9] = [
+    "a region with `or`",
     "an integer parameter",
     "three or more variables",
     "a system of equations",

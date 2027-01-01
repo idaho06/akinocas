@@ -123,12 +123,19 @@ fn a_relation_that_cannot_be_solved_echoes_the_system() {
 }
 
 #[test]
-fn not_equal_stays_refused() {
-    match run_in(&[], "[x > 0, x /= 3]", &[]) {
-        Err(EngineError::Unsupported(message)) => {
-            assert_eq!(message, "solving ≠ is not available yet")
+fn not_equal_cuts_a_system_in_one_unknown() {
+    assert_eq!(solve("[x > 0, x /= 3]"), "0 < x < 3 ; x > 3");
+}
+
+#[test]
+fn a_lone_not_equal_and_one_in_several_unknowns_stay_refused() {
+    for (text, vars) in [("x /= 3", &[][..]), ("[x > 0, y /= 3]", &["x", "y"])] {
+        match run_in(&[], text, vars) {
+            Err(EngineError::Unsupported(message)) => {
+                assert_eq!(message, "solving ≠ is not available yet", "{text}")
+            }
+            other => panic!("{text}: {other:?}"),
         }
-        other => panic!("{other:?}"),
     }
 }
 

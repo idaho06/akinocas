@@ -1,16 +1,20 @@
-//! Solve of a system of relations: a list holding an inequality or a chain, or a lone chain.
-//! In one unknown the answer is the set where every relation holds — the intersection of each
-//! relation's solution set, cut by the domain conditions of every item and by the declared
-//! range of the unknown, over the reals — one result entry per piece, printed as for a lone
-//! inequality (see [`super::inequality::piece_entry`]). In several unknowns the answer is the
-//! corner points of the region (see [`super::region`]), over the exact linear constraints of
-//! [`super::linear`]. A relation symplex leaves unevaluated echoes the input as typed; `≠` is
-//! refused.
+//! Solve of a system of relations: a list of relations, a lone chain, or a condition joined by
+//! `and`/`or`. In one unknown the answer is the set where the condition holds over the reals —
+//! [`condition_set`] builds it: a list and an `and` intersect the items' sets, an `or` unites
+//! them, a chain intersects its two relations' sets, and each relation's set is cut by the
+//! domain conditions of that relation alone — then the whole set is cut once by the declared
+//! range of the unknown — one result entry per piece, printed as for a lone inequality (see
+//! [`super::inequality::piece_entry`]). In several unknowns the answer is the corner points of
+//! the region (see [`super::region`]), over the exact linear constraints of [`super::linear`],
+//! where an `and` reads as a list and an `or` is refused. A condition symplex leaves
+//! unevaluated echoes the input as typed; `≠` in one unknown solves as two inequalities, in
+//! several unknowns it is refused.
 
 use std::collections::BTreeSet;
 
 use acas_engine::{EngineError, EngineResponse, EvalSettings};
 use acas_expr::{Expr, Head, Name};
+use acas_i18n::Text;
 use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
 
@@ -18,14 +22,15 @@ use crate::context::{free_names, to_ex};
 
 use super::conditions::{cut_by_domain, domain_sets, intersect_all, with_parameter_conditions};
 use super::declared::Declared;
-use super::inequality::{SetPieces, cut_pieces, pieces_answer, relation_context, relation_set};
+use super::inequality::{
+    SetPieces, cut_pieces, order_difference, pieces_answer, relation_context, relation_set,
+};
 use super::simplify::joined_options;
-use super::solve::echo;
-use super::solve::{ne_refusal, system_inequality_refusal};
+use super::solve::{echo, system_inequality_refusal};
 
 /// Solves a lone chain `a < x < b` (any of the four kinds) as a relation system of one item,
 /// the chain itself — its two relations, `x > a` (or `x >= a`) and `x < b` (or `x <= b`),
-/// intersected like the items of a list (see [`solve_relations`], [`relation_sets`]).
+/// intersected like the items of a list (see [`solve_relations`], [`condition_set`]).
 pub(crate) fn solve_chain(
     expr: &Expr,
     asked: &Expr,
@@ -46,13 +51,14 @@ pub(crate) fn solve_chain(
     solve_relations(expr, asked, vars, settings, holds_where)
 }
 
-/// The body of a relation system, shared by [`solve_chain`] and the relation path of
-/// [`super::solve`]: `whole` is the system as evaluated — a vector of relations, or a lone
-/// chain, which counts as one item. In one unknown, the solution sets of the relations and the
-/// domain condition sets of the items (see [`super::conditions::domain_sets`]), intersected
-/// and cut by the declared range of the unknown, give one result entry per piece; in several
-/// unknowns, the corner points of the region (see [`super::region`]). A relation symplex
-/// leaves unevaluated echoes `asked` as the single result (see [`echo`]).
+/// The body of a relation system, shared by [`solve_chain`] and the relation paths of
+/// [`super::solve`]: `whole` is the system as evaluated — a vector of relations, a lone chain,
+/// or a condition joined by `and`/`or`. In one unknown the solution set of the whole condition
+/// (see [`condition_set`]), cut by the declared range of the unknown, gives one result entry
+/// per piece; in several unknowns the corner points of the region (see [`super::region`]),
+/// where an `and` reads as a list of items and an `or` is refused (see
+/// [`super::solve::or_one_unknown_refusal`]). A condition symplex leaves unevaluated echoes
+/// `asked` as the single result (see [`echo`]).
 pub(crate) fn solve_relations(
     whole: &Expr,
     asked: &Expr,
@@ -62,20 +68,13 @@ pub(crate) fn solve_relations(
 ) -> EngineResponse {
     let items: &[Expr] = match whole {
         Expr::Node(Head::Vector, items) => items.as_slice(),
-        Expr::Node(Head::Chain(_), _) => std::slice::from_ref(whole),
+        Expr::Node(Head::Chain(_) | Head::And | Head::Or, _) => std::slice::from_ref(whole),
         _ => {
             return Err(EngineError::Internal(
-                "solve: a relation system is a vector or a chain".into(),
+                "solve: a relation system is a vector, a chain or a joined condition".into(),
             ));
         }
     };
-    // ≠ is refused wherever it appears among the items.
-    if items
-        .iter()
-        .any(|item| matches!(item, Expr::Node(Head::Ne, _)))
-    {
-        return Err(ne_refusal());
-    }
     // The unknowns: the named vars in their order, else every free name alphabetically.
     let unknowns: Vec<&str> = if vars.is_empty() {
         let mut free = free_names(whole);
@@ -94,48 +93,110 @@ pub(crate) fn solve_relations(
         return with_parameter_conditions(corners, whole, &unknowns, settings, holds_where);
     }
     let unknown = system_unknown(&unknowns, vars)?;
-    let pieces = system_pieces(whole, asked, items, unknown, settings);
+    let pieces = system_pieces(whole, asked, unknown, settings);
     with_parameter_conditions(pieces, whole, &[unknown], settings, holds_where)
 }
 
-/// The pieces of a relation system in one unknown: the relations' solution sets intersected.
+/// The pieces of a relation system in one unknown: the solution set of the whole condition
+/// (see [`condition_set`]), simplified and cut once by the declared range of the unknown. A
+/// set with an unevaluated part or no interval form echoes the input as typed; the domain
+/// warnings of the parts join the answer's warning.
 fn system_pieces(
     whole: &Expr,
     asked: &Expr,
-    items: &[Expr],
     unknown: &str,
     settings: &EvalSettings,
 ) -> EngineResponse {
     let ctx = relation_context(whole, unknown, settings)?;
     let var = ctx.symbol(unknown);
     let declaration = Declared::of(settings, unknown);
-    // Each relation's solution set; a chain contributes both of its relations' sets.
-    let mut sets: Vec<SetEx> = Vec::new();
-    for item in items {
-        for set in relation_sets(item, &ctx, &var)? {
-            if set.has_unevaluated() {
-                return echo(asked);
-            }
-            sets.push(set);
-        }
-    }
-    // The domain conditions of every item, from the typed expression before conversion.
-    let (cuts, domain_warning) = domain_sets(whole, &ctx, &var, unknown)?;
-    // The intersection of the relations' sets, cut by the domain, then by the declared range.
-    let Some((first, rest)) = sets.split_first() else {
-        return Err(EngineError::Internal(
-            "solve: a relation system has no relation".into(),
-        ));
-    };
-    let relations = intersect_all(first.clone(), rest);
-    let (combined, domain_warning) = cut_by_domain(relations, &cuts, domain_warning);
-    match cut_pieces(&combined, declaration.as_ref(), &ctx) {
+    let (set, domain_warning) = condition_set(whole, &ctx, &var, unknown)?;
+    match cut_pieces(&set.simplify(), declaration.as_ref(), &ctx) {
         SetPieces::Pieces(pieces, warning) => {
             let warning = joined_options([warning, domain_warning]);
             pieces_answer(unknown, &pieces, warning, &ctx)
         }
         SetPieces::Unevaluated(_) => echo(asked),
     }
+}
+
+/// The solution set of a condition in one unknown over the reals, with the domain warning its
+/// parts carry. A list and an `and` intersect the items' sets; an `or` unites them; a chain
+/// intersects its two relations' sets; a relation or a bare expression gives the set
+/// [`relation_sets`] builds, cut by the domain conditions of that relation alone
+/// ([`domain_sets`], then [`cut_by_domain`]) — in `sqrt(x) > 2 or x < -3` the domain of the
+/// root cuts only its own relation's set, so `x < -3` survives. `u /= v` is `u - v < 0` united
+/// with `u - v > 0`, cut by its own domain conditions too. The set a combination builds is
+/// structural until simplified: the caller simplifies it before asking for its intervals, and
+/// a set with an unevaluated part or no interval form has no pieces.
+pub(crate) fn condition_set(
+    expr: &Expr,
+    ctx: &Context,
+    var: &Ex,
+    unknown: &str,
+) -> Result<(SetEx, Option<Text>), EngineError> {
+    match expr {
+        // A list and an `and` hold as every item does, an `or` as any item does: the items'
+        // sets intersected in the first case, united in the second.
+        Expr::Node(head @ (Head::Vector | Head::And | Head::Or), items) => {
+            let (sets, warning) = parts_sets(items, ctx, var, unknown)?;
+            let Some((first, rest)) = sets.split_first() else {
+                return Err(EngineError::Internal(
+                    "solve: a joined condition has at least one item".into(),
+                ));
+            };
+            let combined = if *head == Head::Or {
+                rest.iter().fold(first.clone(), |acc, set| acc.union(set))
+            } else {
+                intersect_all(first.clone(), rest)
+            };
+            Ok((combined, warning))
+        }
+        // `u /= v` holds where `u - v` is below or above zero.
+        Expr::Node(Head::Ne, children) => {
+            let [u, v] = children.as_slice() else {
+                return Err(EngineError::Internal(
+                    "solve: a ≠ relation has two sides".into(),
+                ));
+            };
+            let f = to_ex(ctx, u)? - to_ex(ctx, v)?;
+            let set = f.solve_lt(var).union(&f.solve_gt(var));
+            let (cuts, warning) = domain_sets(expr, ctx, var, unknown)?;
+            Ok(cut_by_domain(set, &cuts, warning))
+        }
+        // A relation, a chain or a bare expression: the sets [`relation_sets`] builds — a
+        // chain both of its relations' — intersected and cut by the domain conditions of the
+        // relation alone, so one part's domain never cuts another part's set.
+        _ => {
+            let sets = relation_sets(expr, ctx, var)?;
+            let Some((first, rest)) = sets.split_first() else {
+                return Err(EngineError::Internal(
+                    "solve: a relation gives at least one set".into(),
+                ));
+            };
+            let combined = intersect_all(first.clone(), rest);
+            let (cuts, warning) = domain_sets(expr, ctx, var, unknown)?;
+            Ok(cut_by_domain(combined, &cuts, warning))
+        }
+    }
+}
+
+/// The solution sets of the items of a list or a joined condition, with their joined domain
+/// warning (see [`condition_set`]).
+fn parts_sets(
+    items: &[Expr],
+    ctx: &Context,
+    var: &Ex,
+    unknown: &str,
+) -> Result<(Vec<SetEx>, Option<Text>), EngineError> {
+    let mut sets = Vec::with_capacity(items.len());
+    let mut warnings = Vec::with_capacity(items.len());
+    for item in items {
+        let (set, warning) = condition_set(item, ctx, var, unknown)?;
+        sets.push(set);
+        warnings.push(warning);
+    }
+    Ok((sets, joined_options(warnings)))
 }
 
 /// The unknown of a relation system in one unknown: the one variable of `vars`, else the single
@@ -155,10 +216,10 @@ fn system_unknown<'a>(unknowns: &[&'a str], vars: &'a [Name]) -> Result<&'a str,
     choice.ok_or_else(system_inequality_refusal)
 }
 
-/// The solution sets of one item of a relation system: an inequality gives one set, a chain
-/// both of its relations' sets, an equation its roots as a finite set, any other expression
-/// the set of its roots as `e = 0`. A set symplex leaves unevaluated has `has_unevaluated`
-/// set, and the caller echoes.
+/// The solution sets of one part of a condition: an inequality gives one set, a chain both of
+/// its relations' sets, an equation its roots as a finite set, any other expression the set of
+/// its roots as `e = 0`. A set symplex leaves unevaluated keeps `has_unevaluated` set, so the
+/// set the parts combine into has no pieces and the caller echoes.
 fn relation_sets(item: &Expr, ctx: &Context, var: &Ex) -> Result<Vec<SetEx>, EngineError> {
     match item {
         Expr::Node(head, children) if matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge) => {
@@ -167,7 +228,9 @@ fn relation_sets(item: &Expr, ctx: &Context, var: &Ex) -> Result<Vec<SetEx>, Eng
                     "solve: an inequality has two sides".into(),
                 ));
             };
-            let f = to_ex(ctx, l)? - to_ex(ctx, r)?;
+            let Some(f) = order_difference(ctx, l, r)? else {
+                return Ok(vec![ctx.empty_set()]);
+            };
             Ok(vec![relation_set(&f, var, head)?])
         }
         Expr::Node(Head::Chain(kind), children) => {
@@ -178,9 +241,12 @@ fn relation_sets(item: &Expr, ctx: &Context, var: &Ex) -> Result<Vec<SetEx>, Eng
             };
             // The chain `a ? mid ? b` holds as both of its relations: `mid > a` (`>=` when
             // the lower end is closed) and `mid < b` (`<=` when the upper end is closed).
-            let mid_ex = to_ex(ctx, mid)?;
-            let lower = mid_ex.clone() - to_ex(ctx, a)?;
-            let upper = mid_ex - to_ex(ctx, b)?;
+            // The lower relation reads `mid > a`, so the middle part comes first in both.
+            let lower = order_difference(ctx, mid, a)?;
+            let upper = order_difference(ctx, mid, b)?;
+            let (Some(lower), Some(upper)) = (lower, upper) else {
+                return Ok(vec![ctx.empty_set()]);
+            };
             let lower_head = if kind.lower_closed() {
                 Head::Ge
             } else {

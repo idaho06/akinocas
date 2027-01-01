@@ -10,12 +10,12 @@ use num_rational::BigRational;
 use num_traits::{Signed, Zero};
 
 use crate::PlotError;
-use crate::classify::{all_constant_pairs, is_inequality_or_chain};
+use crate::classify::{all_constant_pairs, is_region_condition};
 use crate::eval::rational_value;
 
 /// The expressions to plot for `expr`, in order. A `vector(…)` generator is expanded element by
 /// element; a list or matrix is split into one target per element, except a list holding an
-/// inequality or a chain (one region, kept as typed), a list of constant pairs (one point set)
+/// inequality, a chain or an `and` (one region, kept as typed), a list of constant pairs (one point set)
 /// and a 2-element list in at most one variable (one parametric curve or point); anything else
 /// is its own target. `iterate(…)`, `iterates(…)`, `solve(…)` and more than 100 targets are
 /// refused.
@@ -48,12 +48,12 @@ fn split(expr: &Expr) -> Result<Vec<Expr>, PlotError> {
 }
 
 /// Splits a list (or a matrix's rows) `items` of the original expression `original`: a list
-/// holding an inequality or a chain is one region target, kept as typed (a matrix stays a
+/// holding an inequality, a chain or an `and` is one region target, kept as typed (a matrix stays a
 /// matrix) — its conditions must hold together, so splitting it would plot each relation
 /// alone; all constant pairs are one point-set target, kept as typed, a 2-element list of
 /// non-lists in at most one variable is one target, anything else is split element by element.
 fn split_list(original: &Expr, items: &[Expr]) -> Result<Vec<Expr>, PlotError> {
-    if items.iter().any(is_inequality_or_chain) {
+    if items.iter().any(is_region_condition) {
         return Ok(vec![original.clone()]);
     }
     if all_constant_pairs(items) {

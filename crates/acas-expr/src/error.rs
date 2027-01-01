@@ -163,9 +163,13 @@ pub enum ParseErrorKind {
         found: usize,
     },
     /// An argument of `piecewise` in a condition position (the 2nd, 4th, … argument) that
-    /// is not a relation: `piecewise(1, x, 2)`. Span: the offending argument.
+    /// is not a condition: `piecewise(1, x, 2)`. Span: the offending argument.
     #[error("the conditions of piecewise must be relations")]
     ConditionNotRelation,
+    /// A child of an `and`/`or` node that is not a condition — not a relation, a chain or
+    /// another `and`/`or`: `a and b`, `x > 0 and 3`. Span: the child at fault.
+    #[error("`and` and `or` join conditions such as x > 0")]
+    NotACondition,
     /// A function name AkinoCAS reserves but does not implement, used in any
     /// position: `curl(2)`, `trace(m)`, `curl := 1`. Span: that name.
     #[error("`{name}` is not implemented in AkinoCAS")]

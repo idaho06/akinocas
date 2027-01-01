@@ -91,6 +91,10 @@ pub enum TokenKind {
     /// `:∈` — or the ASCII spelling `:epsilon`, which consumes exactly the 7 letters
     /// `epsilon`
     Declare,
+    /// `and` — the word as a whole name token, or `∧`
+    And,
+    /// `or` — the word as a whole name token, or `∨`
+    Or,
 }
 
 /// A lexing error.
@@ -687,10 +691,15 @@ impl<'a> Lexer<'a> {
         count
     }
 
-    /// Lexes a name: a maximal run of name characters (the first char is a name start).
+    /// Lexes a name: a maximal run of name characters (the first char is a name start). A run
+    /// whose whole text is exactly `and` or `or` is the condition operator token, not a name.
     fn name(&mut self) -> Result<TokenKind, LexError> {
         let start = self.pos();
-        self.name_run(start, is_name_char)
+        match self.name_run(start, is_name_char)? {
+            TokenKind::Name(text) if text == "and" => Ok(TokenKind::And),
+            TokenKind::Name(text) if text == "or" => Ok(TokenKind::Or),
+            kind => Ok(kind),
+        }
     }
 
     /// Lexes a maximal run of `is_char` chars starting at byte `start` as one name token.
@@ -838,6 +847,9 @@ impl<'a> Lexer<'a> {
                 }
             }
             '\u{2265}' => TokenKind::Ge,
+            // `∧` (U+2227) is the conjunction operator, `∨` (U+2228) the disjunction.
+            '\u{2227}' => TokenKind::And,
+            '\u{2228}' => TokenKind::Or,
             '.' => return Err(self.error(start, LexErrorKind::BadNumber)),
             // `∞` (U+221E) is the name `inf`: the char is already consumed.
             '\u{221E}' => TokenKind::Name("inf".to_string()),

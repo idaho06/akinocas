@@ -1,7 +1,8 @@
 //! `maximize(f, constraints)` and `minimize(f, constraints)`: a linear objective over linear
 //! constraints, answered as one expression — the optimal corner points `[x = a, y = b]` in
 //! ascending lexicographic order, then the value — with a note where the answer needs one.
-//! The constraints are the exact half-spaces of [`super::linear`]. The closed linear program
+//! The constraints are the exact half-spaces of [`super::linear`], an `and` among them reading
+//! as a list and an `or` refused (see [`or_constraint_refusal`]). The closed linear program
 //! gives the value and the verdict (no solution, unbounded, optimal); the optimal face — the
 //! region cut by the objective equal to the value — gives the corner points and says whether
 //! other points are optimal too; and a second linear program on that face decides whether a
@@ -11,7 +12,7 @@ use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{neg, sym, vector};
 use acas_expr::{Expr, Head};
 use acas_i18n::Text;
-use symplex::errors::SymplexError;
+use symplex::errors::ErrorKind;
 use symplex::expr::Ex;
 use symplex::linprog::{LpProblem, LpSolution, LpStatus, Q, qi};
 use symplex::polytope::{HalfSpace, Polytope};
@@ -46,6 +47,18 @@ impl Direction {
     }
 }
 
+/// The refusal of an `or` among the constraints: the region of a linear program is one
+/// intersection of half-spaces, which a union of conditions is not (see
+/// [`OR_CONSTRAINT_REFUSAL`]).
+fn or_constraint_refusal() -> EngineError {
+    EngineError::Unsupported(Text::new("msg-engine-or-constraint", OR_CONSTRAINT_REFUSAL))
+}
+
+/// The refusal of an `or` among the constraints of `maximize`/`minimize` (see
+/// [`or_constraint_refusal`]).
+const OR_CONSTRAINT_REFUSAL: &str =
+    "`or` cannot be used in the constraints of maximize or minimize";
+
 /// The value of a `maximize`/`minimize` call whose arguments the command walk already
 /// evaluated: the answer as one expression, with the note the answer carries pushed to
 /// `remarks.notes` and the operands' calculus warnings to `remarks.warnings`. `None` — the
@@ -63,7 +76,8 @@ pub(crate) fn eval(
     // element only once the dot product is its vector.
     let objective = super::evaluate_operands(objective, settings, Some(&mut remarks.warnings))?;
     let constraints = super::evaluate_operands(constraints, settings, Some(&mut remarks.warnings))?;
-    // The constraints as items: a vector's entries, or the one relation or chain itself.
+    // The constraints as items: a vector's entries, or the one relation, chain or joined
+    // condition itself.
     let items: &[Expr] = match &constraints {
         Expr::Node(Head::Vector, items) => items.as_slice(),
         other => std::slice::from_ref(other),
@@ -82,7 +96,7 @@ pub(crate) fn eval(
     }
     let (coeffs, constant) =
         objective_coeffs(&objective, &constraints, &unknowns, settings, direction)?;
-    let constraints = constraints_of(items, &unknowns, settings)?;
+    let constraints = constraints_of(items, &unknowns, settings, or_constraint_refusal)?;
     optimize(
         &coeffs,
         &constant,
@@ -113,8 +127,8 @@ fn objective_coeffs(
     let vars: Vec<Ex> = unknowns.iter().map(|name| ctx.symbol(name)).collect();
     let ex = to_ex(&ctx, objective)?;
     // One half-space read of the objective: `coeffs·x + constant >= 0` is its affine shape.
-    let polytope = Polytope::from_exprs(&[ex], &vars).map_err(|error| match error {
-        SymplexError::InvalidArgument { .. } => {
+    let polytope = Polytope::from_exprs(&[ex], &vars).map_err(|error| match error.kind() {
+        ErrorKind::InvalidArgument => {
             let name = direction.name();
             EngineError::Unsupported(text!(
                 "msg-engine-objective-linear",
@@ -122,7 +136,7 @@ fn objective_coeffs(
                 name
             ))
         }
-        other => math(other),
+        _ => math(error),
     })?;
     let Some(halfspace) = polytope.halfspaces().first() else {
         return Err(EngineError::Internal(

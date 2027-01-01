@@ -2,7 +2,7 @@
 //! engine applies to the results of the other operations for the session's precision mode.
 
 use acas_engine::{
-    Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind, Precision,
+    Capability, Domain, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind, Precision,
     SimplifyOptions,
 };
 use acas_expr::build::{add, div, func, mul, neg};
@@ -16,13 +16,14 @@ use symplex::context::Context;
 use symplex::errors::SymplexError;
 use symplex::prelude::Ex;
 
+use super::calculus::{integrand_not_real_warning, not_real_check_applies};
 use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
     declared_context, has_free_variable, math, radian_settings, to_ex, to_radians,
 };
-use crate::ops::divergence::PLAIN_WARNING;
+use crate::ops::divergence::{PLAIN_WARNING, proved_numerically};
 use crate::ops::integers::MAX_COMB_K;
-use crate::present::{infinity, is_undefined_constant};
+use crate::present::{contains_sym, infinity, is_undefined_constant};
 use crate::to_tree::BINOMIAL;
 
 /// What Approximate adds to the engine's capabilities: the operation itself.
@@ -45,13 +46,34 @@ pub(crate) fn approximate(
     })
 }
 
-/// An Approximate request's output: [`approximate`]'s one result, no note, no warning.
+/// An Approximate request's output: [`approximate`]'s one result, with a warning when an
+/// integral in it leaves the reals (see [`leaves_the_reals`]).
 pub(crate) fn run(expr: &Expr, digits: u32, settings: &EvalSettings) -> EngineResponse {
+    let result = approximate(expr, digits, settings)?;
+    let warning =
+        leaves_the_reals(expr, &result, digits, settings).then(integrand_not_real_warning);
     Ok(EngineOutput {
-        results: vec![approximate(expr, digits, settings)?],
+        results: vec![result],
         note: None,
-        warning: None,
+        warning,
     })
+}
+
+/// Whether a definite integral in `expr` makes the `result` complex under the not-real check
+/// (see [`not_real_check_applies`]). Each integral is valued on its own, since `i` can come from
+/// another term; only a complex result pays for that. A printed `i` is a proof: symplex prints
+/// an imaginary part only when it is certainly not zero.
+fn leaves_the_reals(expr: &Expr, result: &Expr, digits: u32, settings: &EvalSettings) -> bool {
+    settings.domain == Domain::Real
+        && contains_sym(result, "i")
+        && expr.any(|node| match node {
+            Expr::Node(Head::Integral, parts) => {
+                matches!(parts.as_slice(), [body, _, lo, hi] if not_real_check_applies(settings, body, lo, hi))
+                    && approximate(node, digits, settings)
+                        .is_ok_and(|value| contains_sym(&value, "i"))
+            }
+            _ => false,
+        })
 }
 
 /// Applies the session's precision to every result of a successful Simplify, Expand, Factor
@@ -457,16 +479,26 @@ fn decimal_value(
 const UNRELIABLE_INTEGRAL: &str =
     "no reliable numeric value for this integral; try rewriting the integrand";
 
-/// The math error for a subterm `eval_decimal` refuses: symplex's own message, except that an
-/// integral that runs out of precision gets one the user can act on.
+/// The math error for a subterm `eval_decimal` refuses: the kind mapping of [`math`], except
+/// that an integral that runs out of precision or budget, or whose quadrature does not settle,
+/// gets one the user can act on, and a lone integral whose divergence symplex proved gets the
+/// warning of [`proved_numerically`].
 fn evaluation_error(expr: &Expr, e: SymplexError) -> EngineError {
-    if matches!(e, SymplexError::PrecisionExhausted { .. })
-        && expr.any(|node| matches!(node, Expr::Node(Head::Integral, _)))
+    if matches!(
+        e,
+        SymplexError::PrecisionExhausted { .. }
+            | SymplexError::ComputationFailed { .. }
+            | SymplexError::BudgetExhausted { .. }
+    ) && expr.any(|node| matches!(node, Expr::Node(Head::Integral, _)))
     {
         EngineError::Math(Text::new(
             "msg-engine-unreliable-integral",
             UNRELIABLE_INTEGRAL,
         ))
+    } else if let SymplexError::Divergent { reason, .. } = &e
+        && let Some(warning) = proved_numerically(expr, reason)
+    {
+        EngineError::Math(warning)
     } else {
         math(e)
     }

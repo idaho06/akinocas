@@ -6,7 +6,7 @@ use crate::names::{
     TRANSPOSE_FUNCTION, canonical_constant, canonical_function, greek_letter_name,
     is_builtin_function, is_calculus_function, is_if_function,
 };
-use crate::relation::is_relation_or_chain;
+use crate::relation::is_condition;
 use num_bigint::Sign;
 
 /// Whether `expr` is in normal form: the six rules listed in the [`crate::ast`] module docs,
@@ -30,7 +30,7 @@ pub fn is_normal_form(expr: &Expr) -> bool {
 fn node_ok(head: &Head, children: &[Expr]) -> bool {
     match head {
         // Rule 2: n-ary and flat (no child with the same head).
-        Head::Add | Head::Mul => {
+        Head::Add | Head::Mul | Head::And | Head::Or => {
             children.len() >= 2
                 && !children
                     .iter()
@@ -96,14 +96,14 @@ fn normalizes_to_itself(name: &str) -> bool {
 }
 
 /// Rule 4 for `Matrix`, and what makes a bracket list one: at least one item, every item a
-/// non-empty `Vector` of one length (the rows) and no cell a relation or chain.
+/// non-empty `Vector` of one length (the rows) and no cell a condition.
 pub(crate) fn are_matrix_rows<'a>(items: impl IntoIterator<Item = &'a Expr>) -> bool {
     let mut length = None;
     items.into_iter().all(|row| {
         let this = vector_len(row);
         this.is_some()
             && *length.get_or_insert(this) == this
-            && !matches!(row, Expr::Node(_, cells) if cells.iter().any(is_relation_or_chain))
+            && !matches!(row, Expr::Node(_, cells) if cells.iter().any(is_condition))
     }) && length.is_some()
 }
 

@@ -12,10 +12,12 @@ pub mod latex;
 pub mod mathml;
 
 /// A precedence level of printed output, loosest to tightest — the parser's grammar order:
-/// relation/define, sum, product, unary sign, power, postfix `!`/`` ` ``, atom. A printer
-/// parenthesises an expression whose level is below the level its position requires.
+/// `or`, `and`, relation/define, sum, product, unary sign, power, postfix `!`/`` ` ``, atom.
+/// A printer parenthesises an expression whose level is below the level its position requires.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Level {
+    Or,
+    And,
     Relation,
     Sum,
     Product,
@@ -23,6 +25,13 @@ pub(crate) enum Level {
     Power,
     Postfix,
     Atom,
+}
+
+impl Level {
+    /// The level of a position that never needs parentheses: `Or`, the loosest
+    /// level — nothing binds below it, so a printer never parenthesises an expression
+    /// written in such a position.
+    pub(crate) const LOOSEST: Level = Level::Or;
 }
 
 /// The level at which `expr` binds on its own in both printers. A printer with extra forms at
@@ -47,6 +56,8 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Define => {
                 Level::Relation
             }
+            Head::And => Level::And,
+            Head::Or => Level::Or,
             Head::Fn(_)
             | Head::Call(_)
             | Head::Opaque(_)

@@ -1,6 +1,5 @@
 //! The one place every operation gets its symplex context.
 
-use acas_i18n::Text;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
@@ -17,7 +16,7 @@ use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::config::EvalConfig;
 use symplex::context::Context;
-use symplex::errors::SymplexError;
+use symplex::errors::{ErrorKind, SymplexError};
 use symplex::expr::Ex;
 
 use crate::present::contains_sym;
@@ -54,9 +53,63 @@ pub(crate) fn from_ex(ex: &Ex) -> Result<Expr, EngineError> {
     Ok(from_tree(&ex.to_tree())?)
 }
 
-/// A symplex error as an engine math error.
+/// A symplex error as an engine error, mapped by its [`ErrorKind`]: the user reads what
+/// happened in AkinoCAS's words, not symplex's internals. An internal error keeps symplex's
+/// own text, for the log; a divergence reads "this diverges" unless the caller names the
+/// integral's point (see [`crate::ops::approximate`]).
 pub(crate) fn math(e: SymplexError) -> EngineError {
-    EngineError::Math(Text::plain(e.to_string()))
+    let no_answer = || EngineError::Math(text!("msg-engine-no-answer", "no answer was found"));
+    match e.kind() {
+        ErrorKind::Unsupported => EngineError::Unsupported(text!(
+            "msg-engine-no-method",
+            "there is no method for this yet"
+        )),
+        ErrorKind::BudgetExhausted | ErrorKind::SizeLimit | ErrorKind::Overflow => {
+            EngineError::TooLarge(text!(
+                "msg-engine-grows-too-large",
+                "the computation grows too large"
+            ))
+        }
+        ErrorKind::PrecisionExhausted | ErrorKind::Underflow => EngineError::Math(text!(
+            "msg-engine-digits-unreachable",
+            "the digits asked for cannot be reached"
+        )),
+        ErrorKind::ContradictoryAssumptions => match e.symbol() {
+            Some(name) => EngineError::Math(text!(
+                "msg-engine-declarations-contradict",
+                "the declarations of {name} contradict each other",
+                name
+            )),
+            None => no_answer(),
+        },
+        ErrorKind::Divergent => {
+            EngineError::Math(text!("msg-engine-this-diverges", "this diverges"))
+        }
+        ErrorKind::FreeSymbol => match e.symbol() {
+            Some(name) => EngineError::Math(text!(
+                "msg-engine-free-symbol",
+                "there is no numeric value while {name} is free",
+                name
+            )),
+            None => no_answer(),
+        },
+        ErrorKind::Singular => {
+            EngineError::Math(text!("msg-engine-singular", "the matrix is singular"))
+        }
+        ErrorKind::NotDiagonalizable => EngineError::Math(text!(
+            "msg-engine-not-diagonalizable",
+            "the matrix is not diagonalizable"
+        )),
+        ErrorKind::NoSolution => {
+            EngineError::Math(text!("msg-engine-no-solution", "there is no solution"))
+        }
+        ErrorKind::Infinite => {
+            EngineError::Math(text!("msg-engine-infinite-value", "the value is infinite"))
+        }
+        ErrorKind::Undetermined | ErrorKind::NotConverged => no_answer(),
+        ErrorKind::Internal => EngineError::Internal(e.to_string()),
+        _ => no_answer(),
+    }
 }
 
 /// Declares every free variable of `expr` in `ctx`: each
@@ -185,6 +238,13 @@ pub(crate) fn to_ex(ctx: &Context, expr: &Expr) -> Result<Ex, EngineError> {
 pub(crate) fn to_ex_in(ctx: &Context, expr: &Expr, indices: &[&str]) -> Result<Ex, EngineError> {
     let tree = to_tree::to_tree_in(expr, indices)?;
     Ok(ctx.from_tree(&tree))
+}
+
+/// Whether `ex` is proved not real: the imaginary part of [`Ex::as_real_imag`], simplified,
+/// is proved nonzero. [`Ex::is_real`] stays `None` for a value such as `sqrt(-p)` with `p`
+/// declared positive, so the imaginary part decides instead.
+pub(crate) fn proved_not_real(ex: &Ex) -> bool {
+    ex.as_real_imag().1.simplify().is_zero() == Some(false)
 }
 
 /// The distinct names of every `Sym` leaf in `expr`, except the constants — bound variables

@@ -32,6 +32,19 @@ use crate::context::{all_names, declared_context, from_ex, math, to_ex};
 use crate::ops::contains_empty_list;
 use crate::ops::lists::reduce_number;
 
+/// The error of an eigenvalue computation: a characteristic polynomial without all its roots in
+/// closed form says so, since the general "no answer" of [`math`] tells the user nothing about
+/// the matrix.
+pub(crate) fn eigen_error(e: SymplexError) -> EngineError {
+    if matches!(e, SymplexError::ComputationFailed { .. }) {
+        return EngineError::Math(text!(
+            "msg-engine-eigenvalues-missing",
+            "not all of the eigenvalues can be found"
+        ));
+    }
+    math(e)
+}
+
 /// The largest `n` an `identity_matrix(n)` call builds: the result has `n`² cells, so the cap
 /// keeps the built matrix modest; a larger `n` stays as typed.
 const MAX_IDENTITY_SIZE: u64 = 100;
@@ -472,7 +485,7 @@ fn eval_minor_or_cofactor(
 /// its multiplicity, in symplex's order. A vector or a non-square matrix is a math error.
 fn eval_eigenvalues(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let m = square_matrix(arg, settings, "eigenvalues")?;
-    let pairs = m.eigenvals_with_multiplicity().map_err(math)?;
+    let pairs = m.eigenvals_with_multiplicity().map_err(eigen_error)?;
     let mut items = Vec::new();
     for (value, multiplicity) in pairs {
         let root = eigen_relation(&value)?;
@@ -492,7 +505,7 @@ fn eigen_relation(value: &Ex) -> Result<Expr, EngineError> {
 /// multiplicity. A vector or a non-square matrix is a math error.
 fn eval_eigenvectors(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let m = square_matrix(arg, settings, "eigenvectors")?;
-    let groups = m.eigenvects().map_err(math)?;
+    let groups = m.eigenvects().map_err(eigen_error)?;
     let mut pairs = Vec::new();
     for (value, _, basis) in groups {
         let relation = eigen_relation(&value)?;

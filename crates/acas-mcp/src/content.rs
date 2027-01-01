@@ -114,7 +114,7 @@ terms is an error that asks for a count. `solve(eq, x)` — also `solve(eq, [x, 
 the list of solutions as equations; a system gives its solution vector (a list of vectors when there are several), and
 no solution gives the empty list `[]`. `factor(u)` and `expand(u)` give the factored or expanded form of `u`.
 `piecewise(v1, c1, v2, c2, …)` is the value of the first pair whose condition — a relation such as `r = 1` or
-`x < 0` — holds, and an odd argument count adds a final `else` value used when no condition holds; `sum` and
+`x < 0`, a chain such as `0 < x < 1`, or conditions joined with `and` and `or` — holds, and an odd argument count adds a final `else` value used when no condition holds; `sum` and
 `integrate` answer it when the parameter has a special case — `sum(r^n, n, 1, m)` is
 `piecewise(m, r = 1, (r - r^(m+1))/(1 - r), r /= 1)` — and `plot` draws it case by case. A definite integral the engine
 cannot decide, because the sign of a symbol is unknown, is answered as the antiderivative at the bounds; the reply then has a last line `warning: …`, and `declare` of the symbols (for example positive) gives
@@ -129,15 +129,19 @@ value is `No solutions found`. `simplify solve(x^2 > 4, x)` is the list `[x < -2
 solve (`sin(x) > 1/2`) comes back as typed. A list of relations or a chain answers where all of them hold: in one unknown
 piece by piece (`solve 1 < x^2 < 4`), and a linear system in several unknowns with one result per corner point,
 `[x = 0, y = 4]`, and a note saying whether the region is bounded, which corners a strict inequality leaves out and which
-inequalities are superfluous. `A . [x, y] <= b` holds element by element. `≠` is refused.
+inequalities are superfluous. `A . [x, y] <= b` holds element by element.
+
+Conditions join with `and` and `or` (`and` binds tighter); they are reserved words. `check` decides them, and `solve`
+answers `and` as a list and `or` as the union of the solution sets, in one unknown only (`x^2 > 4 or x = 0`). In one
+unknown `/=` solves inside a list or a condition (`abs(x) <= 1 and x /= 1`); a lone `/=` is refused.
 
 `maximize(f, constraints)` and `minimize(f, constraints)` optimize a linear `f` under linear constraints:
 `simplify maximize(3x + 2y, [x + y <= 4, x >= 0, y >= 0])` is `[[x = 4, y = 0], 12]`, the optimal corner points then
 the value. No unknown is taken as non-negative. Every free name is an unknown: a parameter such as `k` in `x <= k` is
 optimized over too, so give it a number.
 
-`plot` shades the region of an inequality, a chain or a list of them in the plane, with strict boundaries dashed; a list
-with one equation draws that curve where the inequalities hold.
+`plot` shades the region of an inequality, a chain, an `and` or a list of them in the plane, with strict boundaries
+dashed; a list with one equation draws that curve where the inequalities hold. A region with `or` is refused.
 
 A result can also be `zoo`, the undirected infinity (what `1/0` or `tan(pi/2)` gives), or `nan`,
 undefined (what `0/0` gives); the input accepts both as constants, also typed `uinf` and `undef`,

@@ -7,7 +7,7 @@ use acas_engine::{
     Branch, Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, LogMode, OpKind,
     SimplifyOptions, TrigMode,
 };
-use acas_expr::build::neg;
+use acas_expr::build::{add, fact, int, neg};
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -18,7 +18,7 @@ use symplex::tree::ExprTree;
 use super::calculus::IndexCall;
 use crate::context::{
     all_names, declare, declared_context, declared_in_request, free_names, from_ex, math,
-    new_context, single_var, to_ex,
+    new_context, proved_not_real, single_var, to_ex,
 };
 use crate::{present, to_tree};
 
@@ -57,7 +57,10 @@ pub(crate) fn simplify(
 }
 
 /// [`simplify`], with the walk's warnings unjoined: each text the walk collected, in the order
-/// it arose, duplicates included — the callers merge them (see [`joined_warnings`]).
+/// it arose, duplicates included — the callers merge them (see [`joined_warnings`]). An integral
+/// warns that it leaves the reals from its principal value; when the finished result is not
+/// complex, as with real roots for the branch, that warning would contradict the answer and is
+/// dropped (see [`is_complex`]).
 pub(crate) fn simplify_collect(
     expr: &Expr,
     options: &SimplifyOptions,
@@ -66,21 +69,73 @@ pub(crate) fn simplify_collect(
     let mut warnings = Vec::new();
     let walked = walk(expr, settings, &mut warnings)?;
     let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
+    let not_real = super::calculus::integrand_not_real_warning();
+    if warnings.iter().any(|w| w.as_str() == not_real.as_str()) && !is_complex(&result, settings) {
+        warnings.retain(|warning| warning.as_str() != not_real.as_str());
+    }
     Ok((result, warnings))
 }
 
-/// A Simplify request's output: [`simplify`]'s one result and its warning, no note.
+/// Whether `result` is written with `i` or proved not real: `(1 - a)^(3/2)` with `a > 1`
+/// declared is complex with no `i` in it.
+fn is_complex(result: &Expr, settings: &EvalSettings) -> bool {
+    present::contains_sym(result, "i")
+        || declared_context(result, settings)
+            .and_then(|ctx| to_ex(&ctx, result))
+            .is_ok_and(|value| proved_not_real(&value))
+}
+
+/// A Simplify request's output: [`simplify`]'s one result and its warning, no note. A request
+/// that holds a factorial and no `gamma` call gets every `gamma(u)` in the result as the
+/// factorial of `u - 1` (see [`gamma_as_factorial`]).
 pub(crate) fn run(
     expr: &Expr,
     options: &SimplifyOptions,
     settings: &EvalSettings,
 ) -> EngineResponse {
     let (result, warning) = simplify(expr, options, settings)?;
+    let result = if holds_factorial_without_gamma(expr) {
+        gamma_as_factorial(result, settings)?
+    } else {
+        result
+    };
     Ok(EngineOutput {
         results: vec![result],
         note: None,
         warning,
     })
+}
+
+/// Whether `expr` holds a factorial node and no `gamma` call — the condition under which
+/// [`gamma_as_factorial`] rewrites the answer's `gamma` calls into factorials.
+fn holds_factorial_without_gamma(expr: &Expr) -> bool {
+    let factorial = expr.any(|node| matches!(node, Expr::Node(Head::Factorial, _)));
+    let gamma =
+        expr.any(|node| matches!(node, Expr::Node(Head::Fn(name), _) if name.as_str() == "gamma"));
+    factorial && !gamma
+}
+
+/// The answer with every `gamma(u)` written as the factorial of `u - 1`, simplified (see
+/// [`minus_one_simplified`]): the request holds a factorial and no `gamma` call, so the answer
+/// reads in factorials too.
+fn gamma_as_factorial(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    expr.try_map_bottom_up(|node| match node {
+        Expr::Node(Head::Fn(name), children) if name.as_str() == "gamma" => {
+            match <[Expr; 1]>::try_from(children) {
+                Ok([u]) => Ok(fact(minus_one_simplified(&u, settings)?)),
+                Err(children) => Ok(Expr::Node(Head::Fn(name), children)),
+            }
+        }
+        other => Ok(other),
+    })
+}
+
+/// `u - 1` simplified and presented, the factorial argument [`gamma_as_factorial`] writes for
+/// `gamma(u)`: `gamma(n + 1)` reads `n!`, `gamma(n)` reads `(n - 1)!`.
+fn minus_one_simplified(u: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let ctx = declared_context(u, settings)?;
+    let diff = add(vec![u.clone(), neg(int(1))]);
+    Ok(present(from_ex(&to_ex(&ctx, &diff)?.simplify())?))
 }
 
 /// The distinct warning texts collected during the walk, joined by `"; "`; `None` when the
@@ -241,7 +296,9 @@ fn simplify_rounds(
 /// argument (see [`super::trig::reduce_half_turns`], simplified once more when it reduces
 /// something), the radical evaluation of the angle functions at special denominators (see
 /// [`super::trig::evaluate_special_angles`], simplified once more when it evaluates something),
-/// the Trigonometry step, the Logarithm step, the rational pass (see
+/// the shorter-form rewrites of `asin`/`acos` against `atan` and of `sign` against `abs` (see
+/// [`super::shorter_forms::shorter_forms`], kept only when they shorten the value), the
+/// Trigonometry step, the Logarithm step, the rational pass (see
 /// [`super::rational::pass`]), convert back, the split of every function of a complex constant
 /// into `re + im*i` (see [`super::complex_args::pass`], which re-simplifies the result once
 /// when it rewrote anything), the quotient-plus-remainder expansion of a sum with a quotient
@@ -279,6 +336,12 @@ fn simplify_pipeline(
     }
     if let Some(evaluated) = super::trig::evaluate_special_angles(&ex, &ctx) {
         ex = evaluated.simplify();
+    }
+    // The input decides whether to look: converting the value back costs every other request.
+    if super::shorter_forms::applies(&rewritten)
+        && let Some(shorter) = super::shorter_forms::shorter_forms(&ex, &ctx)
+    {
+        ex = shorter;
     }
     ex = match options.trig {
         TrigMode::Auto => ex,

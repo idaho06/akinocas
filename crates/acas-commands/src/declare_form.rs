@@ -41,7 +41,7 @@ use acas_expr::names::{
     is_builtin_function,
 };
 use acas_expr::parser::{InputMode, ParseContext, parse};
-use acas_expr::relation::is_relation_or_chain;
+use acas_expr::relation::is_condition;
 use acas_expr::{Expr, print_canonical};
 use acas_i18n::Lang;
 
@@ -478,7 +478,7 @@ fn submit_components(
     let mut rows: Vec<Vec<Expr>> = Vec::new();
     for (index, row, text) in cells {
         match parse(text.trim(), &ctx) {
-            Ok(expr) if matches!(grid, Grid::Matrix) && is_relation_or_chain(&expr) => {
+            Ok(expr) if matches!(grid, Grid::Matrix) && is_condition(&expr) => {
                 let field_name = form.fields[index].name.clone();
                 set_error(
                     &mut form,

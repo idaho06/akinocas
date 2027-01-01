@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use acas_expr::parser::{Input, parse_input};
 use acas_expr::print::mathml::MathTheme;
+use acas_expr::relation::is_condition;
 use acas_expr::{
     Expr, Head, NumberStyle, ParseError, ParseErrorKind, Path, diagnose, index_subscripts,
     print_canonical, print_latex_in, print_mathml_in,
@@ -692,8 +693,8 @@ fn target_refusal(
 /// entry is not a comment` when a comment is needed but the entry holds an expression,
 /// `<Name>: the entry is a comment` when there is an entry but no expression, `<Name>: a
 /// declaration has no value` when the expression's root is a `Head::Declare`, and
-/// `<Name>: not a relation` when a relation is needed but `expr` is not an
-/// `Expr::Node(head, _)` with `head.is_relation()`.
+/// `<Name>: not a relation` when a condition is needed but `expr` is not one (see
+/// [`acas_expr::relation::is_condition`]).
 pub(crate) fn refusal_message(
     lang: Lang,
     spec: &CommandSpec,
@@ -734,9 +735,7 @@ pub(crate) fn refusal_message(
     if matches!(expr, Expr::Node(Head::Declare, _)) {
         return refusal("msg-declaration-no-value", "a declaration has no value");
     }
-    if applies_to == Applicability::NeedsRelation
-        && !matches!(expr, Expr::Node(head, _) if head.is_relation())
-    {
+    if applies_to == Applicability::NeedsRelation && !is_condition(expr) {
         return refusal("msg-not-a-relation", "not a relation");
     }
     None

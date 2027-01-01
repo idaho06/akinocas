@@ -48,6 +48,15 @@ pub(crate) const BINOMIAL: &str = "binomial";
 /// The name a user's call named [`BINOMIAL`] carries, one no input spells; see [`SUM_HELD`].
 pub(crate) const BINOMIAL_HELD: &str = "@binomial";
 
+/// The application name symplex gives the engine's `BesselJ` of two arguments;
+/// [`crate::from_tree`] reads an application of it back as `BesselJ`.
+pub(crate) const BESSELJ: &str = "besselj";
+
+/// The application name symplex gives a branch of the engine's `LambertW`;
+/// [`crate::from_tree`] reads an application of it back as `LambertW`, like the principal
+/// branch's own node.
+pub(crate) const LAMBERTW: &str = "lambertw";
+
 /// Converts an expression to a symplex tree.
 pub fn to_tree(expr: &Expr) -> Result<ExprTree, ConvertError> {
     to_tree_in(expr, &[])
@@ -194,6 +203,12 @@ fn node(head: &Head, children: &[Expr], indices: &[&str]) -> Result<ExprTree, Co
         Head::Eq | Head::Ne | Head::Gt | Head::Ge | Head::Lt | Head::Le => {
             relation(head, children, indices)
         }
+        Head::And => Ok(ExprTree::And {
+            args: children_trees(children, indices)?,
+        }),
+        Head::Or => Ok(ExprTree::Or {
+            args: children_trees(children, indices)?,
+        }),
         // A chain is mapped over its parts by the operations, so it never reaches the engine.
         Head::Chain(_) => Err(ConvertError::Unsupported(text!(
             "msg-engine-tree-chain",
@@ -340,7 +355,13 @@ fn fn_node(name: &Name, children: &[Expr], indices: &[&str]) -> Result<ExprTree,
         // The engine's Bessel function of the first kind is an application of `besselj`,
         // spelled `BesselJ` here.
         "BesselJ" if args.len() == 2 => Ok(ExprTree::Apply {
-            name: "besselj".to_owned(),
+            name: BESSELJ.to_owned(),
+            args,
+        }),
+        // A branch of the Lambert W function is an application of `lambertw`, the principal one
+        // a node of its own.
+        "LambertW" if args.len() == 2 => Ok(ExprTree::Apply {
+            name: LAMBERTW.to_owned(),
             args,
         }),
         // symplex rebuilds an application of this name as its binomial node, whose sums it
@@ -405,16 +426,31 @@ fn piecewise(name: &Name, children: &[Expr], indices: &[&str]) -> Result<ExprTre
 }
 
 /// A piecewise condition: a relation node, converted by the relation conversion (which swaps the
-/// `<`/`≤` sides, since symplex has no Lt/Le).
+/// `<`/`≤` sides, since symplex has no Lt/Le); a chain, the `And` of its two relations; an
+/// `And`/`Or`, its children converted by this same conversion.
 fn piecewise_condition(condition: &Expr, indices: &[&str]) -> Result<ExprTree, ConvertError> {
-    if let Expr::Node(head, _) = condition
-        && head.is_relation()
-    {
-        return to_tree_in(condition, indices);
+    match condition {
+        Expr::Node(head, _) if head.is_relation() => to_tree_in(condition, indices),
+        Expr::Node(Head::Chain(_), _) => {
+            let relations = crate::ops::piecewise::relations_of(condition);
+            Ok(ExprTree::And {
+                args: children_trees(&relations, indices)?,
+            })
+        }
+        Expr::Node(head @ (Head::And | Head::Or), children) => {
+            let args = children
+                .iter()
+                .map(|child| piecewise_condition(child, indices))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(match head {
+                Head::And => ExprTree::And { args },
+                _ => ExprTree::Or { args },
+            })
+        }
+        _ => Err(ConvertError::Malformed(format!(
+            "piecewise condition must be a relation, got {condition:?}"
+        ))),
     }
-    Err(ConvertError::Malformed(format!(
-        "piecewise condition must be a relation, got {condition:?}"
-    )))
 }
 
 /// A constructor of a two-argument `ExprTree` variant.

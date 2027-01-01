@@ -189,6 +189,7 @@ msg-parse-too-large = la expresión es demasiado grande para construirla
 msg-parse-limit-direction = la dirección de un límite debe ser left o right
 msg-parse-argument-count = { $name } no admite { $found } argumentos
 msg-parse-condition-not-relation = las condiciones de piecewise deben ser relaciones
+msg-parse-not-a-condition = `and` y `or` unen condiciones, como x > 0
 msg-parse-not-implemented = `{ $name }` no está implementada en AkinoCAS
 msg-lex-unexpected-character = carácter inesperado { $character }
 msg-lex-bad-number = número mal escrito
@@ -211,7 +212,8 @@ msg-warn-subscript = ¿querías el subíndice { $name }?
 msg-warn-subscripts = ¿querías los subíndices { $names } y { $last }?
 msg-warn-log-base = ¿querías `{ $call }`?
 msg-warn-index-subscript = `{ $name }` es un solo nombre, el mismo para todo `{ $index }`
-msg-warn-boolean = no hay operadores lógicos: `{ $word }` es un producto
+msg-warn-xor = `xor` es un producto: AkinoCAS solo tiene `and` y `or`
+msg-warn-not = `not` es un producto: escribe la relación opuesta, como x <= 0 para x > 0
 msg-warn-product = `{ $name }` no es una función, así que `{ $call }` es un producto
 msg-warn-define-first = `{ $name }` no es una función; defínela primero
 msg-warn-define-with = `{ $name }` no es una función; defínela con `{ $name }({ $args }) := …`
@@ -264,6 +266,7 @@ plot-a-declaration-9f420eb0 = una declaración
 plot-a-definition-677c3f0d = una definición
 plot-a-matrix-2e5214dd = una matriz
 plot-a-relation-ce0040e0 = una relación
+plot-a-region-with-or-4c420357 = una región con `or`
 plot-a-surface-4ec2155f = una superficie
 plot-a-vector-01f2ac83 = un vector
 plot-an-inequality-1e34e219 = una inecuación

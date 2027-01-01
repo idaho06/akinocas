@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::f64::consts::{E, PI};
 
-use acas_expr::{Expr, Head, Name, names};
+use acas_expr::{ChainKind, Expr, Head, Name, names};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use num_traits::ToPrimitive;
@@ -223,9 +223,15 @@ impl<'a> Compiler<'a> {
             Head::Sum => Err(PlotError::unsupported("sum")),
             Head::Product => Err(PlotError::unsupported("prod")),
             Head::Taylor => Err(PlotError::unsupported("taylor")),
-            Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Define => {
-                Err(PlotError::unsupported("a relation"))
-            }
+            Head::Eq
+            | Head::Ne
+            | Head::Lt
+            | Head::Le
+            | Head::Gt
+            | Head::Ge
+            | Head::Define
+            | Head::And
+            | Head::Or => Err(PlotError::unsupported("a relation")),
         }
     }
 
@@ -268,12 +274,24 @@ impl<'a> Compiler<'a> {
         Ok(Op::Piecewise { cases, otherwise })
     }
 
-    /// Compiles a piecewise condition: a relation node with exactly two sides, whose sides
-    /// compile as ordinary expressions; anything else is `cannot plot a condition`.
+    /// Compiles a piecewise condition: a relation node with exactly two sides, an `and`/`or`
+    /// of conditions, or a chain (the conjunction of its two relations); anything else is
+    /// `cannot plot a condition`.
     fn condition(&self, expr: &Expr) -> Result<Cond, PlotError> {
-        let Expr::Node(head, sides) = expr else {
+        let Expr::Node(head, children) = expr else {
             return Err(PlotError::unsupported("a condition"));
         };
+        match head {
+            Head::And => Ok(Cond::All(self.conditions(children)?)),
+            Head::Or => Ok(Cond::Any(self.conditions(children)?)),
+            Head::Chain(kind) => self.chain(kind, children),
+            _ => self.relation(head, children),
+        }
+    }
+
+    /// Compiles a relation node `lhs rel rhs` as a condition, its sides as ordinary
+    /// expressions.
+    fn relation(&self, head: &Head, children: &[Expr]) -> Result<Cond, PlotError> {
         let rel = match head {
             Head::Eq => Rel::Eq,
             Head::Ne => Rel::Ne,
@@ -283,14 +301,50 @@ impl<'a> Compiler<'a> {
             Head::Ge => Rel::Ge,
             _ => return Err(PlotError::unsupported("a condition")),
         };
-        let [lhs, rhs] = sides.as_slice() else {
+        let [lhs, rhs] = children else {
             return Err(PlotError::unsupported("a condition"));
         };
-        Ok(Cond {
+        Ok(Cond::Rel {
             rel,
             lhs: Box::new(self.expr(lhs)?),
             rhs: Box::new(self.expr(rhs)?),
         })
+    }
+
+    /// Compiles a chain `a ? middle ? b` as the conjunction of its two relations `a ? middle`
+    /// and `middle ? b`.
+    fn chain(&self, kind: &ChainKind, children: &[Expr]) -> Result<Cond, PlotError> {
+        let [a, middle, b] = children else {
+            return Err(PlotError::unsupported("a condition"));
+        };
+        let lower = if kind.lower_closed() {
+            Rel::Le
+        } else {
+            Rel::Lt
+        };
+        let upper = if kind.upper_closed() {
+            Rel::Le
+        } else {
+            Rel::Lt
+        };
+        let middle = self.expr(middle)?;
+        Ok(Cond::All(vec![
+            Cond::Rel {
+                rel: lower,
+                lhs: Box::new(self.expr(a)?),
+                rhs: Box::new(middle.clone()),
+            },
+            Cond::Rel {
+                rel: upper,
+                lhs: Box::new(middle),
+                rhs: Box::new(self.expr(b)?),
+            },
+        ]))
+    }
+
+    /// Compiles children as conditions left to right; the first error wins.
+    fn conditions(&self, children: &[Expr]) -> Result<Vec<Cond>, PlotError> {
+        children.iter().map(|child| self.condition(child)).collect()
     }
 
     /// Compiles children left to right; the first error wins.
@@ -369,17 +423,24 @@ pub(crate) enum Op {
     },
 }
 
-/// A piecewise condition `lhs rel rhs`: it holds at a point when the relation does. A `NaN` on
-/// either side makes every relation false, `/=` included, so an undefined side never selects
-/// its case.
+/// A piecewise condition: a relation `lhs rel rhs`, a conjunction `All` of conditions or a
+/// disjunction `Any` of them. A `NaN` on either side of a relation makes it false, `/=`
+/// included, so an undefined side never selects its case.
 #[derive(Debug, Clone)]
-pub(crate) struct Cond {
-    /// The relation.
-    rel: Rel,
-    /// The left side.
-    lhs: Box<Op>,
-    /// The right side.
-    rhs: Box<Op>,
+pub(crate) enum Cond {
+    /// A relation `lhs rel rhs`: it holds at a point when the relation does.
+    Rel {
+        /// The relation.
+        rel: Rel,
+        /// The left side.
+        lhs: Box<Op>,
+        /// The right side.
+        rhs: Box<Op>,
+    },
+    /// A conjunction: it holds where every child holds.
+    All(Vec<Cond>),
+    /// A disjunction: it holds where any child holds.
+    Any(Vec<Cond>),
 }
 
 /// The six relations a piecewise condition compares with, matching the relation heads.
@@ -402,8 +463,14 @@ pub(crate) enum Rel {
 impl Cond {
     /// Whether the condition holds at `args`.
     fn holds(&self, args: &[f64]) -> bool {
-        let (a, b) = (self.lhs.eval(args), self.rhs.eval(args));
-        !a.is_nan() && !b.is_nan() && self.rel.holds(a, b)
+        match self {
+            Cond::Rel { rel, lhs, rhs } => {
+                let (a, b) = (lhs.eval(args), rhs.eval(args));
+                !a.is_nan() && !b.is_nan() && rel.holds(a, b)
+            }
+            Cond::All(conds) => conds.iter().all(|cond| cond.holds(args)),
+            Cond::Any(conds) => conds.iter().any(|cond| cond.holds(args)),
+        }
     }
 }
 
@@ -496,10 +563,19 @@ pub(crate) fn op_has_vars(op: &Op) -> bool {
         Op::Pow(a, PowExp::Root(_)) | Op::PowI(a, _) => op_has_vars(a),
         Op::Part(_, cop) | Op::Real(cop) => cop.has_vars(),
         Op::Piecewise { cases, otherwise } => {
-            cases.iter().any(|(cond, value)| {
-                op_has_vars(&cond.lhs) || op_has_vars(&cond.rhs) || op_has_vars(value)
-            }) || otherwise.as_ref().is_some_and(|op| op_has_vars(op))
+            cases
+                .iter()
+                .any(|(cond, value)| cond_has_vars(cond) || op_has_vars(value))
+                || otherwise.as_ref().is_some_and(|op| op_has_vars(op))
         }
+    }
+}
+
+/// Whether the condition reads a plot variable.
+fn cond_has_vars(cond: &Cond) -> bool {
+    match cond {
+        Cond::Rel { lhs, rhs, .. } => op_has_vars(lhs) || op_has_vars(rhs),
+        Cond::All(conds) | Cond::Any(conds) => conds.iter().any(cond_has_vars),
     }
 }
 
@@ -538,6 +614,14 @@ fn is_const(op: &Op) -> bool {
     matches!(op, Op::Const(_))
 }
 
+/// Whether the condition is a constant.
+fn cond_is_const(cond: &Cond) -> bool {
+    match cond {
+        Cond::Rel { lhs, rhs, .. } => is_const(lhs) && is_const(rhs),
+        Cond::All(conds) | Cond::Any(conds) => conds.iter().all(cond_is_const),
+    }
+}
+
 /// Folds `op` to a constant when all its children are constants: the node is evaluated once,
 /// here at compile time, with the same [`Op::eval`] the runtime uses. A leaf is returned as it
 /// is — a variable has no value without its arguments.
@@ -553,7 +637,7 @@ fn fold(op: Op) -> Op {
         Op::Piecewise { cases, otherwise } => {
             cases
                 .iter()
-                .all(|(cond, value)| is_const(&cond.lhs) && is_const(&cond.rhs) && is_const(value))
+                .all(|(cond, value)| cond_is_const(cond) && is_const(value))
                 && otherwise.as_ref().is_none_or(|op| is_const(op))
         }
     };

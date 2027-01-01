@@ -14,11 +14,18 @@
 //! whose answer is the one for general parameter values and works out the warning that names
 //! the values to check. [`student_warnings`] works out the warnings for an answer a reader may
 //! not expect: a result unbounded or undefined, a pole inside a definite integral's interval,
-//! and a principal root where a real one exists. [`inequality`] solves a lone inequality and
-//! shares its set computation with [`inequality_system`], which solves a system of relations —
+//! and a principal root where a real one exists. [`tidy_conditions`] rewrites the conditions
+//! of the piecewise calls in an answer symplex returned, in one place before presentation, so
+//! a region reads the way a person writes it and a declaration that settles it shows.
+//! [`conditional_roots`] reads the roots that hold only for some values of an equation's other
+//! letters out of the set `solve_as_set` gives, when the plain solver refuses the equation.
+//! [`inequality`] solves a lone inequality and shares its set computation with
+//! [`inequality_system`], which solves a system of relations —
 //! in one unknown piece by piece, in several unknowns with the corner points of the region
 //! (see [`region`]), over the exact linear constraints of [`linear`], which [`optimize`]
-//! optimizes over too.
+//! optimizes over too. [`shorter_forms`] holds the optional Simplify passes that trade a form
+//! for a shorter equal one: an `asin`/`acos` of a constant against a matching `atan`, and
+//! `sign(u)` against `abs(u)` of the same real `u`.
 
 pub(crate) mod angle_scale;
 pub(crate) mod approximate;
@@ -28,6 +35,7 @@ pub(crate) mod check;
 pub(crate) mod commands;
 pub(crate) mod complex;
 pub(crate) mod complex_args;
+pub(crate) mod conditional_roots;
 pub(crate) mod conditions;
 pub(crate) mod declared;
 pub(crate) mod diff_piecewise;
@@ -50,11 +58,13 @@ pub(crate) mod piecewise;
 pub(crate) mod poly_roots;
 pub(crate) mod rational;
 pub(crate) mod region;
+pub(crate) mod shorter_forms;
 pub(crate) mod simplify;
 pub(crate) mod solve;
 pub(crate) mod solve_general;
 pub(crate) mod special_values;
 pub(crate) mod student_warnings;
+pub(crate) mod tidy_conditions;
 pub(crate) mod trig;
 
 use acas_engine::{EngineError, EvalSettings};
@@ -147,12 +157,33 @@ pub(crate) fn same_shape_cells<'a>(
     }
 }
 
+/// The verdict of an `And`/`Or` condition from its parts' verdicts, `None` undecided: an `And`
+/// is `Some(false)` as soon as one part is false and `Some(true)` when all are true; an `Or` is
+/// `Some(true)` as soon as one part is true and `Some(false)` when all are false. A part left
+/// undecided leaves the condition undecided unless another part already decides it.
+pub(crate) fn combine_verdicts(
+    head: &Head,
+    verdicts: impl Iterator<Item = Option<bool>>,
+) -> Option<bool> {
+    // The verdict one part alone decides the condition with: false for an `And`, true for an `Or`.
+    let short_circuit = matches!(head, Head::Or);
+    let mut undecided = false;
+    for verdict in verdicts {
+        match verdict {
+            Some(value) if value == short_circuit => return Some(value),
+            Some(_) => {}
+            None => undecided = true,
+        }
+    }
+    (!undecided).then_some(!short_circuit)
+}
+
 /// Applies `f` side by side wherever a relation sits, so no relation collapses to
 /// True/False and every one keeps the head the user typed: both sides of a binary
-/// relation and the three parts of a chained relation are mapped, and the entries of a
-/// vector and the rows of a matrix are mapped recursively by this same structural map, so
-/// a relation inside a vector or matrix is split into its sides exactly like one at the top
-/// level. Any other expression goes to `f` whole.
+/// relation and the three parts of a chained relation are mapped, and the children of an
+/// `And`/`Or`, the entries of a vector and the rows of a matrix are mapped recursively by
+/// this same structural map, so a relation inside a condition, a vector or a matrix is split
+/// into its sides exactly like one at the top level. Any other expression goes to `f` whole.
 pub(crate) fn per_side(
     expr: &Expr,
     f: impl Fn(&Expr) -> Result<Expr, EngineError>,
@@ -178,7 +209,8 @@ fn map_per_side(
             .collect::<Result<Vec<_>, EngineError>>()?;
         return Ok(Expr::Node(head.clone(), children));
     }
-    if let Expr::Node(head @ (Head::Vector | Head::Matrix), children) = expr {
+    if let Expr::Node(head @ (Head::And | Head::Or | Head::Vector | Head::Matrix), children) = expr
+    {
         let children = children
             .iter()
             .map(|child| map_per_side(child, f))

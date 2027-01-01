@@ -11,7 +11,7 @@ use acas_engine::{
     AngleUnit, CancelToken, Domain, Engine, EngineOp, EngineResponse, Env, EvalSettings,
     SimplifyOptions,
 };
-use acas_expr::{Expr, Head, parse_canonical};
+use acas_expr::{Expr, Head, parse_canonical, print_canonical};
 use acas_symplex::SymplexEngine;
 
 fn canon(text: &str) -> Expr {
@@ -165,16 +165,18 @@ fn a_symbolic_numerator_over_a_complex_number_has_a_real_and_an_imaginary_part()
 fn a_symbolic_denominator_with_i_is_split_into_its_parts() {
     let result = simplify_in("1/(x+i*y)", real());
     assert_rectangular(&result, "1/(x+i*y)");
-    assert_eq!(
-        check_in(&format!("re({result}) = x/(x^2+y^2)"), real()),
-        "true",
-        "real part of {result}"
-    );
-    assert_eq!(
-        check_in(&format!("im({result}) = -y/(x^2+y^2)"), real()),
-        "true",
-        "imaginary part of {result}"
-    );
+    for part in [
+        format!("re({result}) = x/(x^2+y^2)"),
+        format!("im({result}) = -y/(x^2+y^2)"),
+    ] {
+        let output = run_op(EngineOp::Check(canon(&part)), real()).expect("checks");
+        assert_eq!(print_canonical(&output.results[0]), "true", "{part}");
+        assert_eq!(
+            output.note.as_deref(),
+            Some("holds only where x^2 + y^2 /= 0"),
+            "{part}"
+        );
+    }
 }
 
 #[test]
