@@ -8,9 +8,9 @@ use acas_engine::EngineError;
 use acas_expr::build::{div, int, sym};
 use acas_expr::{Expr, substitute};
 use num_bigint::BigInt;
+use num_integer::Integer;
 use symplex::context::Context;
 use symplex::expr::Ex;
-use symplex::num_integer::Integer;
 
 use crate::context::{from_ex, linear_angle_terms, new_context, to_ex};
 

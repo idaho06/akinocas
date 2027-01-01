@@ -12,9 +12,9 @@
 //! symplex's own answer is distrusted when it comes back incomplete — fewer distinct roots
 //! than the distinct irreducible factors add up to in degree — and redone here.
 
+use num_integer::Integer;
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
-use symplex::num_integer::Integer;
 
 /// The distinct roots of `poly = 0` in `var`, or `None` when they cannot all be given: `poly`
 /// not a non-constant polynomial in `var`, a factor whose roots no formula gives (degree above

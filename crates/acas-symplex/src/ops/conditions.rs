@@ -19,10 +19,10 @@ use acas_expr::ast::BinderRole;
 use acas_expr::build::{add, func, int, neg, pow};
 use acas_expr::{Expr, Head};
 use num_bigint::Sign;
+use num_integer::Integer;
 use num_rational::BigRational;
 use symplex::context::Context;
 use symplex::expr::{Ex, ExprType, SetEx};
-use symplex::num_integer::Integer;
 
 use crate::context::{declared_context, free_names, from_ex, to_ex};
 
