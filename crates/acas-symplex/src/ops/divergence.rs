@@ -233,8 +233,10 @@ fn diverges(var_name: &str, points: &[String]) -> Text {
 }
 
 /// The warning for an expression whose numeric evaluation symplex proved divergent for
-/// `reason`. It names the variable and the point when the expression holds one integral and no
-/// sum or product, so that nothing else can be what diverges; `None` otherwise.
+/// `reason`. `None` when the expression holds a sum or a product, or does not hold exactly one
+/// integral, so that something else could be what diverges. Otherwise the warning names the
+/// variable and the point the `reason` carries (see [`approached_point`]), and is the plain
+/// warning when the reason carries no point.
 pub(crate) fn proved_numerically(expr: &Expr, reason: &str) -> Option<Text> {
     let mut variables = Vec::new();
     if !only_integrals(expr, &mut variables) {

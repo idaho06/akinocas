@@ -5,12 +5,12 @@
 //! equal (see [`proves_zero`]) or by what the request's declarations prove — the sign of the
 //! sides' difference, then the declared range of the one variable (see [`decide_declared`],
 //! [`check_eq`]) — and stays undecided when neither proves it or its negation. An order (`<`,
-//! `≤`, `>`, `≥`) is true only when its sides are also proved real for every declared
-//! value, and defined unless they are equal (see [`where_real`]). A condition joined by `and`/`or`, and a chain, is
-//! decided from its parts (see [`decide_joined`]), the declared range of the one free variable
-//! cutting the solution sets of the condition and its opposite when the parts leave it open (see
-//! [`by_condition`]). A vector or matrix has no symplex tree, so list relations are decided from
-//! the shapes.
+//! `≤`, `>`, `≥`) is true only when its sides are also proved real for every declared value,
+//! and defined unless they are equal (see [`where_real`]). A condition joined by `and`/`or`,
+//! and a chain, is decided from its parts (see [`decide_joined`]), the declared range of the one
+//! free variable cutting the solution sets of the condition and its opposite when the parts
+//! leave it open (see [`by_condition`]). A vector or matrix has no symplex tree, so list
+//! relations are decided from the shapes.
 
 use std::collections::BTreeSet;
 
@@ -472,10 +472,10 @@ fn check_ne(
 /// left unevaluated) is undecided with "could not decide". Between numbers: a NaN side is
 /// undecided with [`UNDEFINED`]; with a free variable, [`decide_declared`] decides what it can
 /// prove, and what holds is true only where the sides are real and defined (see [`where_real`]) —
-/// equal sides, which agree with `=`, need only be real; without one, symplex's `True`/`False` is the
-/// verdict, else equal sides decide (see [`proves_zero`]) or it is "could not decide". A side
-/// proved not real (see [`proved_not_real`]) makes the relation false whatever the other side:
-/// only real values are ordered, and the difference of the sides can lose what is not real.
+/// equal sides, which agree with `=`, need only be real; without one, symplex's `True`/`False`
+/// is the verdict, else equal sides decide (see [`proves_zero`]) or it is "could not decide". A
+/// side proved not real (see [`proved_not_real`]) makes the relation false whatever the other
+/// side: only real values are ordered, and the difference of the sides can lose what is not real.
 fn check_order(
     expr: &Expr,
     lhs: &Expr,
@@ -656,7 +656,7 @@ fn by_condition_sets(conditions: &[&Condition], name: &str, settings: &EvalSetti
     let held: Vec<Option<bool>> = sets.iter().map(|set| range.is_subset(set)).collect();
     if held.contains(&Some(false)) {
         Verdict::Undecided(depends_note(&variable))
-    } else if skipped.is_none() && held.iter().all(|held| *held == Some(true)) {
+    } else if skipped.is_none() && held.iter().all(|is_subset| *is_subset == Some(true)) {
         Verdict::True
     } else {
         undecided()

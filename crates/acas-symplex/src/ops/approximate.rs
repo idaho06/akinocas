@@ -481,16 +481,15 @@ const UNRELIABLE_INTEGRAL: &str =
 
 /// The math error for a subterm `eval_decimal` refuses: the kind mapping of [`math`], except
 /// that an integral that runs out of precision or budget, or whose quadrature does not settle,
-/// gets one the user can act on, and a lone integral whose divergence symplex proved names the
-/// point (see [`proved_numerically`]).
+/// gets one the user can act on, and a lone integral whose divergence symplex proved gets the
+/// warning of [`proved_numerically`].
 fn evaluation_error(expr: &Expr, e: SymplexError) -> EngineError {
-    let holds_integral = expr.any(|node| matches!(node, Expr::Node(Head::Integral, _)));
     if matches!(
         e,
         SymplexError::PrecisionExhausted { .. }
             | SymplexError::ComputationFailed { .. }
             | SymplexError::BudgetExhausted { .. }
-    ) && holds_integral
+    ) && expr.any(|node| matches!(node, Expr::Node(Head::Integral, _)))
     {
         EngineError::Math(Text::new(
             "msg-engine-unreliable-integral",
