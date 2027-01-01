@@ -52,6 +52,8 @@
 - `solve` lists no false roots for `ln(a*x) + ln(x) = 1` with `a` positive.
 - A conditional answer such as `int(ln(floor(x)), x)` no longer warns of an undefined case that
   its condition excludes.
+- Copy as MathML declares the MathML namespace, so LibreOffice Math's "Import MathML from
+  Clipboard" no longer imports an empty formula.
 
 ## 1.4.0 — 2026-12-31
 

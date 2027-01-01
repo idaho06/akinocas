@@ -44,7 +44,7 @@ pub fn print_mathml_in(
     style: &NumberStyle,
 ) -> String {
     let mut printer = Printer {
-        out: String::from(r#"<math display="block">"#),
+        out: String::from(r#"<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">"#),
         selection: selection.map(|path| path.0.as_slice()),
         attr: highlight_attr(theme),
         path: Vec::new(),
