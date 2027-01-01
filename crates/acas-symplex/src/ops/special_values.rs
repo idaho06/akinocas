@@ -452,7 +452,7 @@ fn over_caps(m: &Matrix, parameters: usize) -> bool {
 /// warning. An argument that does not evaluate to a readable matrix keeps the call as typed, so
 /// there is no warning; any error after that falls back to the general wording.
 fn analyze(call: &str, arg: &Expr, parameters: &[String], settings: &EvalSettings) -> Option<Kind> {
-    let evaluated = match evaluate_operands(arg, settings, None) {
+    let evaluated = match evaluate_operands(arg, &[], settings, None) {
         Ok(evaluated) => evaluated,
         Err(_) => return Some(Kind::General),
     };

@@ -88,10 +88,15 @@ pub(crate) fn eval(
 }
 
 /// The variables bound around the children of `node`: those of `bound`, and the variable of
-/// `node` when it is a binder.
+/// `node` when its value is free of that variable. A derivative, an indefinite integral and a
+/// Taylor series are again functions of their variable.
 pub(crate) fn bound_inside(node: &Expr, bound: &[Name]) -> Vec<Name> {
     let mut inside = bound.to_vec();
-    inside.extend(node.bound_variable().cloned());
+    let keeps_variable = matches!(node, Expr::Node(Head::Diff | Head::Taylor, _))
+        || matches!(node, Expr::Node(Head::Integral, children) if children.len() == 2);
+    if !keeps_variable {
+        inside.extend(node.bound_variable().cloned());
+    }
     inside
 }
 

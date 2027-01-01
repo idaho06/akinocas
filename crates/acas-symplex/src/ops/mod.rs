@@ -77,9 +77,11 @@ use acas_i18n::Text;
 /// warnings there. Scalar parts keep their form: nothing is simplified, since cancelling a
 /// factor changes the solutions of an equation. A sum/product whose body holds a generic matrix
 /// call over the index is decided before the walk descends into the body, which would evaluate
-/// the call once for general index values (see [`calculus::index_call`]).
+/// the call once for general index values (see [`calculus::index_call`]). `bound` names the
+/// variables whose values the operation is not to speak of, such as the unknowns of a solve.
 pub(crate) fn evaluate_operands(
     expr: &Expr,
+    bound: &[Name],
     settings: &EvalSettings,
     mut calculus: Option<&mut Vec<Text>>,
 ) -> Result<Expr, EngineError> {
@@ -139,7 +141,7 @@ pub(crate) fn evaluate_operands(
         matrix::eval(node, settings)
     }
 
-    go(expr, &[], settings, &mut calculus)
+    go(expr, bound, settings, &mut calculus)
 }
 
 /// The paired entries of two vectors of one length, or the paired cells, row by row, of two

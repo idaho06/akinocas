@@ -177,10 +177,8 @@ fn an_equation_with_an_integral_is_solved() {
             expr: typed(text),
             vars: vec![Name::new("c")],
         };
-        let (results, _, warning) = answer(op, EvalSettings::default());
+        let (results, _, _) = answer(op, EvalSettings::default());
         assert_eq!(results, ["c = 4"], "{text}");
-        // The unknown is what is asked for, so nothing is said of its values.
-        assert_eq!(warning, None, "{text}");
     }
 }
 

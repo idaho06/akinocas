@@ -35,7 +35,7 @@ pub(crate) fn eval_solve(
     // The refusal reads the equation as written: evaluating its operands replaces a
     // call such as `rank` by its value for general parameters.
     super::solve::refuse_unknown_inside_generic_call(eq, &unknowns)?;
-    let evaluated = super::evaluate_operands(eq, settings, Some(&mut remarks.warnings))?;
+    let evaluated = super::evaluate_operands(eq, &unknowns, settings, Some(&mut remarks.warnings))?;
     super::solve::refuse_absent_unknown(eq, &evaluated, &unknowns)?;
     let mut findings = SolveFindings::default();
     let output =
@@ -107,7 +107,7 @@ pub(crate) fn eval_factor(
     let [arg] = children else {
         return Ok(None);
     };
-    let arg = super::evaluate_operands(arg, settings, None)?;
+    let arg = super::evaluate_operands(arg, &[], settings, None)?;
     Ok(Some(super::factor::factor(
         &arg,
         FactorAmount::Rational,
@@ -126,6 +126,6 @@ pub(crate) fn eval_expand(
     let [arg] = children else {
         return Ok(None);
     };
-    let arg = super::evaluate_operands(arg, settings, None)?;
+    let arg = super::evaluate_operands(arg, &[], settings, None)?;
     Ok(Some(super::expand::expand(&arg, &[], settings)?))
 }
