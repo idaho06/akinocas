@@ -5,15 +5,14 @@ mod common;
 use common::*;
 
 use acas_engine::{EngineOp, EvalSettings};
-use acas_expr::{Name, print_canonical};
+use acas_expr::Name;
 
 fn solve(text: &str) -> Vec<String> {
     let op = EngineOp::Solve {
         expr: typed(text),
         vars: vec![Name::new("x")],
     };
-    let results = run(op, EvalSettings::default()).expect("solve").results;
-    results.iter().map(print_canonical).collect()
+    answer(op, EvalSettings::default()).0
 }
 
 #[test]

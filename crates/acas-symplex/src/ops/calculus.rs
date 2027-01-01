@@ -228,8 +228,8 @@ fn order_above_cap() -> EngineError {
 /// `piecewise` has a `ln` in a value after the first is anchored at `x = 1` (see
 /// [`anchor_at_one`]). A definite integral runs the single attempt of [`attempt_definite`], on
 /// the integrand and, unless that gave a value or proved divergence, on the simplified
-/// integrand when it differs: a value answers, with the condition under which it is defined
-/// (see [`where_defined`]; not when `nested` says the integral is an operand, where the condition
+/// integrand when it differs: a value answers, with the condition under which it is defined (see
+/// [`where_defined`]; not when `nested` says the integral is an operand, where the condition
 /// would keep the outer operation from working on the value), a proven divergence is answered by the first of
 /// [`divergent_answer`] and [`classify`] that applies, and a refusal is answered by the first
 /// of these that applies, each skipping the rest: the constant-factor divergence warning (see
@@ -271,7 +271,7 @@ fn eval_integral(
                     if nested {
                         Ok(value)
                     } else {
-                        Ok(where_defined(node, value, name, settings))
+                        Ok(where_defined(node, value, name, &ctx, settings))
                     }
                 }
                 DefiniteOutcome::Divergent => {
@@ -357,31 +357,27 @@ fn has_free_parameter(body: &Expr, lo: &Expr, hi: &Expr, name: &Name) -> bool {
 
 /// A definite integral's plain `value`, as `piecewise(value, condition, node)` when the value is
 /// undefined for some value of a parameter: a value symplex gives without a condition can still
-/// hold `ln(abs(a))`. The condition requires each factor the value needs nonzero (see
-/// [`super::conditions::of`]) that holds a symbol other than the integration variable `name` and
-/// that can vanish and that the declarations do not prove nonzero. A value that is already a `piecewise` keeps its
-/// own cases.
-fn where_defined(node: &Expr, value: Expr, name: &Name, settings: &EvalSettings) -> Expr {
+/// hold `ln(abs(a))`. The condition requires nonzero each factor that holds a symbol other than
+/// the integration variable `name` and can vanish (see [`super::conditions::holds_only_where`]).
+/// A value that is already a `piecewise` keeps its own cases.
+fn where_defined(
+    node: &Expr,
+    value: Expr,
+    name: &Name,
+    ctx: &Context,
+    settings: &EvalSettings,
+) -> Expr {
     if matches!(&value, Expr::Node(head, _) if super::piecewise::is_piecewise_head(head)) {
         return value;
     }
-    let mut required: Vec<Expr> = Vec::new();
-    for requirement in super::conditions::of(&value) {
-        if requirement.kind != super::conditions::Kind::NonZero {
-            continue;
-        }
-        for factor in super::conditions::nonzero_factors(&requirement.argument) {
-            let factor = without_abs(factor);
-            if free_names(&factor).iter().any(|n| *n != name.as_str())
-                && !never_vanishes(&factor)
-                && !proved_nonzero(&factor, settings)
-                && !required.contains(&factor)
-            {
-                required.push(factor);
-            }
-        }
-    }
-    let mut parts: Vec<Expr> = required
+    let factors = super::conditions::of(&value)
+        .iter()
+        .filter(|condition| condition.kind == super::conditions::Kind::NonZero)
+        .flat_map(|condition| super::conditions::nonzero_factors(&condition.argument))
+        .filter(|factor| free_names(factor).iter().any(|n| *n != name.as_str()))
+        .filter_map(|factor| to_ex(ctx, &factor).ok())
+        .collect();
+    let mut parts: Vec<Expr> = super::conditions::holds_only_where(factors, &[], settings)
         .into_iter()
         .map(|factor| Expr::Node(Head::Ne, vec![factor, int(0)]))
         .collect();
@@ -392,30 +388,6 @@ fn where_defined(node: &Expr, value: Expr, name: &Name, settings: &EvalSettings)
     };
     let condition = super::tidy_conditions::tidy(&condition, settings);
     func("piecewise", vec![value, condition, node.clone()])
-}
-
-/// `u` for `abs(u)`, which vanishes exactly where `u` does; any other expression as it is.
-fn without_abs(expr: Expr) -> Expr {
-    match &expr {
-        Expr::Node(Head::Fn(name), args) if name.as_str() == "abs" => match args.as_slice() {
-            [u] => u.clone(),
-            _ => expr,
-        },
-        _ => expr,
-    }
-}
-
-/// Whether `expr` is a call that has no zero, which symplex does not prove of a call with a
-/// symbol in it.
-fn never_vanishes(expr: &Expr) -> bool {
-    matches!(expr, Expr::Node(Head::Fn(name), _) if matches!(name.as_str(), "gamma" | "exp"))
-}
-
-/// Whether `expr` is proved nonzero under the declarations; anything undecided is not.
-fn proved_nonzero(expr: &Expr, settings: &EvalSettings) -> bool {
-    declared_context(expr, settings)
-        .and_then(|ctx| to_ex(&ctx, expr))
-        .is_ok_and(|ex| ex.is_zero() == Some(false))
 }
 
 /// A definite integral's plain `value` answer, with the not-real warning pushed when it

@@ -24,8 +24,9 @@ use crate::present::{infinity, present};
 use super::conditions::{cut_by_domain, domain_sets, has_conditions, with_parameter_conditions};
 use super::declared::{Declared, could_not_check_domain, range_relation};
 use super::log_constants::present_value;
+use super::shorter_forms::presented_root;
 use super::simplify::joined_options;
-use super::solve::{echo, no_solutions, solution_entry, unknown_of};
+use super::solve::{echo, no_solutions, presented_entry, solution_entry, unknown_of};
 
 /// The context for solving relations in `unknown`: a fresh context where the unknown is real
 /// whatever the domain setting says, unless the request declares it itself (positive,
@@ -203,12 +204,14 @@ pub(crate) fn piece_entry(
     // lower one, LeftOpen at the upper one.
     let lower_closed = matches!(piece.kind, IntervalKind::Closed | IntervalKind::RightOpen);
     let upper_closed = matches!(piece.kind, IntervalKind::Closed | IntervalKind::LeftOpen);
-    let lo = end(&piece.lower)?;
-    let hi = end(&piece.upper)?;
+    let lo = presented_root(&piece.lower)?;
+    let hi = presented_root(&piece.upper)?;
     let lower = (!matches!(infinity(&lo), Some(Sign::Minus))).then_some((lo, lower_closed));
     let upper = (!matches!(infinity(&hi), Some(Sign::Plus))).then_some((hi, upper_closed));
-    if lower.is_some() && upper.is_some() && piece.lower == piece.upper {
-        return solution_entry(unknown, &piece.lower);
+    if let (Some((point, _)), Some(_)) = (&lower, &upper)
+        && piece.lower == piece.upper
+    {
+        return Ok(presented_entry(unknown, point.clone()));
     }
     match range_relation(x, lower, upper) {
         Some(relation) => Ok(relation),
@@ -237,13 +240,6 @@ pub(crate) fn pieces_answer(
         note: None,
         warning,
     })
-}
-
-/// One interval end converted back and presented.
-fn end(e: &Ex) -> Result<Expr, EngineError> {
-    Ok(super::shorter_forms::cancelled_logarithms(present_value(
-        from_ex(e)?,
-    )))
 }
 
 /// The symbolic linear attempt where symplex left the inequality unevaluated, else the echo:
@@ -322,10 +318,12 @@ enum CoeffSign {
 /// declarations of the request, so a symbol declared `k > 0` is positive.
 fn coefficient_sign(c: &Ex) -> CoeffSign {
     if let Some(q) = c.as_rational() {
-        return match crate::num::big(q.numer()).sign() {
-            Sign::Plus => CoeffSign::Positive,
-            Sign::Minus => CoeffSign::Negative,
-            Sign::NoSign => CoeffSign::Unknown,
+        return if q.is_positive() {
+            CoeffSign::Positive
+        } else if q.is_negative() {
+            CoeffSign::Negative
+        } else {
+            CoeffSign::Unknown
         };
     }
     if c.is_positive() == Some(true) {

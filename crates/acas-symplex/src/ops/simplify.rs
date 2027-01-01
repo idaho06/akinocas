@@ -155,12 +155,12 @@ pub(crate) fn joined_options(warnings: impl IntoIterator<Item = Option<Text>>) -
     joined_warnings(&warnings.into_iter().flatten().collect::<Vec<_>>())
 }
 
-/// Walks `expr` bottom-up (children first; `nested` says that `expr` is part of a larger one), running on every node the calculus pass, then —
-/// for a binder node — the integer evaluation of its value, then the matrix pass, then the
-/// integer pass. The calculus pass collects its warnings in `warnings`. A sum/product whose
-/// body holds a generic matrix call over the index is decided before the walk descends into
-/// the body, which would evaluate the call once for general index values (see
-/// [`super::calculus::index_call`]).
+/// Walks `expr` bottom-up (children first; `nested` says that `expr` is part of a larger one),
+/// running on every node the calculus pass, then — for a binder node — the integer evaluation of
+/// its value, then the matrix pass, then the integer pass. The calculus pass collects its
+/// warnings in `warnings`. A sum/product whose body holds a generic matrix call over the index is
+/// decided before the walk descends into the body, which would evaluate the call once for general
+/// index values (see [`super::calculus::index_call`]).
 fn walk(
     expr: &Expr,
     nested: bool,

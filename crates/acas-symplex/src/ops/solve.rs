@@ -31,6 +31,7 @@ use super::conditions::{of, on_parameters, with_parameter_conditions};
 use super::declared::{Declared, check_solutions, declared_answer};
 use super::identity;
 use super::log_constants::present_value;
+use super::shorter_forms::{calls, presented_root};
 use crate::context::{
     declare, declare_except, declare_forced, free_names, from_ex, math, new_context, single_var,
     target_vars, to_ex,
@@ -433,7 +434,7 @@ pub(crate) fn build_equation(
     settings: &EvalSettings,
 ) -> Result<BuiltEquation, EngineError> {
     let ctx = new_context();
-    if abs_calls(expr) == 1 && settings.domain == Domain::Real {
+    if calls(expr, "abs") == 1 && settings.domain == Domain::Real {
         match Declared::of(settings, unknown) {
             Some(declared) if declared.narrows() => {
                 declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
@@ -1208,19 +1209,9 @@ impl Equation<'_> {
     }
 }
 
-/// The number of `abs` calls in `expr`.
-fn abs_calls(expr: &Expr) -> usize {
-    let Expr::Node(head, children) = expr else {
-        return 0;
-    };
-    let own = matches!(head, Head::Fn(name) if name.as_str() == "abs");
-    usize::from(own) + children.iter().map(abs_calls).sum::<usize>()
-}
-
 /// One solution entry `name = value`, presented.
 pub(crate) fn solution_entry(name: &str, value: &Ex) -> Result<Expr, EngineError> {
-    let value = super::shorter_forms::cancelled_logarithms(present_value(from_ex(value)?));
-    Ok(presented_entry(name, value))
+    Ok(presented_entry(name, presented_root(value)?))
 }
 
 /// One solution entry `name = value` from an already presented value.

@@ -23,6 +23,7 @@ use num_integer::Integer;
 use num_rational::BigRational;
 use symplex::context::Context;
 use symplex::expr::{Ex, ExprType, SetEx};
+use symplex::tree::ExprTree;
 
 use crate::context::{declared_context, free_names, from_ex, to_ex};
 
@@ -195,8 +196,8 @@ fn rational(expr: &Expr) -> Option<BigRational> {
 }
 
 /// The factors of `value` as typed, each of which must not vanish for `value` not to: those of
-/// a product or of a quotient's numerator, and the base of a power with a positive exponent or
-/// of a square root.
+/// a product or of a quotient's numerator, and the base of a power with a positive exponent, of
+/// a square root or of an `abs`.
 pub(crate) fn nonzero_factors(value: &Expr) -> Vec<Expr> {
     let Expr::Node(head, children) = value else {
         return vec![value.clone()];
@@ -209,7 +210,9 @@ pub(crate) fn nonzero_factors(value: &Expr) -> Vec<Expr> {
         {
             nonzero_factors(base)
         }
-        (Head::Fn(name), [inner]) if name.as_str() == "sqrt" => nonzero_factors(inner),
+        (Head::Fn(name), [inner]) if matches!(name.as_str(), "sqrt" | "abs") => {
+            nonzero_factors(inner)
+        }
         _ => vec![value.clone()],
     }
 }
@@ -487,7 +490,8 @@ impl Kind {
 }
 
 /// Whether `value` is certainly nonzero: symplex's own zero query when it decides, and where
-/// it cannot, structurally — a product or negation of certainly nonzero values, a power of a
+/// it cannot, structurally — `gamma` and `exp` calls, a product or negation of certainly nonzero
+/// values, a power of a
 /// certainly nonzero base, and a negative integer power at all — `1/b` is never zero, at
 /// `b = 0` it is `zoo`. This keeps a family like `x = 1/(2*pi*@n1)` or `x = pi*@n1 + pi/4`
 /// (whose `cos` simplifies to `(-1)^@n1*sqrt(2)/2`) from warning about a pole it never meets,
@@ -497,6 +501,15 @@ fn obviously_nonzero(value: &Ex) -> bool {
         return true;
     }
     match value.expr_type() {
+        // Neither has a zero, which symplex does not prove of a call with a symbol in it.
+        ExprType::Function
+            if matches!(
+                value.to_tree(),
+                Ok(ExprTree::Gamma { .. } | ExprTree::Exp { .. })
+            ) =>
+        {
+            true
+        }
         ExprType::Mul | ExprType::Neg => value.args().iter().all(obviously_nonzero),
         ExprType::Pow => {
             let args = value.args();
