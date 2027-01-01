@@ -4,12 +4,12 @@
 //! [`print_starmath`] is the same in base 10.
 
 use super::{
-    IntervalPrint, Level, SumTerm, declaration_parts, factor_level, interval_print, is_frac,
-    is_int_one, is_negative_literal, is_trailing_deg, leading_minus, level_of as base_level_of,
-    piecewise_cases, product_needs_dot, sum_term, write_decimal_point,
+    IntervalPrint, Level, SumTerm, base_is_bare, declaration_parts, factor_level, greek_letter,
+    interval_print, is_frac, is_int_one, is_mod, is_trailing_deg, leading_minus, piecewise_cases,
+    product_needs_dot, sum_term, typeset_level_of, write_decimal_point, write_subscripted,
 };
 use crate::ast::{Decimal, Expr, Head};
-use crate::names::{GREEK_LETTERS, constant_letter, is_piecewise_function, is_solve_function};
+use crate::names::{SOLVE_FUNCTION, constant_letter, is_piecewise_function, is_solve_function};
 use crate::radix::{NumberStyle, RADIX_TEN, decimal_in_base, written_integer};
 use num_bigint::BigInt;
 
@@ -26,26 +26,10 @@ pub fn print_starmath_in(expr: &Expr, style: &NumberStyle) -> String {
     out
 }
 
-/// The level at which `expr` binds on its own in StarMath, beyond the shared
-/// [`base_level_of`]: `25 cdot 10^{2}` is a product, and `a "mod" b` binds like a product
-/// factor. A decimal with a negative mantissa keeps the `Neg` level the shared rule gives it.
-fn level_of(expr: &Expr) -> Level {
-    match expr {
-        Expr::Decimal(d) if d.exp10 >= 0 && !is_negative_literal(expr) => Level::Product,
-        _ if is_mod(expr) => Level::Product,
-        _ => base_level_of(expr),
-    }
-}
-
-/// Whether `expr` is the built-in `mod(a, b)`.
-fn is_mod(expr: &Expr) -> bool {
-    matches!(expr, Expr::Node(Head::Fn(name), children) if name.as_str() == "mod" && children.len() == 2)
-}
-
 /// Appends `expr` to `out`, parenthesised when its level is below `min`, the level the
 /// surrounding position requires. `in_exp` is set for the whole subtree under a `^{…}`.
 fn write_expr(style: &NumberStyle, expr: &Expr, min: Level, in_exp: bool, out: &mut String) {
-    if level_of(expr) < min {
+    if typeset_level_of(expr) < min {
         write_wrapped(style, expr, in_exp, out);
     } else {
         write_bare(style, expr, in_exp, out);
@@ -55,7 +39,7 @@ fn write_expr(style: &NumberStyle, expr: &Expr, min: Level, in_exp: bool, out: &
 /// Like [`write_expr`], but outside exponents a fraction is never parenthesised: `{a} over {b}`
 /// delimits itself (`x {1} over {3}`). An inline `a / b` in an exponent does not.
 fn write_loose(style: &NumberStyle, expr: &Expr, min: Level, in_exp: bool, out: &mut String) {
-    if level_of(expr) < min && !(is_frac(expr) && !in_exp) {
+    if typeset_level_of(expr) < min && !(is_frac(expr) && !in_exp) {
         write_wrapped(style, expr, in_exp, out);
     } else {
         write_bare(style, expr, in_exp, out);
@@ -64,10 +48,8 @@ fn write_loose(style: &NumberStyle, expr: &Expr, min: Level, in_exp: bool, out: 
 
 /// Appends `expr` to `out` inside visible parentheses, always `left ( … right )`.
 fn write_wrapped(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) {
-    let mut inner = String::new();
-    write_bare(style, expr, in_exp, &mut inner);
     out.push_str("left ( ");
-    out.push_str(&inner);
+    write_bare(style, expr, in_exp, out);
     out.push_str(" right )");
 }
 
@@ -76,19 +58,19 @@ fn write_bare(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) 
     match expr {
         Expr::Int(n) => write_integer(style, n, out),
         Expr::Decimal(d) => write_decimal(style, d, out),
-        Expr::Sym(name) => write_name(name.as_str(), out),
+        Expr::Sym(name) => write_subscripted(name.as_str(), out, write_name_part),
         Expr::Rational(r) => {
-            let mut num = String::new();
-            write_integer(style, r.numer(), &mut num);
-            let mut den = String::new();
-            write_integer(style, r.denom(), &mut den);
             if in_exp {
                 // Inline inside an exponent.
-                out.push_str(&num);
+                write_integer(style, r.numer(), out);
                 out.push_str(" / ");
-                out.push_str(&den);
+                write_integer(style, r.denom(), out);
             } else {
-                write_frac(out, &num, &den);
+                out.push('{');
+                write_integer(style, r.numer(), out);
+                out.push_str("} over {");
+                write_integer(style, r.denom(), out);
+                out.push('}');
             }
         }
         Expr::Node(head, children) => match head {
@@ -102,11 +84,11 @@ fn write_bare(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) 
                     out.push_str(" / ");
                     write_expr(style, b, Level::Power, true, out);
                 } else {
-                    let mut num = String::new();
-                    write_loose(style, a, Level::LOOSEST, in_exp, &mut num);
-                    let mut den = String::new();
-                    write_loose(style, b, Level::LOOSEST, in_exp, &mut den);
-                    write_frac(out, &num, &den);
+                    out.push('{');
+                    write_loose(style, a, Level::LOOSEST, in_exp, out);
+                    out.push_str("} over {");
+                    write_loose(style, b, Level::LOOSEST, in_exp, out);
+                    out.push('}');
                 }
             }),
             Head::Neg => write_unary(style, children, in_exp, out, |style, u, out| {
@@ -178,12 +160,10 @@ fn write_bare(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) 
             Head::Call(name) => write_call(style, name.as_str(), children, in_exp, out),
             Head::Opaque(name) => write_call(style, name, children, in_exp, out),
             Head::Vector => {
-                let mut inner = String::new();
                 // A list may hold conditions, so its items print at the loosest level, without
                 // parentheses.
-                write_items(style, children, " , ", Level::LOOSEST, in_exp, &mut inner);
                 out.push_str("left [ ");
-                out.push_str(&inner);
+                write_items(style, children, " , ", Level::LOOSEST, in_exp, out);
                 out.push_str(" right ]");
             }
             Head::Matrix => write_matrix(style, children, in_exp, out),
@@ -192,10 +172,7 @@ fn write_bare(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) 
             Head::Limit => write_limit(style, children, in_exp, out),
             Head::Sum => write_big_op(style, "sum", children, in_exp, out),
             Head::Product => write_big_op(style, "prod", children, in_exp, out),
-            Head::Taylor => {
-                out.push_str("\"taylor\"");
-                write_paren_args(style, children, in_exp, out);
-            }
+            Head::Taylor => write_call(style, "taylor", children, in_exp, out),
         },
     }
 }
@@ -324,21 +301,7 @@ fn write_product(style: &NumberStyle, factors: &[Expr], in_exp: bool, out: &mut 
 /// Appends a power base or factorial operand: parenthesised unless it is a name, a
 /// non-negative number or a function call.
 fn write_base(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) {
-    let bare = match expr {
-        Expr::Sym(_) => true,
-        // A negative number prints with a leading minus, so as a base it is parenthesised.
-        Expr::Int(_) => !is_negative_literal(expr),
-        Expr::Decimal(d) => d.exp10 < 0 && !is_negative_literal(expr),
-        // `a "mod" b` is not call-shaped, so it is parenthesised as a base; a transpose is
-        // call-shaped enough to stay bare as a factorial operand.
-        Expr::Node(Head::Fn(_) | Head::Call(_) | Head::Opaque(_) | Head::Transpose, _)
-            if !is_mod(expr) =>
-        {
-            true
-        }
-        Expr::Node(_, _) | Expr::Rational(_) => false,
-    };
-    if bare {
+    if base_is_bare(expr) {
         write_bare(style, expr, in_exp, out);
     } else {
         write_wrapped(style, expr, in_exp, out);
@@ -366,26 +329,10 @@ fn write_power_base(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut St
     }
 }
 
-/// Appends a name: one letter as is, an all-digit part as is, a Greek name as its Unicode
-/// letter (`omicron` as `ο`), `inf` as `infinity`, `zoo` as `+- infinity`, `nan` as `"?"`,
-/// a constant with a letter ([`constant_letter`]) as that letter, any other multi-character
-/// part quoted (`"mass"`); each `_` opens a `_{…}` that the next part is printed into,
-/// closed after the last part — in a loop, so a name with very many subscripts does not
-/// recurse once per `_`.
-fn write_name(name: &str, out: &mut String) {
-    let mut parts = name.split('_').peekable();
-    while let Some(part) = parts.next() {
-        write_name_part(part, out);
-        if parts.peek().is_some() {
-            out.push_str("_{");
-        }
-    }
-    for _ in 0..name.matches('_').count() {
-        out.push('}');
-    }
-}
-
-/// Appends one `_`-free part of a name.
+/// Appends one `_`-free part of a name: one letter as is, an all-digit part as is, a Greek
+/// name as its Unicode letter (`omicron` as `ο`), `inf` as `infinity`, `zoo` as
+/// `+- infinity`, `nan` as `"?"`, a constant with a letter ([`constant_letter`]) as that
+/// letter, any other multi-character part quoted (`"mass"`).
 fn write_name_part(part: &str, out: &mut String) {
     let mut chars = part.chars();
     if let (Some(c), None) = (chars.next(), chars.next()) {
@@ -407,14 +354,6 @@ fn write_name_part(part: &str, out: &mut String) {
         out.push_str(part);
         out.push('"');
     }
-}
-
-/// The Unicode letter of a lowercase Greek name: `alpha` → `α`, `omicron` → `ο`, `pi` → `π`.
-fn greek_letter(part: &str) -> Option<char> {
-    GREEK_LETTERS
-        .iter()
-        .find(|(_, name)| *name == part)
-        .map(|(letter, _)| *letter)
 }
 
 /// Appends a built-in function application: a special form, a StarMath operator, or the
@@ -522,22 +461,11 @@ fn write_call_name(name: &str, out: &mut String) {
     }
 }
 
-/// Appends `{num} over {den}` from two printed parts.
-fn write_frac(out: &mut String, num: &str, den: &str) {
-    out.push('{');
-    out.push_str(num);
-    out.push_str("} over {");
-    out.push_str(den);
-    out.push('}');
-}
-
 /// Appends `args` at sum level, separated by ` , `, inside the call's own parentheses
 /// ` left ( … right )`.
 fn write_paren_args(style: &NumberStyle, args: &[Expr], in_exp: bool, out: &mut String) {
-    let mut inner = String::new();
-    write_items(style, args, " , ", Level::Sum, in_exp, &mut inner);
     out.push_str(" left ( ");
-    out.push_str(&inner);
+    write_items(style, args, " , ", Level::Sum, in_exp, out);
     out.push_str(" right )");
 }
 
@@ -558,21 +486,21 @@ fn write_items(
     }
 }
 
-/// Appends `solve(eq, unknowns)`: the quoted `"solve"` then the arguments inside the call's
-/// parentheses — the equation (child 0) at the loosest level, so it prints without
+/// Appends `solve(eq, unknowns)`: the quoted [`SOLVE_FUNCTION`] then the arguments inside the
+/// call's parentheses — the equation (child 0) at the loosest level, so it prints without
 /// parentheses, the unknowns at sum level like any other arguments.
 fn write_solve(style: &NumberStyle, args: &[Expr], in_exp: bool, out: &mut String) {
-    out.push_str("\"solve\"");
-    let mut inner = String::new();
-    if let Some((eq, rest)) = args.split_first() {
-        write_loose(style, eq, Level::LOOSEST, in_exp, &mut inner);
-        if !rest.is_empty() {
-            inner.push_str(" , ");
-        }
-        write_items(style, rest, " , ", Level::Sum, in_exp, &mut inner);
-    }
+    out.push('"');
+    out.push_str(SOLVE_FUNCTION);
+    out.push('"');
     out.push_str(" left ( ");
-    out.push_str(&inner);
+    for (i, arg) in args.iter().enumerate() {
+        if i > 0 {
+            out.push_str(" , ");
+        }
+        let min = if i == 0 { Level::LOOSEST } else { Level::Sum };
+        write_loose(style, arg, min, in_exp, out);
+    }
     out.push_str(" right )");
 }
 
@@ -682,29 +610,24 @@ fn write_integral(style: &NumberStyle, children: &[Expr], in_exp: bool, out: &mu
 fn write_limit(style: &NumberStyle, children: &[Expr], in_exp: bool, out: &mut String) {
     match children {
         [f, x, p] | [f, x, p, _] => {
-            let mut point = String::new();
-            write_loose(style, p, Level::LOOSEST, in_exp, &mut point);
-            if let Some(dir) = children.get(3)
-                && let Expr::Sym(name) = dir
-            {
-                let superscript = match name.as_str() {
-                    "left" => Some("\"-\""),
-                    "right" => Some("\"+\""),
-                    _ => None,
-                };
-                if let Some(superscript) = superscript {
-                    let mut sided = String::from("{");
-                    sided.push_str(&point);
-                    sided.push_str("}^{");
-                    sided.push_str(superscript);
-                    sided.push('}');
-                    point = sided;
-                }
-            }
+            let superscript = match children.get(3) {
+                Some(Expr::Sym(name)) if name.as_str() == "left" => Some("\"-\""),
+                Some(Expr::Sym(name)) if name.as_str() == "right" => Some("\"+\""),
+                _ => None,
+            };
             out.push_str("lim from{");
             write_variable(style, x, in_exp, out);
             out.push_str(" toward ");
-            out.push_str(&point);
+            match superscript {
+                Some(superscript) => {
+                    out.push('{');
+                    write_loose(style, p, Level::LOOSEST, in_exp, out);
+                    out.push_str("}^{");
+                    out.push_str(superscript);
+                    out.push('}');
+                }
+                None => write_loose(style, p, Level::LOOSEST, in_exp, out),
+            }
             out.push_str("} {");
             write_loose(style, f, Level::Product, in_exp, out);
             out.push('}');
@@ -737,7 +660,7 @@ fn write_big_op(style: &NumberStyle, op: &str, children: &[Expr], in_exp: bool, 
 /// other symbol, anything else at the loosest level.
 fn write_variable(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) {
     match expr {
-        Expr::Sym(name) => write_name(name.as_str(), out),
+        Expr::Sym(name) => write_subscripted(name.as_str(), out, write_name_part),
         _ => write_loose(style, expr, Level::LOOSEST, in_exp, out),
     }
 }
@@ -828,10 +751,8 @@ fn starmath_operator(name: &str) -> Option<&'static str> {
 /// Fallback for a node whose arity is not the normal one (never reached for normal-form
 /// trees): the children at atom level in parentheses.
 fn write_list(style: &NumberStyle, children: &[Expr], in_exp: bool, out: &mut String) {
-    let mut inner = String::new();
-    write_items(style, children, " , ", Level::Atom, in_exp, &mut inner);
     out.push_str("left ( ");
-    out.push_str(&inner);
+    write_items(style, children, " , ", Level::Atom, in_exp, out);
     out.push_str(" right )");
 }
 

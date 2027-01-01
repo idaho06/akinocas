@@ -3,7 +3,9 @@
 use std::borrow::Cow;
 
 use crate::ast::{Decimal, Expr, Head};
-use crate::names::{CONSTANTS, DECLARATION_RANGE, GREEK_NAMES, constant_letter, is_angle_unit};
+use crate::names::{
+    CONSTANTS, DECLARATION_RANGE, GREEK_LETTERS, GREEK_NAMES, constant_letter, is_angle_unit,
+};
 use crate::radix::MAX_POSITIONAL_EXP10;
 use num_bigint::{BigInt, Sign};
 
@@ -35,9 +37,9 @@ impl Level {
     pub(crate) const LOOSEST: Level = Level::Or;
 }
 
-/// The level at which `expr` binds on its own in the printers. A printer with extra forms at
-/// a tighter level than here — the scientific decimals and the `mod` quotient the LaTeX,
-/// MathML and StarMath printers print — overrides this.
+/// The level at which `expr` binds on its own. The canonical printer uses it directly; the
+/// LaTeX, MathML and StarMath printers print extra forms at a tighter level — scientific
+/// decimals and the `mod` quotient — and use [`typeset_level_of`] instead.
 pub(crate) fn level_of(expr: &Expr) -> Level {
     match expr {
         // A negative literal prints with a leading minus, so it binds like a `Neg`.
@@ -74,8 +76,25 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
     }
 }
 
+/// Whether `expr` is the built-in `mod(a, b)`.
+pub(crate) fn is_mod(expr: &Expr) -> bool {
+    matches!(expr, Expr::Node(Head::Fn(name), children) if name.as_str() == "mod" && children.len() == 2)
+}
+
+/// The level at which `expr` binds on its own in the LaTeX, MathML and StarMath printers:
+/// [`level_of`], except that a scientific decimal (`25 · 10²`) and the `mod` quotient bind
+/// like a product. A decimal with a negative mantissa keeps the `Neg` level [`level_of`]
+/// gives it.
+pub(crate) fn typeset_level_of(expr: &Expr) -> Level {
+    match expr {
+        Expr::Decimal(d) if d.exp10 >= 0 && !is_negative_literal(expr) => Level::Product,
+        _ if is_mod(expr) => Level::Product,
+        _ => level_of(expr),
+    }
+}
+
 /// The postfix mark a mark operator prints — `!` for the factorial, `!!` for the double
-/// factorial — the same text in all three printers, so one shared mapping.
+/// factorial — the same text in the canonical and LaTeX printers, so one shared mapping.
 pub(crate) fn mark_op(head: &Head) -> &'static str {
     match head {
         Head::Factorial => "!",
@@ -136,10 +155,29 @@ pub(crate) fn abs_literal(expr: &Expr) -> Option<Expr> {
     })
 }
 
+/// Whether a power base or factorial operand prints without parentheses: a name, a
+/// non-negative integer, a non-negative point decimal, or a call that is not `mod` — the
+/// transpose included, like the one-argument functions.
+pub(crate) fn base_is_bare(expr: &Expr) -> bool {
+    match expr {
+        Expr::Sym(_) => true,
+        // A negative number prints with a leading minus, so as a base it is parenthesised.
+        Expr::Int(_) => !is_negative_literal(expr),
+        Expr::Decimal(d) => d.exp10 < 0 && !is_negative_literal(expr),
+        // `mod(a, b)` prints as an infix quotient, not call-shaped, so as a base it is
+        // parenthesised; a transpose is call-shaped enough to stay bare.
+        Expr::Node(Head::Fn(_) | Head::Call(_) | Head::Opaque(_) | Head::Transpose, _) => {
+            !is_mod(expr)
+        }
+        Expr::Node(_, _) | Expr::Rational(_) => false,
+    }
+}
+
 /// Whether the printed text of `expr` starts with a minus sign: a `Neg` node, a negative
 /// numeric literal, a `Mul` or `Add` whose first child does, or a `Div` whose numerator
 /// does — unless `fractions_delimit`, for the printers whose fractions delimit themselves
-/// (LaTeX `\frac{…}{…}`, MathML `<mfrac>`), where a quotient never starts with a sign.
+/// (LaTeX `\frac{…}{…}`, MathML `<mfrac>`, StarMath `{a} over {b}`), where a quotient never
+/// starts with a sign.
 pub(crate) fn leading_minus(expr: &Expr, fractions_delimit: bool) -> bool {
     match expr {
         Expr::Node(Head::Neg, _) => true,
@@ -227,15 +265,45 @@ fn shows_as_word(name: &str) -> bool {
 }
 
 /// Whether the separator between two adjacent factors of a `Mul` is a visible multiplication
-/// sign — `<mo>·</mo>` in MathML, ` \cdot ` in LaTeX, so two word names do not read
-/// as one name — when both factors are name factors (see [`name_factor_name`]) and at least one of the
-/// two names shows as more than one letter (see [`shows_as_word`]). Single letters keep the
-/// invisible times (`x y`), a Greek name shows as one letter (`α x`), and a number before a name
-/// keeps no sign (`2 mass`).
+/// sign — `<mo>·</mo>` in MathML, ` \cdot ` in LaTeX, ` cdot ` in StarMath, so two word names do
+/// not read as one name — when both factors are name factors (see [`name_factor_name`]) and at
+/// least one of the two names shows as more than one letter (see [`shows_as_word`]). Single
+/// letters keep the invisible times (`x y`), a Greek name shows as one letter (`α x`), and a
+/// number before a name keeps no sign (`2 mass`).
 pub(crate) fn word_product_dot(prev: &Expr, next: &Expr) -> bool {
     match (name_factor_name(prev), name_factor_name(next)) {
         (Some(a), Some(b)) => shows_as_word(a) || shows_as_word(b),
         _ => false,
+    }
+}
+
+/// The Unicode letter of a lowercase Greek name: `alpha` → `α`, `omicron` → `ο`, `pi` → `π`.
+pub(crate) fn greek_letter(part: &str) -> Option<char> {
+    GREEK_LETTERS
+        .iter()
+        .find(|(_, name)| *name == part)
+        .map(|(letter, _)| *letter)
+}
+
+/// Appends a name's `_`-separated parts to `out`, each through `write_part`: every `_` opens a
+/// `_{` that the next part prints into, and the braces close after the last part — in a loop,
+/// so a name with very many subscripts does not recurse once per `_`.
+pub(crate) fn write_subscripted(
+    name: &str,
+    out: &mut String,
+    mut write_part: impl FnMut(&str, &mut String),
+) {
+    let mut parts = name.split('_').peekable();
+    let mut opened = 0;
+    while let Some(part) = parts.next() {
+        write_part(part, out);
+        if parts.peek().is_some() {
+            out.push_str("_{");
+            opened += 1;
+        }
+    }
+    for _ in 0..opened {
+        out.push('}');
     }
 }
 
@@ -335,9 +403,10 @@ pub(crate) fn is_frac(expr: &Expr) -> bool {
 }
 
 /// Whether the separator before `factor` in a `Mul` is a visible multiplication sign —
-/// `<mo>·</mo>` in MathML, ` \cdot ` in LaTeX — rather than an invisible one: before a `Neg`,
-/// before a factor that prints starting with a digit (`numeric`), before a fraction that
-/// directly follows a numeric factor, and between two word names (see [`word_product_dot`]).
+/// `<mo>·</mo>` in MathML, ` \cdot ` in LaTeX, ` cdot ` in StarMath — rather than an invisible
+/// one: before a `Neg`, before a factor that prints starting with a digit (`numeric`), before a
+/// fraction that directly follows a numeric factor, and between two word names (see
+/// [`word_product_dot`]).
 pub(crate) fn product_needs_dot(
     prev: &Expr,
     factor: &Expr,
