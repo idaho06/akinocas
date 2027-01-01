@@ -44,7 +44,8 @@ use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 /// was; a definite integral symplex refuses may instead get the `F(b) - F(a)` fallback answer
 /// (see [`fallback`]), which pushes [`FALLBACK_WARNING`] to `warnings`. A binder holding a
 /// `piecewise` with an undefined condition stays exactly as typed (see [`super::piecewise`]).
-/// `nested` says that the node is below a binder. A `piecewise` call drops the unreachable cases of a `piecewise` call in its default value
+/// `nested` says that the node is an operand of a larger expression rather than the answer itself.
+/// A `piecewise` call drops the unreachable cases of a `piecewise` call in its default value
 /// (see [`super::piecewise::collapse_repeated_default`]).
 pub(crate) fn eval(
     expr: Expr,
@@ -228,7 +229,7 @@ fn order_above_cap() -> EngineError {
 /// [`anchor_at_one`]). A definite integral runs the single attempt of [`attempt_definite`], on
 /// the integrand and, unless that gave a value or proved divergence, on the simplified
 /// integrand when it differs: a value answers, with the condition under which it is defined
-/// (see [`where_defined`]; not when `nested` says the node is below a binder, where the condition
+/// (see [`where_defined`]; not when `nested` says the integral is an operand, where the condition
 /// would keep the outer operation from working on the value), a proven divergence is answered by the first of
 /// [`divergent_answer`] and [`classify`] that applies, and a refusal is answered by the first
 /// of these that applies, each skipping the rest: the constant-factor divergence warning (see

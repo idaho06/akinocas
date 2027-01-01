@@ -155,7 +155,7 @@ pub(crate) fn joined_options(warnings: impl IntoIterator<Item = Option<Text>>) -
     joined_warnings(&warnings.into_iter().flatten().collect::<Vec<_>>())
 }
 
-/// Walks `expr` bottom-up (children first; `nested` says that `expr` is below a binder), running on every node the calculus pass, then —
+/// Walks `expr` bottom-up (children first; `nested` says that `expr` is part of a larger one), running on every node the calculus pass, then —
 /// for a binder node — the integer evaluation of its value, then the matrix pass, then the
 /// integer pass. The calculus pass collects its warnings in `warnings`. A sum/product whose
 /// body holds a generic matrix call over the index is decided before the walk descends into
@@ -173,9 +173,11 @@ fn walk(
     let Expr::Node(head, children) = expr else {
         return Ok(expr.clone());
     };
+    // The cases of a `piecewise` call stand where the call stands; any other child is an operand.
+    let operand = nested || !super::piecewise::is_piecewise_head(head);
     let children = children
         .iter()
-        .map(|child| walk(child, nested || head.is_binder(), settings, warnings))
+        .map(|child| walk(child, operand, settings, warnings))
         .collect::<Result<Vec<_>, _>>()?;
     let walked = Expr::Node(head.clone(), children);
     if let Some(decided) = super::calculus::waiting_binder(expr, &walked, settings, warnings)? {

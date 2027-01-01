@@ -76,7 +76,8 @@ use acas_i18n::Text;
 /// warnings there. Scalar parts keep their form: nothing is simplified, since cancelling a
 /// factor changes the solutions of an equation. A sum/product whose body holds a generic matrix
 /// call over the index is decided before the walk descends into the body, which would evaluate
-/// the call once for general index values (see [`calculus::index_call`]).
+/// the call once for general index values (see [`calculus::index_call`]). The calculus pass
+/// takes every node here as an operand, not as the answer (see [`calculus::eval`]).
 pub(crate) fn evaluate_operands(
     expr: &Expr,
     settings: &EvalSettings,
@@ -85,44 +86,41 @@ pub(crate) fn evaluate_operands(
     fn go(
         expr: &Expr,
         settings: &EvalSettings,
-        nested: bool,
         calculus: &mut Option<&mut Vec<Text>>,
     ) -> Result<Expr, EngineError> {
         if let Some(decided) = calculus::index_call(expr, settings) {
-            return decide(expr, decided, nested, settings, calculus);
+            return decide(expr, decided, settings, calculus);
         }
         let Expr::Node(head, children) = expr else {
             return Ok(expr.clone());
         };
         let children = children
             .iter()
-            .map(|child| go(child, settings, nested || head.is_binder(), calculus))
+            .map(|child| go(child, settings, calculus))
             .collect::<Result<Vec<_>, _>>()?;
         let walked = Expr::Node(head.clone(), children);
         let mut unused = Vec::new();
         let warnings = calculus.as_deref_mut().unwrap_or(&mut unused);
         match calculus::waiting_binder(expr, &walked, settings, warnings)? {
-            Some(decided) => decide(expr, decided, nested, settings, calculus),
-            None => passes(walked, nested, settings, calculus),
+            Some(decided) => decide(expr, decided, settings, calculus),
+            None => passes(walked, settings, calculus),
         }
     }
 
     fn decide(
         expr: &Expr,
         decided: calculus::IndexCall,
-        nested: bool,
         settings: &EvalSettings,
         calculus: &mut Option<&mut Vec<Text>>,
     ) -> Result<Expr, EngineError> {
-        match decided.combine(|term| go(term, settings, true, calculus))? {
-            Some(combined) => passes(combined, nested, settings, calculus),
+        match decided.combine(|term| go(term, settings, calculus))? {
+            Some(combined) => passes(combined, settings, calculus),
             None => Ok(expr.clone()),
         }
     }
 
     fn passes(
         node: Expr,
-        nested: bool,
         settings: &EvalSettings,
         calculus: &mut Option<&mut Vec<Text>>,
     ) -> Result<Expr, EngineError> {
@@ -131,13 +129,13 @@ pub(crate) fn evaluate_operands(
             return Ok(node);
         };
         let node = match calculus.as_deref_mut() {
-            Some(warnings) => calculus::eval(node, nested, settings, warnings)?,
+            Some(warnings) => calculus::eval(node, true, settings, warnings)?,
             None => node,
         };
         matrix::eval(node, settings)
     }
 
-    go(expr, settings, false, &mut calculus)
+    go(expr, settings, &mut calculus)
 }
 
 /// The paired entries of two vectors of one length, or the paired cells, row by row, of two
