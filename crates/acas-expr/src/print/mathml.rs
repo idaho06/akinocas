@@ -2,13 +2,13 @@
 //! in `acas-render`, with the selected subexpression highlighted by `mathbackground`.
 
 use super::{
-    IntervalPrint, Level, SumTerm, abs_literal, base_is_bare, declaration_parts, domain_letter,
-    factor_level, greek_letter, interval_print, is_frac, is_int_one, is_trailing_deg,
+    IntervalPrint, Level, NamePart, SumTerm, abs_literal, base_is_bare, declaration_parts,
+    domain_letter, factor_level, interval_print, is_frac, is_int_one, is_trailing_deg,
     leading_minus, piecewise_cases, product_needs_dot, sum_term, typeset_level_of,
     write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
-use crate::names::{constant_letter, is_piecewise_function, is_solve_function};
+use crate::names::{is_piecewise_function, is_solve_function};
 use crate::radix::{NumberStyle, RADIX_TEN, decimal_in_base, written_integer};
 
 /// Colours of printed math. Kept free of any GUI type so this crate stays egui-free.
@@ -611,24 +611,15 @@ impl Printer<'_> {
     /// as `<mi>`, `inf` as ∞, `zoo` as ±∞ in a row, `nan` as `?`, anything else escaped
     /// in `<mi>`.
     fn write_name_part(&mut self, part: &str) {
-        if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
-            self.token("mn", part);
-        } else if part.chars().count() == 1 {
-            self.token("mi", part);
-        } else if part == "inf" {
-            self.out.push_str("<mi>∞</mi>");
-        } else if part == "zoo" {
-            self.out.push_str("<mrow><mo>±</mo><mi>∞</mi></mrow>");
-        } else if part == "nan" {
-            self.out.push_str("<mi>?</mi>");
-        } else if let Some(letter) = constant_letter(part) {
-            self.token("mi", letter.encode_utf8(&mut [0; 4]));
-        } else if let Some(letter) = greek_letter(part) {
-            self.out.push_str("<mi>");
-            self.out.push(letter);
-            self.out.push_str("</mi>");
-        } else {
-            self.token("mi", part);
+        match NamePart::of(part) {
+            NamePart::Digits(digits) => self.token("mn", digits),
+            NamePart::Letter(text) | NamePart::Word(text) => self.token("mi", text),
+            NamePart::Infinity => self.out.push_str("<mi>∞</mi>"),
+            NamePart::ComplexInfinity => self.out.push_str("<mrow><mo>±</mo><mi>∞</mi></mrow>"),
+            NamePart::Undefined => self.out.push_str("<mi>?</mi>"),
+            NamePart::Constant(letter) | NamePart::Greek { letter, .. } => {
+                self.token("mi", letter.encode_utf8(&mut [0; 4]));
+            }
         }
     }
 

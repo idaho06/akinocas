@@ -3,9 +3,7 @@
 use std::borrow::Cow;
 
 use crate::ast::{Decimal, Expr, Head};
-use crate::names::{
-    CONSTANTS, DECLARATION_RANGE, GREEK_LETTERS, GREEK_NAMES, constant_letter, is_angle_unit,
-};
+use crate::names::{CONSTANTS, DECLARATION_RANGE, GREEK_LETTERS, constant_letter, is_angle_unit};
 use crate::radix::MAX_POSITIONAL_EXP10;
 use num_bigint::{BigInt, Sign};
 
@@ -261,7 +259,10 @@ pub(crate) fn is_trailing_deg(factors: &[Expr], i: usize) -> bool {
 /// shows as the one letter `α`.
 fn shows_as_word(name: &str) -> bool {
     let base = name.split('_').next().unwrap_or(name);
-    base.chars().count() > 1 && !GREEK_NAMES.contains(&base) && constant_letter(base).is_none()
+    matches!(
+        NamePart::of(base),
+        NamePart::Word(_) | NamePart::Infinity | NamePart::ComplexInfinity | NamePart::Undefined
+    )
 }
 
 /// Whether the separator between two adjacent factors of a `Mul` is a visible multiplication
@@ -277,12 +278,55 @@ pub(crate) fn word_product_dot(prev: &Expr, next: &Expr) -> bool {
     }
 }
 
-/// The Unicode letter of a lowercase Greek name: `alpha` → `α`, `omicron` → `ο`, `pi` → `π`.
-pub(crate) fn greek_letter(part: &str) -> Option<char> {
-    GREEK_LETTERS
-        .iter()
-        .find(|(_, name)| *name == part)
-        .map(|(letter, _)| *letter)
+/// What one `_`-free part of a name is to the typeset printers, which differ only in how they
+/// write each kind.
+pub(crate) enum NamePart<'a> {
+    /// A run of digits, as in the subscript of `x_12`.
+    Digits(&'a str),
+    /// A single character.
+    Letter(&'a str),
+    /// `inf`.
+    Infinity,
+    /// `zoo`, the undirected infinity.
+    ComplexInfinity,
+    /// `nan`.
+    Undefined,
+    /// A constant of a longer name that shows as one letter ([`constant_letter`]).
+    Constant(char),
+    /// A lowercase Greek name, such as `alpha`.
+    Greek {
+        /// The spelled-out name.
+        name: &'a str,
+        /// Its Unicode letter.
+        letter: char,
+    },
+    /// Any other name, shown as a word.
+    Word(&'a str),
+}
+
+impl<'a> NamePart<'a> {
+    /// The kind of `part`.
+    pub(crate) fn of(part: &'a str) -> Self {
+        if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
+            return Self::Digits(part);
+        }
+        if part.chars().count() == 1 {
+            return Self::Letter(part);
+        }
+        match part {
+            "inf" => return Self::Infinity,
+            "zoo" => return Self::ComplexInfinity,
+            "nan" => return Self::Undefined,
+            _ => {}
+        }
+        if let Some(letter) = constant_letter(part) {
+            return Self::Constant(letter);
+        }
+        match GREEK_LETTERS.iter().find(|(_, name)| *name == part) {
+            Some(&(letter, _)) => Self::Greek { name: part, letter },
+            None => Self::Word(part),
+        }
+    }
 }
 
 /// Appends a name's `_`-separated parts to `out`, each through `write_part`: every `_` opens a

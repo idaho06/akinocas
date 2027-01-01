@@ -4,12 +4,12 @@
 //! [`print_starmath`] is the same in base 10.
 
 use super::{
-    IntervalPrint, Level, SumTerm, base_is_bare, declaration_parts, factor_level, greek_letter,
+    IntervalPrint, Level, NamePart, SumTerm, base_is_bare, declaration_parts, factor_level,
     interval_print, is_frac, is_int_one, is_mod, is_trailing_deg, leading_minus, piecewise_cases,
     product_needs_dot, sum_term, typeset_level_of, write_decimal_point, write_subscripted,
 };
 use crate::ast::{Decimal, Expr, Head};
-use crate::names::{SOLVE_FUNCTION, constant_letter, is_piecewise_function, is_solve_function};
+use crate::names::{SOLVE_FUNCTION, is_piecewise_function, is_solve_function};
 use crate::radix::{NumberStyle, RADIX_TEN, decimal_in_base, written_integer};
 use num_bigint::BigInt;
 
@@ -334,25 +334,17 @@ fn write_power_base(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut St
 /// `+- infinity`, `nan` as `"?"`, a constant with a letter ([`constant_letter`]) as that
 /// letter, any other multi-character part quoted (`"mass"`).
 fn write_name_part(part: &str, out: &mut String) {
-    let mut chars = part.chars();
-    if let (Some(c), None) = (chars.next(), chars.next()) {
-        out.push(c);
-    } else if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
-        out.push_str(part);
-    } else if part == "inf" {
-        out.push_str("infinity");
-    } else if part == "zoo" {
-        out.push_str("+- infinity");
-    } else if part == "nan" {
-        out.push_str("\"?\"");
-    } else if let Some(letter) = constant_letter(part) {
-        out.push(letter);
-    } else if let Some(letter) = greek_letter(part) {
-        out.push(letter);
-    } else {
-        out.push('"');
-        out.push_str(part);
-        out.push('"');
+    match NamePart::of(part) {
+        NamePart::Digits(text) | NamePart::Letter(text) => out.push_str(text),
+        NamePart::Infinity => out.push_str("infinity"),
+        NamePart::ComplexInfinity => out.push_str("+- infinity"),
+        NamePart::Undefined => out.push_str("\"?\""),
+        NamePart::Constant(letter) | NamePart::Greek { letter, .. } => out.push(letter),
+        NamePart::Word(word) => {
+            out.push('"');
+            out.push_str(word);
+            out.push('"');
+        }
     }
 }
 

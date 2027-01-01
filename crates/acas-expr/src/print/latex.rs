@@ -3,14 +3,13 @@
 //! [`print_latex`] is the same in base 10.
 
 use super::{
-    IntervalPrint, Level, SumTerm, base_is_bare, declaration_parts, factor_level, interval_print,
-    is_frac, is_int_one, is_sym, is_trailing_deg, leading_minus, mark_op, piecewise_cases,
-    product_needs_dot, sum_term, typeset_level_of, write_decimal_point, write_subscripted,
+    IntervalPrint, Level, NamePart, SumTerm, base_is_bare, declaration_parts, factor_level,
+    interval_print, is_frac, is_int_one, is_sym, is_trailing_deg, leading_minus, mark_op,
+    piecewise_cases, product_needs_dot, sum_term, typeset_level_of, write_decimal_point,
+    write_subscripted,
 };
 use crate::ast::{Decimal, Expr, Head};
-use crate::names::{
-    EULER_GAMMA, GREEK_NAMES, constant_letter, is_piecewise_function, is_solve_function,
-};
+use crate::names::{is_piecewise_function, is_solve_function};
 use crate::radix::{NumberStyle, RADIX_TEN, decimal_in_base, written_integer};
 
 /// Prints `expr` as math-mode LaTeX in base 10. Needs no package beyond `amsmath`.
@@ -356,30 +355,27 @@ fn write_power_base(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut St
 /// (`omicron` as `o`), `inf` as `\infty`, `zoo` as `\pm\infty`, `nan` as `?`, other
 /// multi-letter names as `\mathrm{…}`.
 fn write_name_part(part: &str, out: &mut String) {
-    let mut chars = part.chars();
-    if let (Some(c), None) = (chars.next(), chars.next()) {
-        out.push(c);
-    } else if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
-        out.push_str(part);
-    } else if part == "omicron" {
-        out.push('o');
-    } else if part == EULER_GAMMA {
-        out.push_str("\\gamma");
-    } else if let Some(letter) = constant_letter(part) {
-        out.push(letter);
-    } else if part == "inf" {
-        out.push_str("\\infty");
-    } else if part == "zoo" {
-        out.push_str("\\pm\\infty");
-    } else if part == "nan" {
-        out.push('?');
-    } else if GREEK_NAMES.contains(&part) {
-        out.push('\\');
-        out.push_str(part);
-    } else {
-        out.push_str("\\mathrm{");
-        out.push_str(part);
-        out.push('}');
+    match NamePart::of(part) {
+        NamePart::Digits(text) | NamePart::Letter(text) => out.push_str(text),
+        NamePart::Infinity => out.push_str("\\infty"),
+        NamePart::ComplexInfinity => out.push_str("\\pm\\infty"),
+        NamePart::Undefined => out.push('?'),
+        // Euler's constant is the command, as the variable `gamma` is.
+        NamePart::Constant('γ') => out.push_str("\\gamma"),
+        NamePart::Constant(letter) => out.push(letter),
+        // LaTeX has no `\omicron`.
+        NamePart::Greek {
+            name: "omicron", ..
+        } => out.push('o'),
+        NamePart::Greek { name, .. } => {
+            out.push('\\');
+            out.push_str(name);
+        }
+        NamePart::Word(word) => {
+            out.push_str("\\mathrm{");
+            out.push_str(word);
+            out.push('}');
+        }
     }
 }
 
@@ -476,9 +472,8 @@ fn write_call(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out:
     let mut is_base = true;
     write_subscripted(name, out, |part, out| {
         // A word as a function name is an operator, where a word as a symbol is `\mathrm`.
-        let operator = std::mem::take(&mut is_base)
-            && part.chars().count() > 1
-            && !GREEK_NAMES.contains(&part);
+        let operator =
+            std::mem::take(&mut is_base) && matches!(NamePart::of(part), NamePart::Word(_));
         if operator {
             write_operatorname(part, out);
         } else {
