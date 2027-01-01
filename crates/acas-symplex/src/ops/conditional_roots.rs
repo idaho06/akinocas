@@ -38,17 +38,12 @@ struct Member {
 }
 
 /// The conditional roots of `equation_ex = 0` in `var`, answered like the plain roots are
-/// (see [`super::solve::solve_equation`]): `Some` of the response when the set `solve_as_set`
-/// gives has an accepted shape (see [`members`]), `None` when it does not, so the caller echoes
-/// the equation instead; when declaring its letters positive would solve it (see
-/// [`solved_with_positive`]), the echo carries the advice to declare signs. A condition that mentions the unknown means not solved, as does a root
-/// that is not `readable`. A condition holding a call of `re`, `im` or `phase` cannot be read:
-/// the equation echoes back with the advice to declare signs, or is not solved when every
-/// letter it names has a declared sign (see [`unreadable_echo`]). Every other condition is
-/// presented, tidied (see [`tidy`]) and decided by Check (see [`check::decide`]): proved true,
-/// the root is plain; proved false, it is left out. The kept roots go through
-/// [`declared_answer`], so the declared range of the unknown and the "holds only where"
-/// warnings apply as they do to plain roots.
+/// (see [`super::solve::solve_equation`]): `Some` of the response when the equation is solved,
+/// `None` when it is not, so the caller echoes the equation instead. The echo carries the
+/// advice to declare signs when declaring them would solve the equation (see
+/// [`solved_with_positive`]) or when a condition cannot be read (see [`unreadable_names`]);
+/// the solved roots go through [`declared_answer`], so the declared range of the unknown and
+/// the "holds only where" warnings apply as they do to plain roots.
 pub(crate) fn answer(
     equation_ex: &Ex,
     var: &Ex,
@@ -66,9 +61,11 @@ pub(crate) fn answer(
         }
         return signs_advice(&names, equation_ast, equation_ex, var).map(Some);
     };
-    match unreadable_echo(&members, unknown, equation_ast, equation_ex, var, settings)? {
+    match unreadable_names(&members, unknown, settings) {
         Unreadable::None => {}
-        Unreadable::Advise(response) => return Ok(Some(response)),
+        Unreadable::Advise(names) => {
+            return signs_advice(&names, equation_ast, equation_ex, var).map(Some);
+        }
         Unreadable::Unsolved => return Ok(None),
     }
     let pairs = decide_conditions(members, settings);
@@ -116,42 +113,39 @@ fn read_members(equation_ex: &Ex, var: &Ex, unknown: &str, ctx: &Context) -> Opt
 }
 
 /// What the conditions that cannot be read decide for the answer.
-enum Unreadable {
+enum Unreadable<'a> {
     /// No condition holds an unreadable call: the conditions are decided and the roots
     /// answered.
     None,
     /// A condition holds one and names a letter whose sign the request does not declare: the
-    /// equation echoes with the advice to declare signs.
-    Advise(EngineResponse),
+    /// equation echoes with the advice to declare the signs of these letters.
+    Advise(Vec<&'a str>),
     /// A condition holds one but every letter it names has a declared sign, so the advice
     /// would name no letter: the equation is not solved.
     Unsolved,
 }
 
-/// The echo for the conditions that cannot be read (see [`Unreadable`]): a condition holding a
-/// call of `re`, `im` or `phase` cannot be read, so the equation echoes back with the advice to
-/// declare signs, naming the letters the request declares no sign for.
-fn unreadable_echo(
-    members: &[Member],
+/// What the conditions that cannot be read decide (see [`Unreadable`]): a condition holding a
+/// call of `re`, `im` or `phase` cannot be read, so the answer advises declaring the signs of
+/// the letters the request declares no sign for.
+fn unreadable_names<'a>(
+    members: &'a [Member],
     unknown: &str,
-    equation_ast: &Equation<'_>,
-    equation_ex: &Ex,
-    var: &Ex,
     settings: &EvalSettings,
-) -> Result<Unreadable, EngineError> {
+) -> Unreadable<'a> {
     let unreadable: Vec<&Expr> = members
         .iter()
         .filter_map(|member| member.condition.as_ref())
         .filter(|condition| holds_complex_part_call(condition))
         .collect();
     if unreadable.is_empty() {
-        return Ok(Unreadable::None);
+        return Unreadable::None;
     }
     let names = undeclared_letters(unreadable, unknown, settings);
     if names.is_empty() {
-        return Ok(Unreadable::Unsolved);
+        return Unreadable::Unsolved;
     }
-    signs_advice(&names, equation_ast, equation_ex, var).map(Unreadable::Advise)
+    Unreadable::Advise(names)
 }
 
 /// The free letters of `exprs`, the unknown left out, that the request does not give a sign or a

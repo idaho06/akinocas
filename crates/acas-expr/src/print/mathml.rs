@@ -686,6 +686,26 @@ impl Printer<'_> {
         }
     }
 
+    /// Appends a letter with a subscript and one parenthesised argument — the shape the
+    /// two-argument `BesselJ` and a `LambertW` branch print as, kept in one place so the two
+    /// arms cannot drift apart. `sub` and `arg` carry their positions in the call's arguments,
+    /// which [`Printer::write_child`] pushes onto the path.
+    fn write_indexed(
+        &mut self,
+        letter: &str,
+        sub: (usize, &Expr),
+        arg: (usize, &Expr),
+        in_exp: bool,
+    ) {
+        self.out.push_str("<mrow><msub>");
+        self.token("mi", letter);
+        self.write_child(sub.0, sub.1, Level::LOOSEST, in_exp);
+        self.out
+            .push_str("</msub><mo>&#x2061;</mo><mrow><mo>(</mo>");
+        self.write_child(arg.0, arg.1, Level::Sum, in_exp);
+        self.out.push_str("<mo>)</mo></mrow></mrow>");
+    }
+
     /// Appends a built-in function application: a special form, or
     /// `<mi>name</mi><mo>&#x2061;</mo><mrow><mo>(</mo>args<mo>)</mo></mrow>`.
     fn write_fn(&mut self, name: &str, args: &[Expr], in_exp: bool) {
@@ -725,22 +745,8 @@ impl Printer<'_> {
                 self.write_child(1, k, Level::LOOSEST, in_exp);
                 self.out.push_str("</mfrac><mo>)</mo></mrow>");
             }
-            ("BesselJ", [n, z]) => {
-                self.out.push_str("<mrow><msub><mi>J</mi>");
-                self.write_child(0, n, Level::LOOSEST, in_exp);
-                self.out
-                    .push_str("</msub><mo>&#x2061;</mo><mrow><mo>(</mo>");
-                self.write_child(1, z, Level::Sum, in_exp);
-                self.out.push_str("<mo>)</mo></mrow></mrow>");
-            }
-            ("LambertW", [z, k]) => {
-                self.out.push_str("<mrow><msub><mi>W</mi>");
-                self.write_child(1, k, Level::LOOSEST, in_exp);
-                self.out
-                    .push_str("</msub><mo>&#x2061;</mo><mrow><mo>(</mo>");
-                self.write_child(0, z, Level::Sum, in_exp);
-                self.out.push_str("<mo>)</mo></mrow></mrow>");
-            }
+            ("BesselJ", [n, z]) => self.write_indexed("J", (0, n), (1, z), in_exp),
+            ("LambertW", [z, k]) => self.write_indexed("W", (1, k), (0, z), in_exp),
             ("gamma", [a]) => {
                 self.out
                     .push_str("<mrow><mi>Γ</mi><mo>&#x2061;</mo><mrow><mo>(</mo>");

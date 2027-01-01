@@ -467,18 +467,8 @@ fn write_fn(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out: &
             write_loose(style, k, Level::LOOSEST, in_exp, out);
             out.push('}');
         }
-        ("BesselJ", [n, z]) => {
-            out.push_str("J_{");
-            write_loose(style, n, Level::LOOSEST, in_exp, out);
-            out.push('}');
-            write_paren_args(style, std::slice::from_ref(z), in_exp, out);
-        }
-        ("LambertW", [z, k]) => {
-            out.push_str("W_{");
-            write_loose(style, k, Level::LOOSEST, in_exp, out);
-            out.push('}');
-            write_paren_args(style, std::slice::from_ref(z), in_exp, out);
-        }
+        ("BesselJ", [n, z]) => write_indexed(style, "J", n, z, in_exp, out),
+        ("LambertW", [z, k]) => write_indexed(style, "W", k, z, in_exp, out),
         ("gamma", [a]) => {
             out.push_str("\\Gamma");
             write_paren_args(style, std::slice::from_ref(a), in_exp, out);
@@ -507,6 +497,24 @@ fn write_fn(style: &NumberStyle, name: &str, args: &[Expr], in_exp: bool, out: &
             write_paren_args(style, args, in_exp, out);
         }
     }
+}
+
+/// Appends a letter with an index below it and one parenthesised argument — the shape the
+/// two-argument `BesselJ` and a `LambertW` branch print as (`J_{n}(z)`, `W_{k}(z)`), kept in
+/// one place so the two arms cannot drift apart.
+fn write_indexed(
+    style: &NumberStyle,
+    letter: &str,
+    index: &Expr,
+    arg: &Expr,
+    in_exp: bool,
+    out: &mut String,
+) {
+    out.push_str(letter);
+    out.push_str("_{");
+    write_loose(style, index, Level::LOOSEST, in_exp, out);
+    out.push('}');
+    write_paren_args(style, std::slice::from_ref(arg), in_exp, out);
 }
 
 /// Appends a user call or an opaque node: one letter as is, otherwise

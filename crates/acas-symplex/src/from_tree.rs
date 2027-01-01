@@ -17,7 +17,7 @@ use symplex::tree::ExprTree;
 
 use crate::ConvertError;
 use crate::present::flatten;
-use crate::to_tree::{BINOMIAL, BINOMIAL_HELD, PRODUCT_HELD, SUM_HELD};
+use crate::to_tree::{BESSELJ, BINOMIAL, BINOMIAL_HELD, LAMBERTW, PRODUCT_HELD, SUM_HELD};
 
 /// Converts a symplex tree to an expression.
 ///
@@ -255,10 +255,10 @@ fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
     }
     if let Some(head) = factorial_head(name) {
         Ok(node(head, kids(args)?))
-    } else if name == "besselj" && args.len() == 2 {
+    } else if name == BESSELJ && args.len() == 2 {
         // The engine's Bessel function of the first kind reads back as `BesselJ`.
         Ok(func("BesselJ", kids(args)?))
-    } else if name == "lambertw" && args.len() == 2 {
+    } else if name == LAMBERTW && args.len() == 2 {
         // A branch of the Lambert W function reads back as `LambertW`, like the principal one.
         Ok(func("LambertW", kids(args)?))
     } else if let Some(dir) = one_sided_limit(name)

@@ -48,6 +48,15 @@ pub(crate) const BINOMIAL: &str = "binomial";
 /// The name a user's call named [`BINOMIAL`] carries, one no input spells; see [`SUM_HELD`].
 pub(crate) const BINOMIAL_HELD: &str = "@binomial";
 
+/// The application name symplex gives the engine's `BesselJ` of two arguments;
+/// [`crate::from_tree`] reads an application of it back as `BesselJ`.
+pub(crate) const BESSELJ: &str = "besselj";
+
+/// The application name symplex gives a branch of the engine's `LambertW`;
+/// [`crate::from_tree`] reads an application of it back as `LambertW`, like the principal
+/// branch's own node.
+pub(crate) const LAMBERTW: &str = "lambertw";
+
 /// Converts an expression to a symplex tree.
 pub fn to_tree(expr: &Expr) -> Result<ExprTree, ConvertError> {
     to_tree_in(expr, &[])
@@ -346,13 +355,13 @@ fn fn_node(name: &Name, children: &[Expr], indices: &[&str]) -> Result<ExprTree,
         // The engine's Bessel function of the first kind is an application of `besselj`,
         // spelled `BesselJ` here.
         "BesselJ" if args.len() == 2 => Ok(ExprTree::Apply {
-            name: "besselj".to_owned(),
+            name: BESSELJ.to_owned(),
             args,
         }),
         // A branch of the Lambert W function is an application of `lambertw`, the principal one
         // a node of its own.
         "LambertW" if args.len() == 2 => Ok(ExprTree::Apply {
-            name: "lambertw".to_owned(),
+            name: LAMBERTW.to_owned(),
             args,
         }),
         // symplex rebuilds an application of this name as its binomial node, whose sums it
