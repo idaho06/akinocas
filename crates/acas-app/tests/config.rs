@@ -208,8 +208,9 @@ fn change_font_and_size(h: &mut App) {
         press(h, Key::Tab);
     }
     letter(h, '2');
-    // Past Theme, Language, Simplify before plotting, Evaluation order and Digits.
-    for _ in 0..5 {
+    // Past Theme, Language, Simplify before plotting, Evaluation order, the copy format and
+    // Digits.
+    for _ in 0..6 {
         press(h, Key::Tab);
     }
     type_text(h, "30");

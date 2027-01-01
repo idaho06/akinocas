@@ -307,12 +307,14 @@ impl<E: Engine + 'static> AkinoApp<E> {
         ctx.request_repaint();
     }
 
-    /// Whether a submenu value can be picked: a Session setting always; a demo or a library
+    /// Whether a submenu value can be picked: a Session setting always; a command when it can
+    /// run in the mode the menu returns to; a demo or a library
     /// topic only while no demo is active — the playback refuses a second start, and a demo's
     /// steps count on the entries it appends.
     fn value_enabled(&self, value: &MenuValue) -> bool {
         match value {
             MenuValue::Setting(_) => true,
+            MenuValue::Command(id) => self.registry.is_enabled(id, self.state.return_mode),
             MenuValue::Demo(_) | MenuValue::Library(_) => {
                 matches!(self.state.demo, DemoStatus::Inactive)
             }
@@ -435,7 +437,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// titles and item labels with their mnemonic letter underlined, every plain item with
     /// its command's active key as its shortcut text (the menu commands' keys are those of
     /// Home), the items greyed when their command is not available yet or cannot run in the
-    /// mode the menu returns to, the Session settings as submenus. Records each menu's
+    /// mode the menu returns to, the submenus with their values. Records each menu's
     /// [`MenuIds`], opens the requested menu and dispatches the picked item after the bar.
     pub(crate) fn menu_bar(&mut self, ui: &mut egui::Ui, menus: &[Menu]) {
         self.menu.ids.resize_with(menus.len(), MenuIds::default);
@@ -471,27 +473,30 @@ impl<E: Engine + 'static> AkinoApp<E> {
                                 .values
                                 .iter()
                                 .any(|(_, value)| self.value_enabled(value));
-                            let inner =
-                                ui.add_enabled_ui(enabled, |ui| {
-                                    SubMenuButton::new(mnemonic_job(&item.label, item.mnemonic, ui))
-                                        .ui(ui, |ui| {
-                                            let mut used = Vec::new();
-                                            for (label, value) in &item.values {
-                                                let letter = value_letter(label, &mut used);
-                                                if ui
-                                                    .add_enabled(
-                                                        self.value_enabled(value),
-                                                        egui::Button::new(mnemonic_job(
-                                                            label, letter, ui,
-                                                        )),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    picked = Some(value.action());
-                                                }
+                            let inner = ui.add_enabled_ui(enabled, |ui| {
+                                SubMenuButton::new(mnemonic_job(&item.label, item.mnemonic, ui)).ui(
+                                    ui,
+                                    |ui| {
+                                        let mut used = Vec::new();
+                                        for (label, value) in &item.values {
+                                            let letter = value_letter(label, &mut used);
+                                            let mut button =
+                                                egui::Button::new(mnemonic_job(label, letter, ui));
+                                            if let MenuValue::Command(id) = value
+                                                && let Some(text) = shortcut_text(&self.keymap, id)
+                                            {
+                                                button = button.shortcut_text(text);
                                             }
-                                        })
-                                });
+                                            if ui
+                                                .add_enabled(self.value_enabled(value), button)
+                                                .clicked()
+                                            {
+                                                picked = Some(value.action());
+                                            }
+                                        }
+                                    },
+                                )
+                            });
                             let (response, _) = inner.inner;
                             first.get_or_insert(response.id);
                             buttons.push((ii, response.id));

@@ -35,13 +35,20 @@ fn menu_ids() -> Vec<String> {
     for menu in english().menus() {
         ids.push(format!("menu-title-{}", slug(&menu.title)));
         for item in menu.items {
-            ids.push(if item.command.as_str().is_empty() {
-                format!("menu-area-{}", slug(&item.label))
+            let command = item.command.as_str();
+            if command == "entry.copy" {
+                // One label per copy format.
+                for format in ["latex", "mathml", "text", "libreoffice"] {
+                    ids.push(format!("menu-copy-entry-{format}"));
+                }
+            } else if command.is_empty() {
+                ids.push(format!("menu-area-{}", slug(&item.label)));
             } else {
-                format!("menu-{}", item.command.as_str().replace('.', "-"))
-            });
+                ids.push(format!("menu-{}", command.replace('.', "-")));
+            }
             for (label, value) in item.values {
                 ids.push(match value {
+                    MenuValue::Command(id) => format!("menu-{}", id.replace('.', "-")),
                     MenuValue::Library(id) => format!("menu-library-{id}"),
                     MenuValue::Demo(id) => format!("menu-demo-{id}"),
                     MenuValue::Setting(_) => format!("menu-value-{}", slug(&label)),
