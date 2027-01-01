@@ -10,7 +10,8 @@
 - The areas of circle arcs with a radius declared positive, such as `int(sqrt(a^2 - x^2), x, 0, a)`,
   answer without the "F(b) - F(a)" warning.
 - A definite integral whose value is undefined for some value of a parameter says where it holds:
-  `int(sqrt(x^2 + a^2), x, 0, 1)` answers `piecewise` with `a /= 0`.
+  `int(sqrt(x^2 + a^2), x, 0, 1)` answers `piecewise` with `a /= 0`. Inside a larger expression,
+  an equation or a check, the integral stands for its value.
 
 ### Fixed
 
