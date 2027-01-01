@@ -107,7 +107,9 @@ frozen. Anything that would break either of them waits for 2.0.
 
 - **macOS**.
 - **Signed Windows installers** and Linux packages beyond the AppImage (Flatpak, `.deb`).
-- **More translations:** further languages. A review of the keyboard shortcuts for non-US layouts.
+- **More translations:** further languages. In the Spanish window, the plot's status bar still says
+  `Cross x: … y: …` and `Tracing #1` in English. A review of the keyboard shortcuts for non-US
+  layouts.
 
 ## Teaching
 
