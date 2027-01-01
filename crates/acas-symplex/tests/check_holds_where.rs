@@ -113,6 +113,11 @@ fn a_power_is_named_by_its_base() {
             "1/sqrt(x) = sqrt(x)/x",
             "true | holds only where x /= 0",
         ),
+        (
+            &[],
+            "(sin(2*a)^2 - 4*sin(a)^2)/(sin(2*a)^2 + 4*sin(a)^2 - 4) = tan(a)^4",
+            "true | holds only where cos(a) /= 0",
+        ),
     ]);
 }
 
