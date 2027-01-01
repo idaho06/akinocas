@@ -1,5 +1,6 @@
 //! Order relations with a side that is not real: false in `check`, without solutions in `solve`.
-//! `=` and `/=`, and sides that nothing proves to be unreal, behave as between reals.
+//! Where a side is real only for some values, `check` is true only when the declarations prove it
+//! real throughout. `=` and `/=` behave as between reals.
 
 mod common;
 use common::*;
@@ -56,11 +57,94 @@ fn an_order_with_a_side_that_is_not_real_is_false() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-#[test]
-fn an_order_nothing_proves_unreal_is_decided_as_between_reals() {
-    for input in ["sqrt(x) + 1 > sqrt(x)", "ln(x) + 1 > ln(x)", "x + 1 > x"] {
-        assert_eq!(check(&[], input), "true", "{input}");
+/// The verdict of Check with its note, or the verdict alone when there is none.
+fn check_note(assumptions: &[&str], text: &str) -> String {
+    let out = run_in(assumptions, EngineOp::Check, text);
+    match out.note {
+        Some(note) => note.to_string(),
+        None => print_canonical(&out.results[0]),
     }
+}
+
+#[track_caller]
+fn assert_checks(cases: &[(&[&str], &str)], expected: &str) {
+    let mut failures = Vec::new();
+    for (assumptions, input) in cases {
+        let got = check_note(assumptions, input);
+        if got != expected {
+            failures.push(format!("{assumptions:?} | {input}: {got}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn an_order_whose_sides_are_real_throughout_is_true() {
+    assert_checks(
+        &[
+            (&[], "x + 1 > x"),
+            (&[], "x^(1/3) + 1 > x^(1/3)"),
+            (&[], "sqrt(x^4 + x^2 + 1) + 1 > sqrt(x^4 + x^2 + 1)"),
+            (&[], "sqrt(x^2 - 2x + 2) + 1 > sqrt(x^2 - 2x + 2)"),
+            (&[], "sqrt(2 + sin(x)) + 1 > sqrt(2 + sin(x))"),
+            (&[], "ln(x^2 + 1) + 1 > ln(x^2 + 1)"),
+            (&[], "1/(1 + exp(x)) > 0"),
+            (&["x > 0"], "sqrt(x) + 1 > sqrt(x)"),
+            (&["x >= 0"], "sqrt(x) + 1 > sqrt(x)"),
+            (&["x > 0"], "ln(x) + 1 > ln(x)"),
+            (&["x < 0"], "1/x + 1 > 1/x"),
+            (&["x > 0", "y > 0"], "sqrt(x*y) + 1 > sqrt(x*y)"),
+            (&["n integer"], "1/(2n + 1) + 1 > 1/(2n + 1)"),
+        ],
+        "true",
+    );
+}
+
+#[test]
+fn an_order_with_a_side_real_only_for_some_values_depends_on_them() {
+    assert_checks(
+        &[
+            (&[], "sqrt(x) + 1 > sqrt(x)"),
+            (&[], "sqrt(x) >= sqrt(x)"),
+            (&[], "ln(x) + 1 > ln(x)"),
+            (&[], "1/x + 1 > 1/x"),
+            (&[], "asin(x) + 1 > asin(x)"),
+            (&[], "acosh(x) + 1 > acosh(x)"),
+            (&[], "sqrt(x) + a + 1 > sqrt(x) + a"),
+            (&["x >= 0"], "ln(x) + 1 > ln(x)"),
+        ],
+        "depends on x",
+    );
+}
+
+#[test]
+fn an_order_whose_domain_cannot_be_listed_is_not_decided() {
+    assert_checks(
+        &[
+            (&[], "sqrt(x*y) + 1 > sqrt(x*y)"),
+            (&[], "tan(x) + 1 > tan(x)"),
+        ],
+        "could not decide",
+    );
+}
+
+#[test]
+fn an_order_that_is_real_nowhere_is_false() {
+    assert_checks(
+        &[(&[], "sqrt(x) + sqrt(-x - 1) + 1 > sqrt(x) + sqrt(-x - 1)")],
+        "false",
+    );
+}
+
+#[test]
+fn the_parts_of_a_joined_condition_can_cover_each_other() {
+    assert_eq!(check(&[], "sqrt(x) + 1 > sqrt(x) or x < 0"), "true");
+}
+
+#[test]
+fn an_equality_does_not_ask_for_real_sides() {
+    assert_eq!(check(&[], "sqrt(x)^2 = x"), "true");
+    assert_eq!(check(&[], "sqrt(x) + 1 /= sqrt(x)"), "true");
 }
 
 #[test]
