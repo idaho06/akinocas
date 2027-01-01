@@ -191,6 +191,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
     ("Edit", &[
         ("Undo", "edit.undo", &[]),
         ("Redo", "edit.redo", &[]),
+        ("Copy entry", "entry.copy", &[]),
         ("Copy as LaTeX", "entry.copy_latex", &[]),
         ("Copy as text", "entry.copy_text", &[]),
         ("Copy as MathML", "entry.copy_mathml", &[]),

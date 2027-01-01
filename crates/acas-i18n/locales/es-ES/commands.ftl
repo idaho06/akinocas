@@ -123,6 +123,9 @@ cmd-entry-move_up = Subir entrada
 cmd-entry-move_down = Bajar entrada
     .description = Bajar un puesto la entrada resaltada.
 
+cmd-entry-copy = Copiar entrada
+    .description = Copiar la parte seleccionada en el formato preferido.
+
 cmd-entry-copy_latex = Copiar como LaTeX
     .description = Copiar la parte seleccionada como LaTeX.
 

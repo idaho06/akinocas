@@ -29,6 +29,7 @@ menu-app-reset_preferences = Restablecer preferencias
 menu-app-quit = Salir
 menu-edit-undo = Deshacer
 menu-edit-redo = Rehacer
+menu-entry-copy = Copiar entrada
 menu-entry-copy_latex = Copiar como LaTeX
 menu-entry-copy_text = Copiar como texto
 menu-entry-copy_mathml = Copiar como MathML

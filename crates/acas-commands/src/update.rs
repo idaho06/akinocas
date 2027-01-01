@@ -7,11 +7,11 @@ use acas_expr::parser::{Input, parse_input};
 use acas_expr::print::mathml::MathTheme;
 use acas_expr::relation::is_condition;
 use acas_expr::{
-    Expr, Head, NumberStyle, ParseError, ParseErrorKind, Path, diagnose, index_subscripts,
-    print_canonical, print_latex_in, print_mathml_in, print_starmath_in,
+    Expr, Head, ParseError, ParseErrorKind, Path, diagnose, index_subscripts, print_canonical,
+    print_latex_in, print_mathml_in, print_starmath_in,
 };
 use acas_session::{
-    ArgValue, Body, EntryId, Provenance, Session, comment_edit_line, comment_line, comment_typed,
+    ArgValue, Body, EntryId, Provenance, comment_edit_line, comment_line, comment_typed,
 };
 
 use crate::action::Action;
@@ -34,6 +34,7 @@ use crate::menu::Setting;
 use crate::palette;
 use crate::plot;
 use crate::precision_form;
+use crate::prefs::CopyFormat;
 use crate::prefs_form;
 use crate::radix_form;
 use crate::registry::Registry;
@@ -324,27 +325,11 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "entry.move_up" => move_highlighted(state, true),
         "entry.move_down" => move_highlighted(state, false),
         "entry.reevaluate" => return reevaluate(state, registry),
-        "entry.copy_text" => return copy_entry(state, print_canonical, Some(comment_typed)),
-        "entry.copy_latex" => {
-            let style = copy_style(state);
-            return copy_entry(
-                state,
-                |expr| print_latex_in(expr, &style),
-                Some(export::stored_comment_latex),
-            );
-        }
-        "entry.copy_mathml" => {
-            let style = copy_style(state);
-            return copy_entry(
-                state,
-                |expr| print_mathml_in(expr, None, &MathTheme::default(), &style),
-                None,
-            );
-        }
-        "entry.copy_starmath" => {
-            let style = copy_style(state);
-            return copy_entry(state, |expr| print_starmath_in(expr, &style), None);
-        }
+        "entry.copy" => return copy_entry(state, state.prefs.copy_format),
+        "entry.copy_text" => return copy_entry(state, CopyFormat::Text),
+        "entry.copy_latex" => return copy_entry(state, CopyFormat::Latex),
+        "entry.copy_mathml" => return copy_entry(state, CopyFormat::MathMl),
+        "entry.copy_starmath" => return copy_entry(state, CopyFormat::LibreOffice),
         "session.copy_text" => return clipboard::copy_session(state),
         "plot.copy_image" => return clipboard::copy_plot(state),
         "edit.undo" => {
@@ -1375,38 +1360,32 @@ fn about(state: &mut AppState) {
     ));
 }
 
-/// The [`NumberStyle`] `entry.copy_latex`, `entry.copy_mathml` and `entry.copy_starmath`
-/// write numbers in: the session's output base and digits, with the window's own default
-/// digits when the session does not say.
-fn copy_style(state: &AppState) -> NumberStyle {
-    display_style(state.session.settings(), state.prefs.default_digits())
-}
-
-/// `entry.copy_text` / `entry.copy_latex` / `entry.copy_mathml` / `entry.copy_starmath`
-/// (Edit menu): the highlighted entry as one [`Effect::CopyText`] for the app to put on the
-/// clipboard; the mode and the selection are kept. An expression entry prints the selected
-/// part in Select mode, else the whole entry (see [`select::target_expr`]), with `print`; a
-/// comment with `comment`. The applicability check above already refused the command with
-/// `Copy as text: no entry highlighted` / `Copy as LaTeX: no entry highlighted` when nothing
-/// is highlighted.
-fn copy_entry(
-    state: &AppState,
-    print: impl Fn(&Expr) -> String,
-    comment: Option<fn(&str, &Session) -> String>,
-) -> Vec<Effect> {
-    let Some(id) = state.highlight else {
-        return Vec::new();
-    };
-    let Some(entry) = state.session.get(id) else {
+/// `entry.copy` and the four Copy as commands (Edit menu): the highlighted entry in `format`
+/// as one [`Effect::CopyText`] for the app to put on the clipboard; the mode and the selection
+/// are kept. An expression entry prints the selected part in Select mode, else the whole entry
+/// (see [`select::target_expr`]), its typeset forms with numbers in the session's output base
+/// and digits, and the window's own default digits when the session does not say. A comment is
+/// LaTeX for [`CopyFormat::Latex`] and the text as typed otherwise; Copy as MathML and Copy as
+/// LibreOffice formula refuse one by their applicability. The applicability check also refuses
+/// every one of these commands when nothing is highlighted.
+fn copy_entry(state: &AppState, format: CopyFormat) -> Vec<Effect> {
+    let Some(entry) = state.highlight.and_then(|id| state.session.get(id)) else {
         return Vec::new();
     };
     let text = match &entry.body {
-        Body::Expr(expr) => print(select::target_expr(expr, state.selection.as_ref())),
-        Body::Comment(stored) => match comment {
-            Some(print_comment) => print_comment(stored, &state.session),
-            // Copy as MathML and Copy as LibreOffice formula refuse a comment by their
-            // applicability, so this never runs.
-            None => return Vec::new(),
+        Body::Expr(expr) => {
+            let expr = select::target_expr(expr, state.selection.as_ref());
+            let style = display_style(state.session.settings(), state.prefs.default_digits());
+            match format {
+                CopyFormat::Latex => print_latex_in(expr, &style),
+                CopyFormat::MathMl => print_mathml_in(expr, None, &MathTheme::default(), &style),
+                CopyFormat::Text => print_canonical(expr),
+                CopyFormat::LibreOffice => print_starmath_in(expr, &style),
+            }
+        }
+        Body::Comment(stored) => match format {
+            CopyFormat::Latex => export::stored_comment_latex(stored, &state.session),
+            _ => comment_typed(stored, &state.session),
         },
     };
     vec![Effect::CopyText(text)]
