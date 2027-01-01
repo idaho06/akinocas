@@ -19,6 +19,9 @@
   as an index.
 - Edit → Copy as LibreOffice formula copies the entry, or the selected part, to paste into the
   command box of LibreOffice Math.
+- Edit → Copy entry (`Ctrl+C`) copies in the format of the new preference Default copy entry format:
+  LaTeX (the default), MathML, text or a LibreOffice formula. The four explicit formats are in
+  Edit → Copy as.
 
 ### Changed
 
@@ -45,6 +48,7 @@
 
 ### Fixed
 
+- `Ctrl+C` copies the highlighted entry in the window: the key did not reach the application.
 - A root in a denominator written as a power, such as `x^(-1/2)`, needs `x /= 0`: `solve` warns of it
   when `x` is a parameter.
 - An order between values that are not real, such as `x + i > i`, is false and has no solutions.
