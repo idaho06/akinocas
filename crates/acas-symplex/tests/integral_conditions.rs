@@ -105,6 +105,14 @@ fn a_value_defined_for_every_declared_parameter_stays_plain() {
 }
 
 #[test]
+fn a_denominator_that_never_vanishes_adds_no_condition() {
+    assert_eq!(
+        simplify(&["n > 0"], "int(x^n*(1-x), x, 0, 1)"),
+        ("1/((n + 1)*(n + 2))".to_owned(), None)
+    );
+}
+
+#[test]
 fn a_possible_pole_inside_the_interval_is_not_hidden_by_a_condition() {
     // With `a` between 0 and 1 the integrand has a pole in the interval.
     for text in [
