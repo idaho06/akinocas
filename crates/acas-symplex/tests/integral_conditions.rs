@@ -62,6 +62,48 @@ fn an_integral_without_a_conditional_value_stays() {
     assert!(!answer.contains("piecewise"), "{answer}");
 }
 
+/// Integrals whose value the engine gives without a condition, although it holds `ln(abs(a))`.
+const UNDEFINED_AT_ZERO: [(&str, &str); 2] = [
+    (
+        "int(sqrt(x^2+a^2), x, 0, 1)",
+        "piecewise(-(a^2*ln(2*abs(a)))/2 + a^2*ln(2*sqrt(a^2 + 1) + 2)/2 + sqrt(a^2 + 1)/2, \
+         a /= 0, int(sqrt(a^2 + x^2), x, 0, 1))",
+    ),
+    (
+        "int(1/sqrt(x^2+a^2), x, 0, 1)",
+        "piecewise(ln(2*sqrt(a^2 + 1) + 2) - ln(2*abs(a)), a /= 0, \
+         int(1/sqrt(a^2 + x^2), x, 0, 1))",
+    ),
+];
+
+#[test]
+fn a_value_that_is_undefined_at_zero_says_so() {
+    for (text, expected) in UNDEFINED_AT_ZERO {
+        assert_eq!(simplify(&[], text), (expected.to_owned(), None), "{text}");
+        assert_eq!(
+            simplify(&[], expected),
+            (expected.to_owned(), None),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_value_defined_for_every_declared_parameter_stays_plain() {
+    for (assumptions, text) in [
+        (&["a > 0"][..], "int(sqrt(x^2+a^2), x, 0, 1)"),
+        (&["a > 0"], "int(1/sqrt(x^2+a^2), x, 0, 1)"),
+        (&["a > 0"], "int(1/sqrt(a^2-x^2), x, -a/2, a/2)"),
+        (&["a > 0"], "int(sqrt(a^2-x^2), x, 0, a)"),
+        (&[], "int(a*x, x, 0, 1)"),
+        (&[], "int(x/sqrt(x^2+1), x, 0, 1)"),
+    ] {
+        let (answer, _) = simplify(assumptions, text);
+        assert!(!answer.contains("piecewise"), "{text}: {answer}");
+        assert!(!answer.starts_with("int("), "{text}: {answer}");
+    }
+}
+
 #[test]
 fn a_possible_pole_inside_the_interval_is_not_hidden_by_a_condition() {
     // With `a` between 0 and 1 the integrand has a pole in the interval.
