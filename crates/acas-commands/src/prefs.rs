@@ -136,6 +136,30 @@ pub(crate) const LANGUAGES: [(&str, LanguagePref); 3] = [
     ("es-ES", LanguagePref::EsEs),
 ];
 
+/// The format Edit ▸ Copy entry writes: the `[command_defaults] copy_format` key of the
+/// preferences file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CopyFormat {
+    /// LaTeX.
+    #[default]
+    Latex,
+    /// MathML.
+    MathMl,
+    /// Plain text, in the input syntax.
+    Text,
+    /// A LibreOffice (StarMath) formula.
+    LibreOffice,
+}
+
+/// The `copy_format` values as the preferences file spells them; the preferences form shows
+/// them with explicit labels, which these spellings do not derive.
+pub(crate) const COPY_FORMATS: [(&str, CopyFormat); 4] = [
+    ("latex", CopyFormat::Latex),
+    ("mathml", CopyFormat::MathMl),
+    ("text", CopyFormat::Text),
+    ("libreoffice", CopyFormat::LibreOffice),
+];
+
 /// The user's preferences. [`Default`] gives the default values: the default
 /// session settings, 6 digits, STIX Two Math at 22, the system theme, the Auto language, 30 s,
 /// simplify-first off.
@@ -145,6 +169,8 @@ pub struct Preferences {
     pub session_defaults: SessionSettings,
     /// The Approximate form's default digits (`[command_defaults] approximate_digits`).
     pub approximate_digits: i64,
+    /// The format Copy entry writes (`[command_defaults] copy_format`).
+    pub copy_format: CopyFormat,
     /// The math font's name, one of the bundled MATH fonts (`[appearance] math_font`); the app
     /// checks the name.
     pub math_font: String,
@@ -167,6 +193,7 @@ impl Default for Preferences {
         Self {
             session_defaults: SessionSettings::default(),
             approximate_digits: 6,
+            copy_format: CopyFormat::Latex,
             math_font: "STIX Two Math".to_string(),
             math_size: 22,
             theme: Theme::System,
@@ -212,11 +239,15 @@ impl Preferences {
                 session.angle_unit = value;
             }
         }
-        if let Some(table) = sub_table(&table, "command_defaults", &mut issues)
-            && let Some(value) =
+        if let Some(table) = sub_table(&table, "command_defaults", &mut issues) {
+            if let Some(value) =
                 bounded_int(table, "approximate_digits", &DIGITS_RANGE, &mut issues)
-        {
-            prefs.approximate_digits = value;
+            {
+                prefs.approximate_digits = value;
+            }
+            if let Some(value) = choice(table, "copy_format", &COPY_FORMATS, &mut issues) {
+                prefs.copy_format = value;
+            }
         }
         if let Some(table) = sub_table(&table, "appearance", &mut issues) {
             if let Some(value) = text_value(table, "math_font", &mut issues) {
@@ -263,6 +294,7 @@ impl Preferences {
              \n\
              [command_defaults]\n\
              approximate_digits = {}\n\
+             copy_format = {:?}\n\
              \n\
              [appearance]\n\
              math_font = {}\n\
@@ -281,6 +313,7 @@ impl Preferences {
             name_of(&DOMAINS, defaults.domain),
             name_of(&ANGLE_UNITS, defaults.angle_unit),
             self.approximate_digits,
+            name_of(&COPY_FORMATS, self.copy_format),
             toml::Value::String(self.math_font.clone()),
             self.math_size,
             name_of(&THEMES, self.theme),

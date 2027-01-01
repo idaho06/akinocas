@@ -12,6 +12,8 @@
 //! - `language` — `Language` — Auto (a) / English US (e) / Spanish ES (s);
 //! - `simplify_first` — `Simplify before plotting` — No (n) / Yes (y);
 //! - `evaluation_order` — `Evaluation order` — Whole (w) / Innermost first (i);
+//! - `copy_format` — `Default copy entry format` — LaTeX (l) / MathML (m) / Text (t) /
+//!   LibreOffice formula (o);
 //! - `approximate_digits` — `Digits` — an integer in [`crate::prefs::DIGITS_RANGE`];
 //! - `math_size` — `Math size` — an integer in [`crate::prefs::MATH_SIZE_RANGE`];
 //! - `time_limit_seconds` — `Time limit (s)` — an integer in
@@ -31,8 +33,8 @@ use acas_expr::names::capitalize_first;
 use crate::effect::Effect;
 use crate::form::{self, FieldKind, FormField, FormState};
 use crate::prefs::{
-    ANGLE_UNITS, DIGITS_RANGE, DOMAINS, EVAL_ORDERS, IMPLICIT_MULS, INPUT_MODES, LanguagePref,
-    MATH_FONTS, MATH_SIZE_RANGE, Preferences, THEMES, TIME_LIMIT_RANGE, name_of,
+    ANGLE_UNITS, CopyFormat, DIGITS_RANGE, DOMAINS, EVAL_ORDERS, IMPLICIT_MULS, INPUT_MODES,
+    LanguagePref, MATH_FONTS, MATH_SIZE_RANGE, Preferences, THEMES, TIME_LIMIT_RANGE, name_of,
 };
 use crate::registry::opt;
 use crate::spec::{ArgKind, CommandId, CommandSpec};
@@ -87,6 +89,13 @@ pub(crate) fn open(state: &mut AppState) {
             EVAL_ORDERS,
             ['w', 'i'],
             prefs.evaluation_order,
+        ),
+        table_field(
+            "copy_format",
+            "Default copy entry format",
+            COPY_FORMAT_LABELS,
+            ['l', 'm', 't', 'o'],
+            prefs.copy_format,
         ),
         int_field(
             "approximate_digits",
@@ -146,6 +155,12 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
         "evaluation_order",
     );
     prefs.simplify_first = form::field_text(&form, "simplify_first") == "Yes";
+    apply_choice(
+        &mut prefs.copy_format,
+        &COPY_FORMAT_LABELS,
+        &form,
+        "copy_format",
+    );
     state.prefs = prefs.clone();
     form::close(state);
     state.info(state.tr("msg-prefs-saved", "Preferences saved"));
@@ -192,6 +207,15 @@ const LANGUAGE_LABELS: [(&str, LanguagePref); 3] = [
     ("Auto", LanguagePref::Auto),
     ("English US", LanguagePref::EnUs),
     ("Spanish ES", LanguagePref::EsEs),
+];
+
+/// The `copy_format` options as (label, value) pairs, in the form's order:
+/// explicit, as [`LANGUAGE_LABELS`] are, since capitalizing `mathml` does not give `MathML`.
+const COPY_FORMAT_LABELS: [(&str, CopyFormat); 4] = [
+    ("LaTeX", CopyFormat::Latex),
+    ("MathML", CopyFormat::MathMl),
+    ("Text", CopyFormat::Text),
+    ("LibreOffice formula", CopyFormat::LibreOffice),
 ];
 
 /// One integer field of the form: `name`/`label`, the kind an [`ArgKind::Int`] in `range` with
