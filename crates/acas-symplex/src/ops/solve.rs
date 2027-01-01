@@ -1219,7 +1219,8 @@ fn abs_calls(expr: &Expr) -> usize {
 
 /// One solution entry `name = value`, presented.
 pub(crate) fn solution_entry(name: &str, value: &Ex) -> Result<Expr, EngineError> {
-    Ok(presented_entry(name, present_value(from_ex(value)?)))
+    let value = super::shorter_forms::cancelled_logarithms(present_value(from_ex(value)?));
+    Ok(presented_entry(name, value))
 }
 
 /// One solution entry `name = value` from an already presented value.

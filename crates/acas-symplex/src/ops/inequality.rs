@@ -241,7 +241,9 @@ pub(crate) fn pieces_answer(
 
 /// One interval end converted back and presented.
 fn end(e: &Ex) -> Result<Expr, EngineError> {
-    Ok(present_value(from_ex(e)?))
+    Ok(super::shorter_forms::cancelled_logarithms(present_value(
+        from_ex(e)?,
+    )))
 }
 
 /// The symbolic linear attempt where symplex left the inequality unevaluated, else the echo:

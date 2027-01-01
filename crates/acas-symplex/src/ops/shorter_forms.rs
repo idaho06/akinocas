@@ -1,6 +1,7 @@
-//! The optional Simplify passes that trade a form for a shorter equal one: an `asin`/`acos` of
-//! a constant against a matching `atan`, and `sign(u)` against `abs(u)` of the same real `u`.
-//! [`applies`] tells from the input alone whether there is a call to look for.
+//! Passes that trade a form for a shorter equal one. The optional Simplify passes write an
+//! `asin`/`acos` of a constant against a matching `atan`, and `sign(u)` against `abs(u)` of the
+//! same real `u`; [`applies`] tells from the input alone whether there is a call to look for.
+//! [`cancelled_logarithms`] serves the roots of an equation.
 
 use acas_expr::build::{add, div, func, int, neg, pow, sym};
 use acas_expr::{Expr, Head, substitute};
@@ -8,7 +9,8 @@ use symplex::context::Context;
 use symplex::prelude::Ex;
 use symplex::tree::ExprTree;
 
-use crate::context::{free_names, from_ex, to_ex};
+use super::log_constants::present_value;
+use crate::context::{free_names, from_ex, new_context, to_ex};
 
 /// The calls each rewrite looks for, collected in one walk over the tree.
 #[derive(Default)]
@@ -130,6 +132,38 @@ pub(crate) fn shorter_forms(ex: &Ex, ctx: &Context) -> Option<Ex> {
     };
     let simplified = substituted.simplify();
     (simplified.count_ops() < ex.count_ops()).then_some(simplified)
+}
+
+/// A presented constant `value` with the logarithms that cancel taken out —
+/// `sqrt(64*ln(2)/ln(2))/2` is `4` — and any other value as it is. The roots of an equation in
+/// an exponent hold such quotients. Rebuilding the value in symplex cancels equal factors
+/// without merging logarithms, and the rebuilt form is kept only when it holds fewer of them.
+/// A value with a symbol is left alone: its form can carry a condition of the root.
+pub(crate) fn cancelled_logarithms(value: Expr) -> Expr {
+    if logarithms(&value) == 0 || !free_names(&value).is_empty() {
+        return value;
+    }
+    let ctx = new_context();
+    match to_ex(&ctx, &value).and_then(|ex| from_ex(&ex)) {
+        Ok(rebuilt) => {
+            let rebuilt = present_value(rebuilt);
+            if logarithms(&rebuilt) < logarithms(&value) {
+                rebuilt
+            } else {
+                value
+            }
+        }
+        Err(_) => value,
+    }
+}
+
+/// The number of `ln` calls in `expr`.
+fn logarithms(expr: &Expr) -> usize {
+    let Expr::Node(head, children) = expr else {
+        return 0;
+    };
+    let own = usize::from(matches!(head, Head::Fn(name) if name.as_str() == "ln"));
+    own + children.iter().map(logarithms).sum::<usize>()
 }
 
 /// Whether `|c| < 1` is proved for the constant `c`: `c` is real and the evaluated comparison
