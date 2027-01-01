@@ -1,5 +1,7 @@
 ; The AkinoCAS installer. Built with Inno Setup 7 by `just package` on Windows, which passes:
 ;   /DAppVersion=<the workspace version>  /DSrc=<the repository root>
+; `just package-signed` also passes /DSign and /Ssign=<the signtool command>, which signs the app
+; (in place), Setup and the uninstaller.
 ; Per-user by default (no admin), with an option for all users; a Start menu entry; the .acas
 ; association; the licences and the third-party notices in the install folder.
 
@@ -32,9 +34,13 @@ UninstallDisplayIcon={app}\akinocas.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+#ifdef Sign
+SignTool=sign
+SignedUninstaller=yes
+#endif
 
 [Files]
-Source: "{#Src}\target\release\acas-app.exe"; DestDir: "{app}"; DestName: "akinocas.exe"; Flags: ignoreversion
+Source: "{#Src}\target\release\acas-app.exe"; DestDir: "{app}"; DestName: "akinocas.exe"; Flags: ignoreversion sign
 Source: "{#Src}\packaging\windows\akinocas.ico"; DestDir: "{app}"
 Source: "{#Src}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
 Source: "{#Src}\target\THIRD-PARTY-NOTICES.html"; DestDir: "{app}"
