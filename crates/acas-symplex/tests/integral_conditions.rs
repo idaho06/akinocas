@@ -178,9 +178,11 @@ fn an_equation_with_an_integral_is_solved() {
 #[test]
 fn a_check_of_an_integral_against_its_value_is_decided() {
     let text = "int(1/sqrt(c*x), x, 1, 4) = 2/sqrt(c)";
-    let (results, note, _) = answer(EngineOp::Check(typed(text)), EvalSettings::default());
+    let (results, note, warning) = answer(EngineOp::Check(typed(text)), EvalSettings::default());
     assert_eq!(results, ["true"], "{text}");
     assert_eq!(note.as_deref(), Some("holds only where c /= 0"), "{text}");
+    // The note says it once.
+    assert_eq!(warning, None, "{text}");
 }
 
 #[test]

@@ -8,7 +8,7 @@ use acas_i18n::Text;
 use std::collections::BTreeSet;
 
 use acas_engine::{Domain, EngineError, EvalSettings, VarDomain};
-use acas_expr::build::{add, func, int, mul, neg, sym};
+use acas_expr::build::{add, int, mul, neg, sym};
 use acas_expr::exact_number;
 use acas_expr::free_variables;
 use acas_expr::names::is_piecewise_function;
@@ -44,12 +44,11 @@ use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 /// was; a definite integral symplex refuses may instead get the `F(b) - F(a)` fallback answer
 /// (see [`fallback`]), which pushes [`FALLBACK_WARNING`] to `warnings`. A binder holding a
 /// `piecewise` with an undefined condition stays exactly as typed (see [`super::piecewise`]).
-/// `nested` says that the node is an operand of a larger expression rather than the answer itself.
-/// A `piecewise` call drops the unreachable cases of a `piecewise` call in its default value
+/// `bound` names the variables of the binders around the node. A `piecewise` call drops the unreachable cases of a `piecewise` call in its default value
 /// (see [`super::piecewise::collapse_repeated_default`]).
 pub(crate) fn eval(
     expr: Expr,
-    nested: bool,
+    bound: &[Name],
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
@@ -74,10 +73,10 @@ pub(crate) fn eval(
         Expr::Node(head, children)
             if head.is_binder() && children.first().is_some_and(is_matrix) =>
         {
-            eval_elementwise(&expr, head, children, nested, settings, warnings)
+            eval_elementwise(&expr, head, children, bound, settings, warnings)
         }
         Expr::Node(Head::Diff, children) => eval_diff(&expr, children, settings, warnings),
-        Expr::Node(Head::Integral, _) => eval_integral(&expr, nested, settings, warnings),
+        Expr::Node(Head::Integral, _) => eval_integral(&expr, Some(bound), settings, warnings),
         Expr::Node(Head::Limit, children) => eval_limit(&expr, children, settings),
         Expr::Node(Head::Taylor, children) => eval_taylor(&expr, children, settings),
         Expr::Node(Head::Sum, children) => eval_sum_or_product(&expr, children, true, settings),
@@ -86,6 +85,14 @@ pub(crate) fn eval(
         }
         _ => Ok(expr),
     }
+}
+
+/// The variables bound around the children of `node`: those of `bound`, and the variable of
+/// `node` when it is a binder.
+pub(crate) fn bound_inside(node: &Expr, bound: &[Name]) -> Vec<Name> {
+    let mut inside = bound.to_vec();
+    inside.extend(node.bound_variable().cloned());
+    inside
 }
 
 /// A calculus node whose body (child 0) is a vector or a matrix, mapped element by element:
@@ -97,7 +104,7 @@ fn eval_elementwise(
     node: &Expr,
     head: &Head,
     children: &[Expr],
-    nested: bool,
+    bound: &[Name],
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
@@ -114,7 +121,7 @@ fn eval_elementwise(
         let element_node = Expr::Node(head.clone(), element_children);
         // A list element maps again inside, where the failing element is named at that inner
         // level, so only a plain element's error gets this level's index.
-        let result = eval(element_node, nested, settings, warnings).map_err(|error| {
+        let result = eval(element_node, bound, settings, warnings).map_err(|error| {
             if is_matrix(element) {
                 error
             } else {
@@ -228,9 +235,9 @@ fn order_above_cap() -> EngineError {
 /// `piecewise` has a `ln` in a value after the first is anchored at `x = 1` (see
 /// [`anchor_at_one`]). A definite integral runs the single attempt of [`attempt_definite`], on
 /// the integrand and, unless that gave a value or proved divergence, on the simplified
-/// integrand when it differs: a value answers, with the condition under which it is defined (see
-/// [`where_defined`]; not when `nested` says the integral is an operand, where the condition
-/// would keep the outer operation from working on the value), a proven divergence is answered by the first of
+/// integrand when it differs: a value answers, with a warning where it is defined (see
+/// [`holds_where_warning`]; only with `bound`, which names the variables bound around the node
+/// and is `None` for an integral tried on the way to another answer), a proven divergence is answered by the first of
 /// [`divergent_answer`] and [`classify`] that applies, and a refusal is answered by the first
 /// of these that applies, each skipping the rest: the constant-factor divergence warning (see
 /// [`constant_factor_divergence`]), the conditional closed form (see [`conditional_answer`]),
@@ -238,7 +245,7 @@ fn order_above_cap() -> EngineError {
 /// fallback (see [`fallback`]), and the shifted-parameter retry (see [`shifted_answer`]).
 fn eval_integral(
     node: &Expr,
-    nested: bool,
+    bound: Option<&[Name]>,
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
@@ -268,11 +275,12 @@ fn eval_integral(
             match attempt_definite(&parts[0], &sym, &parts[1], &parts[2])? {
                 DefiniteOutcome::Value(expr) => {
                     let value = answered(expr, body, lo, hi, settings, &ctx, warnings)?;
-                    if nested {
-                        Ok(value)
-                    } else {
-                        Ok(where_defined(node, value, name, &ctx, settings))
+                    if let Some(bound) = bound {
+                        warnings.extend(holds_where_warning(
+                            &value, body, name, bound, &ctx, settings,
+                        ));
                     }
+                    Ok(value)
                 }
                 DefiniteOutcome::Divergent => {
                     if let Some(answer) = divergent_answer(body, name.as_str(), lo, hi, settings)? {
@@ -355,39 +363,41 @@ fn has_free_parameter(body: &Expr, lo: &Expr, hi: &Expr, name: &Name) -> bool {
     free.iter().any(|n| n != name)
 }
 
-/// A definite integral's plain `value`, as `piecewise(value, condition, node)` when the value is
-/// undefined for some value of a parameter: a value symplex gives without a condition can still
-/// hold `ln(abs(a))`. The condition requires nonzero each factor that holds a symbol other than
-/// the integration variable `name` and can vanish (see [`super::conditions::holds_only_where`]).
-/// A value that is already a `piecewise` keeps its own cases.
-fn where_defined(
-    node: &Expr,
-    value: Expr,
+/// The warning a definite integral's plain `value` carries when it is undefined for some value
+/// of a parameter: a value symplex gives without a condition can still hold `ln(abs(a))`. It
+/// names the factors that must not vanish and can (see [`super::conditions::holds_only_where`]),
+/// hold a symbol other than the integration variable `name` and hold no name in `bound`. A factor
+/// the integrand `body` shows by itself is left out. The value is not wrapped, so that a larger
+/// expression works on it. A value that is already a `piecewise` states its own cases.
+fn holds_where_warning(
+    value: &Expr,
+    body: &Expr,
     name: &Name,
+    bound: &[Name],
     ctx: &Context,
     settings: &EvalSettings,
-) -> Expr {
-    if matches!(&value, Expr::Node(head, _) if super::piecewise::is_piecewise_head(head)) {
-        return value;
+) -> Option<Text> {
+    if matches!(value, Expr::Node(head, _) if super::piecewise::is_piecewise_head(head)) {
+        return None;
     }
-    let factors = super::conditions::of(&value)
+    let on_parameters = |factor: &Expr| {
+        let names = free_names(factor);
+        names.iter().any(|n| *n != name.as_str())
+            && !bound.iter().any(|b| names.contains(b.as_str()))
+    };
+    let factors = super::conditions::of(value)
         .iter()
         .filter(|condition| condition.kind == super::conditions::Kind::NonZero)
         .flat_map(|condition| super::conditions::nonzero_factors(&condition.argument))
-        .filter(|factor| free_names(factor).iter().any(|n| *n != name.as_str()))
+        .filter(on_parameters)
         .filter_map(|factor| to_ex(ctx, &factor).ok())
         .collect();
-    let mut parts: Vec<Expr> = super::conditions::holds_only_where(factors, &[], settings)
-        .into_iter()
-        .map(|factor| Expr::Node(Head::Ne, vec![factor, int(0)]))
+    let values = super::conditions::holds_only_where(factors, std::slice::from_ref(body), settings)
+        .iter()
+        .flat_map(super::conditions::nonzero_factors)
+        .filter(on_parameters)
         .collect();
-    let condition = match parts.len() {
-        0 => return value,
-        1 => parts.remove(0),
-        _ => Expr::Node(Head::And, parts),
-    };
-    let condition = super::tidy_conditions::tidy(&condition, settings);
-    func("piecewise", vec![value, condition, node.clone()])
+    crate::engine::format_holds_where(values, &BTreeSet::new(), None)
 }
 
 /// A definite integral's plain `value` answer, with the not-real warning pushed when it
@@ -594,7 +604,7 @@ fn fallback(
     }
     let indefinite = Expr::Node(Head::Integral, vec![body.clone(), var.clone()]);
     let mut sink = Vec::new();
-    let antiderivative = eval_integral(&indefinite, true, settings, &mut sink)?;
+    let antiderivative = eval_integral(&indefinite, None, settings, &mut sink)?;
     // A condition on the integration variable would be left dangling in a definite answer.
     if holds_binder(&antiderivative)
         || super::diff_piecewise::holds_piecewise_mentioning(&antiderivative, name.as_str())
@@ -684,7 +694,7 @@ fn shifted_answer(
     });
     let shifted_node = substitute(node, &[(sym(param), shifted)]);
     let mut sink = Vec::new();
-    let result = eval_integral(&shifted_node, true, &shifted_settings, &mut sink)?;
+    let result = eval_integral(&shifted_node, None, &shifted_settings, &mut sink)?;
     if result == shifted_node || !sink.is_empty() || holds_binder(&result) {
         return Ok(None);
     }

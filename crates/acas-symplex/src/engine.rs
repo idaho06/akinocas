@@ -293,6 +293,10 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
             !output.results.is_empty(),
         ));
     }
+    // A Check says where it holds in its note, which its integrals' warnings may only repeat.
+    if let Some(note) = &output.note {
+        warnings.retain(|warning| warning.as_str() != note.as_str());
+    }
     if !warnings.is_empty() {
         output.warning = ops::simplify::joined_warnings(&warnings);
     }
@@ -363,7 +367,7 @@ fn holds_where_text(conditions: String) -> Text {
 
 /// The warning naming where an answer holds: each of `values` once, in the session's angle
 /// unit, must not vanish. `None` when there is none.
-fn format_holds_where(
+pub(crate) fn format_holds_where(
     values: Vec<Expr>,
     rescaled: &BTreeSet<String>,
     radian: Option<&EvalSettings>,
