@@ -1,7 +1,6 @@
 //! Vector and matrix arithmetic keeps shape information while symplex evaluates the entries.
 
 use acas_engine::{EngineError, EvalSettings};
-use acas_expr::build::pow;
 use acas_expr::names::{PIECEWISE_FUNCTION, ROOT_OF};
 use acas_expr::{Expr, Head};
 use acas_i18n::Text;
@@ -233,19 +232,21 @@ fn matmul_checked(
 /// exponential (see [`super::analysis`]), whose warnings go to `warnings` and whose results too
 /// long to read keep the call as typed unless `too_long` stands them (see [`TooLong`]).
 pub(super) fn eval_pow(
-    base: &Expr,
-    exp: &Expr,
+    node: &Expr,
+    children: &[Expr],
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
     too_long: TooLong,
 ) -> Result<Expr, EngineError> {
-    // The node is `Pow[base, exp]` (the caller checked the shape), rebuilt for an echo.
-    let node = pow(base.clone(), exp.clone());
+    // The caller checked the shape: `Pow[base, exp]`.
+    let [base, exp] = children else {
+        return Ok(node.clone());
+    };
     let echo = || Ok(node.clone());
     // `e^M` and `M^(1/2)` are the matrix functions of a square matrix; any other form keeps
     // the rules below.
-    if let Some((function, arg)) = super::analysis_call(&node) {
-        return super::analysis::eval(function, &node, arg, settings, warnings, too_long);
+    if let Some((function, arg)) = super::analysis_call(node) {
+        return super::analysis::eval(function, node, arg, settings, warnings, too_long);
     }
     let Some(n) = integer_value(exp) else {
         // No integer literal: a single name the session declares a positive integer gives

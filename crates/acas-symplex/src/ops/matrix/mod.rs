@@ -105,7 +105,7 @@ pub(crate) fn eval(
             eval_mul(&expr, children, settings)
         }
         Expr::Node(Head::Pow, children) if children.len() == 2 && is_matrix(&children[0]) => {
-            eval_pow(&children[0], &children[1], settings, warnings, too_long)
+            eval_pow(&expr, children, settings, warnings, too_long)
         }
         // `e^M` is the matrix exponential of `M` (see [`analysis`]); any other scalar base
         // with a matrix exponent stays as typed.
@@ -114,7 +114,7 @@ pub(crate) fn eval(
                 && matches!(&children[0], Expr::Sym(name) if name.as_str() == "e")
                 && is_matrix(&children[1]) =>
         {
-            eval_pow(&children[0], &children[1], settings, warnings, too_long)
+            eval_pow(&expr, children, settings, warnings, too_long)
         }
         Expr::Node(Head::Div, children)
             if children.len() == 2
@@ -221,6 +221,7 @@ pub(crate) fn analysis_call(expr: &Expr) -> Option<(MatrixFunction, &Expr)> {
     let Expr::Node(head, children) = expr else {
         return None;
     };
+    let square_ready = |arg: &Expr| square_matrix_node(arg) && !entries_hold_list(arg);
     match head {
         Head::Fn(name) => {
             let [arg] = children.as_slice() else {
@@ -232,20 +233,16 @@ pub(crate) fn analysis_call(expr: &Expr) -> Option<(MatrixFunction, &Expr)> {
                 "sqrt" => MatrixFunction::Sqrt,
                 _ => return None,
             };
-            (square_matrix_node(arg) && !entries_hold_list(arg)).then_some((function, arg))
+            square_ready(arg).then_some((function, arg))
         }
         Head::Pow => {
             let [base, exp] = children.as_slice() else {
                 return None;
             };
-            if matches!(base, Expr::Sym(name) if name.as_str() == "e")
-                && square_matrix_node(exp)
-                && !entries_hold_list(exp)
-            {
+            if matches!(base, Expr::Sym(name) if name.as_str() == "e") && square_ready(exp) {
                 return Some((MatrixFunction::Exp, exp));
             }
-            (is_half_exponent(exp) && square_matrix_node(base) && !entries_hold_list(base))
-                .then_some((MatrixFunction::Sqrt, base))
+            (is_half_exponent(exp) && square_ready(base)).then_some((MatrixFunction::Sqrt, base))
         }
         _ => None,
     }
