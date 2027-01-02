@@ -231,3 +231,47 @@ fn the_rotation_has_the_same_value_in_degree_mode() {
         }
     }
 }
+
+fn approximate_op(text: &str) -> EngineOp {
+    EngineOp::Approximate {
+        expr: typed(text),
+        digits: 10,
+    }
+}
+
+#[test]
+fn approximate_works_on_the_value_of_a_matrix_function() {
+    for (text, expected) in [
+        ("2*exp([[0,1],[0,0]]) + [[1,0],[0,1]]", "[[3, 2], [0, 3]]"),
+        ("exp([[0,1],[0,0]])^2", "[[1, 2], [0, 1]]"),
+        ("det(exp([[1,0],[0,2]]))", "20.08553692"),
+    ] {
+        let output = output(approximate_op(text), EvalSettings::default());
+        assert_eq!(print_canonical(&output.results[0]), expected, "{text}");
+    }
+}
+
+#[test]
+fn approximate_works_on_a_long_exponential_inside_an_expression() {
+    let once = approximated(typed(&format!("exp({GENERAL})")), EvalSettings::default());
+    let twice = approximated(typed(&format!("2*exp({GENERAL})")), EvalSettings::default());
+    assert_eq!(twice.len(), 9, "{twice:?}");
+    for (x, y) in twice.iter().zip(&once) {
+        assert!((x - 2.0 * y).abs() <= 1e-7 * x.abs(), "{twice:?} {once:?}");
+    }
+}
+
+#[test]
+fn approximate_does_not_point_to_itself() {
+    for text in [
+        "sqrt([[x,0],[0,y]])",
+        "exp([[x,1],[0,x]])",
+        "ln([[a,1],[0,b]])",
+    ] {
+        let output = output(approximate_op(text), EvalSettings::default());
+        let warning = output.warning.map(String::from).unwrap_or_default();
+        assert!(!warning.contains(TOO_LONG), "{text}: {warning}");
+        let result = print_canonical(&output.results[0]);
+        assert!(result.starts_with("[["), "{text}: {result}");
+    }
+}
