@@ -177,10 +177,7 @@ fn a_function_of_a_number_left_holding_a_list_is_named() {
         ("sqrt([4, 9])", "sqrt"),
         ("sin([0, pi])", "sin"),
         ("ln([1, e])", "ln"),
-        ("floor([3/2, 2])", "floor"),
         ("sign([-1, 1])", "sign"),
-        ("re([1+i, 2])", "re"),
-        ("mod([5, 7], 2)", "mod"),
         ("comb([4, 5], 2)", "comb"),
         ("[1, 2]!", "!"),
     ] {

@@ -285,3 +285,18 @@ fn an_integral_that_spends_the_whole_budget_has_no_reliable_value() {
         "no reliable numeric value for this integral; try rewriting the integrand"
     );
 }
+
+#[test]
+fn a_function_taken_element_by_element_gives_numbers() {
+    for (input, expected) in [
+        ("re([1/3 + i, 2])", "[0.3333333333, 2]"),
+        ("floor([1.5, 2.5])", "[1, 2]"),
+        ("mod([5, 7, 9], 3)", "[2, 1, 0]"),
+    ] {
+        let op = EngineOp::Approximate {
+            expr: typed(input),
+            digits: 10,
+        };
+        assert_eq!(canonical_one(run_default(op)), expected, "{input}");
+    }
+}
