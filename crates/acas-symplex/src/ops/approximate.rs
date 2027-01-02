@@ -282,8 +282,6 @@ fn walk_node(
         Expr::Node(head, children) => {
             let mut walked = Vec::with_capacity(children.len());
             let mut numeric = true;
-            // Computed once per node, not once per child: the arguments are the same for
-            // every child, and the test walks them.
             let keeps_list = keeps_list_argument(head);
             for child in children {
                 let child_walked = walk_node(child, value, digits, settings)?;
@@ -341,7 +339,7 @@ fn walk_node(
     }
 }
 
-/// Whether a node with this head and these arguments stays unevaluated holding a list
+/// Whether a node with this head stays unevaluated holding a list
 /// argument, kept as typed: a function that takes a number ([`is_number_function`]) and the
 /// factorials. No evaluation removes such a list, so valuing the node as a whole could only
 /// fail.
