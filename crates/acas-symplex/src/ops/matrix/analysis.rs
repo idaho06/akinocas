@@ -88,7 +88,7 @@ fn too_long_warning(result: &Expr) -> Text {
     }
 }
 
-/// Why symplex gives no `function` of the square matrix `arg`.
+/// Why symplex gives no `function` of the square matrix `m`.
 fn refusal(function: MatrixFunction, m: &Matrix) -> Text {
     match function {
         MatrixFunction::Exp => text!(

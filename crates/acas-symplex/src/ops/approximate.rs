@@ -341,8 +341,9 @@ fn walk_node(
 
 /// Whether a node with this head stays unevaluated holding a list
 /// argument, kept as typed: a function that takes a number ([`is_number_function`]) and the
-/// factorials. No evaluation removes such a list, so valuing the node as a whole could only
-/// fail.
+/// factorials. This walk cannot remove such a list, so valuing the node as a whole could only
+/// fail. The matrix pass does evaluate some of these calls: Approximate simplifies an expression
+/// holding one before this walk (see [`super::matrix::holds_matrix_pass_call`]).
 fn keeps_list_argument(head: &Head) -> bool {
     match head {
         Head::Fn(name) => is_number_function(name.as_str()),
