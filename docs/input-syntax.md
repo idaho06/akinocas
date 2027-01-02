@@ -198,7 +198,8 @@ gives the built-in function names, constants, Greek names and the session's **us
   different kind: input spellings only, recognised solely directly before `(` (with or without a space), and only while the user has not defined that name — they are not reserved, the
   user can define them, and a definition wins. In character mode the spelling is recognised at the end of a letter run before `(` (`xtg(x)` = `x·call tan(x)`); anywhere else the letters
   stay letters (`tg` = `t·g`, `sen x` = `s·e·n·x`). An undefined spelling parses as the canonical function, so replies and files print `sin`, `tan`, `cot`; a user-defined `tg` keeps its
-  typed name like any user function, canonical text included. Statistics, finance and the utility-file functions are not reserved:
+  typed name like any user function, canonical text included. `determinant` (for `det`) and `inverse` are spellings of the same kind: `determinant(M)` is `det(M)` and `inverse(M)`,
+  which takes one argument, is the power `M^-1`. Statistics, finance and the utility-file functions are not reserved:
   F1 still reads `name(` of an unknown name as a product.
 - **F5** Built-in function names in v1:
   - elementary: `sqrt`, `exp`, `ln`, `log`, `abs`, `sign`, `floor`, `ceil`;

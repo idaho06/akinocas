@@ -338,18 +338,27 @@ fn canonical_alias<'a>(aliases: &[(&'a str, &'a str)], name: &str) -> Option<&'a
         .map(|(_, canonical)| *canonical)
 }
 
-/// The input spellings of `sin`, `tan` and `cot` that name the function only directly
-/// before `(`: `sen`, `tg` and `ctg`. Unlike the function aliases ([`FUNCTION_ALIASES`])
-/// they are not reserved — the user can define them, and a definition wins over the
-/// spelling — and they are not known names in character mode, so anywhere but directly
-/// before `(` the letters stay letters (`tg` = `t·g`). Directly before `(` the parser
-/// reads the spelling as the canonical function, at the end of a longer letter run in
-/// character mode too (`xtg(x)` = `x·tan(x)`), so the AST never holds a spelling.
-pub const PAREN_FUNCTION_SPELLINGS: &[(&str, &str)] =
-    &[("sen", "sin"), ("tg", "tan"), ("ctg", "cot")];
+/// The input spellings that name a function or a matrix operation only directly before `(`:
+/// `sen`, `tg` and `ctg` name `sin`, `tan` and `cot`, `determinant` names `det`, and
+/// `inverse` names the matrix inverse, `inverse(M)` being `M^-1`. The second column is the
+/// name the before-`(` token carries — the canonical function, or `inverse` itself, whose
+/// call the parser rewrites to the power -1 of its argument instead of renaming it.
+/// Unlike the function aliases ([`FUNCTION_ALIASES`]) the spellings are not reserved — the
+/// user can define them, and a definition wins over the spelling — and they are not known
+/// names in character mode, so anywhere but directly before `(` the letters stay letters
+/// (`tg` = `t·g`). Directly before `(` the parser reads the spelling as the name it stands
+/// for, at the end of a longer letter run in character mode too (`xtg(x)` = `x·tan(x)`), so
+/// the AST never holds a spelling.
+pub const PAREN_FUNCTION_SPELLINGS: &[(&str, &str)] = &[
+    ("sen", "sin"),
+    ("tg", "tan"),
+    ("ctg", "cot"),
+    ("determinant", "det"),
+    ("inverse", "inverse"),
+];
 
-/// The canonical function of the before-`(` spelling `name` (`tg` → `tan`), or `None`
-/// when `name` is not one of [`PAREN_FUNCTION_SPELLINGS`].
+/// The name the before-`(` spelling `name` carries (`tg` → `tan`, `inverse` → `inverse`), or
+/// `None` when `name` is not one of [`PAREN_FUNCTION_SPELLINGS`].
 pub(crate) fn paren_function_spelling(name: &str) -> Option<&'static str> {
     canonical_alias(PAREN_FUNCTION_SPELLINGS, name)
 }

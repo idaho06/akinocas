@@ -1370,7 +1370,10 @@ impl<'a> Parser<'a> {
     /// Handles a consumed `Name` token at `span`: a Greek letter is stored by its name, a
     /// constant alias by its canonical constant; a function name becomes an application —
     /// with `(` a parenthesized call, without one a simple argument — and anything else a
-    /// plain `Sym`. The conditional `if` is a call only with its parentheses.
+    /// plain `Sym`. The conditional `if` is a call only with its parentheses. The matrix
+    /// inverse spelling `inverse` is a call only directly before `(` in typed input, while
+    /// the user has not defined it, and the parser rewrites the call to the power -1 of its
+    /// one argument, as `if(` becomes `piecewise(`; canonical text keeps the name as typed.
     fn name_operand(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
         self.check_unimplemented(&name, &span)?;
         let name = normalize_name(name);
@@ -1384,7 +1387,11 @@ impl<'a> Parser<'a> {
         {
             return Err(missing_argument(&span));
         }
-        if !self.is_function(&name, self.peek_kind()) {
+        // The inverse spelling is no built-in function, so `is_function` does not know it:
+        // only typed input directly before `(` reads it, and a user definition wins.
+        let inverse =
+            paren && !self.canonical && name == "inverse" && self.user_names.get(&name).is_none();
+        if !inverse && !self.is_function(&name, self.peek_kind()) {
             return self.leaf(Expr::Sym(Name::new(name)), &span);
         }
         if paren {
@@ -1411,7 +1418,9 @@ impl<'a> Parser<'a> {
     /// (`solve(sin(x) = 1/2, x)`, `piecewise(m, r = 1, f)` and `if(r, t, f)`), and an
     /// optimization function's, whose objective (the first argument) parses at the `sum`
     /// level and whose constraints parse at the `condition` level
-    /// (`maximize(3x + 2y, x + y <= 4)`).
+    /// (`maximize(3x + 2y, x + y <= 4)`). The inverse spelling `inverse(` parses its argument
+    /// at the `sum` level like any other call and is rewritten to the power -1 of its one
+    /// argument after the count check.
     fn call_args(&mut self, span: Range<usize>, mut name: String) -> Result<Expr, ParseError> {
         let mut args = if is_optimize_function(&name) {
             // The objective is a sum-level expression; the constraints are conditions.
@@ -1435,7 +1444,12 @@ impl<'a> Parser<'a> {
             self.separated_list(parse_arg, TokenKind::Comma)?
         };
         let close = self.expect(TokenKind::RParen)?;
-        let accepts = if is_builtin_function(&name) {
+        // The inverse spelling takes exactly one argument, like the matrix function it
+        // names; any other count is the usual argument-count error.
+        let inverse = !self.canonical && name == "inverse" && self.user_names.get(&name).is_none();
+        let accepts = if inverse {
+            args.len() == 1
+        } else if is_builtin_function(&name) {
             builtin_accepts(&name, args.len())
         } else if self.canonical {
             // Every `name(` that is not a built-in is a user function call of any arity.
@@ -1455,6 +1469,17 @@ impl<'a> Parser<'a> {
                 span: span.start..close.span.end,
                 hint: None,
             });
+        }
+        // `inverse(M)` reads as `M^-1`: the one argument the count check left, raised to the
+        // power -1. The exponent is `Neg(1)` — normal form holds no negative literal — so the
+        // node is the one `M^-1` parses to, and the tree never holds the spelling.
+        if inverse {
+            let (arg, arg_span) = args.remove(0);
+            self.charge(2, close.span.clone())?;
+            return self.build(
+                Head::Pow,
+                vec![(arg, arg_span), (build::neg(build::int(1)), close.span)],
+            );
         }
         // `if(r, t, f)` reads as `piecewise(t, r, f)` and `if(r)` as `piecewise(1, r, 0)`: the
         // arguments are rearranged (the one-argument form gains the values 1 and 0 at the `)`)
@@ -1823,11 +1848,12 @@ fn node_count(expr: &Expr) -> usize {
 ///   [`is_non_character_mode_greek`]) stays one name, so the parser reads `chi(1, 2, 3)` as the
 ///   call, exactly as in word mode; anywhere else `chi` splits into the letters c·h·i
 ///   (`2chi` = 2·c·h·i);
-/// - a run ending in a before-`(` spelling ([`PAREN_FUNCTION_SPELLINGS`]: `sen`, `tg`, `ctg`)
-///   splits into the parts of the run before the spelling and one token carrying the canonical
-///   function name over the spelling's bytes, so `xtg(x)` reads `x·tan(x)`; a user-defined
-///   spelling or run keeps its meaning, and anywhere but before `(` the letters stay letters
-///   (`tg` = `t·g`).
+/// - a run ending in a before-`(` spelling ([`PAREN_FUNCTION_SPELLINGS`]: `sen`, `tg`, `ctg`,
+///   `determinant`, `inverse`) splits, directly before `(`, into the parts of the run before
+///   the spelling and one token carrying the name it stands for over the spelling's bytes, so
+///   `xtg(x)` reads `x·tan(x)` and `inverse(M)` reaches the parser whole; a user-defined
+///   spelling or run keeps its meaning, and anywhere but before `(` the run splits as any
+///   other (`tg` = `t·g`).
 pub(crate) fn split_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
     let mut out = Vec::with_capacity(tokens.len());
     let mut tokens = tokens.into_iter().peekable();
@@ -1844,7 +1870,7 @@ pub(crate) fn split_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Tok
                     && let Some((spelling, canonical)) = spelling_at_end(word, user)
                 {
                     // The run before the spelling splits as usual; the spelling itself becomes
-                    // one token with the canonical function name, spanning the spelling's bytes.
+                    // one token with the name it stands for, spanning the spelling's bytes.
                     let prefix_len = word.len() - spelling.len();
                     let prefix = &word[..prefix_len];
                     let ranges = split_character_mode(prefix, user);
@@ -1881,7 +1907,7 @@ fn push_name_parts(out: &mut Vec<Token>, tok: &Token, word: &str, ranges: &[Rang
 }
 
 /// The before-`(` spelling ([`PAREN_FUNCTION_SPELLINGS`]) at the end of the name run `word`
-/// and the canonical function it stands for, or `None` when the run ends with none. The
+/// and the name it stands for, or `None` when the run ends with none. The
 /// longest spelling wins, so `ctg` is `cot`, not `c` + `tan`. A spelling the user defined,
 /// or a run that is itself a user-defined name, keeps its meaning: a user definition wins
 /// over the spelling.
