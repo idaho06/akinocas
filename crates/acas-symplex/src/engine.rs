@@ -155,10 +155,10 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
         EngineOp::Expand { expr, vars } => ops::expand::run(expr, vars, settings),
         EngineOp::Factor { expr, amount, vars } => ops::factor::run(expr, *amount, vars, settings),
         EngineOp::Approximate { expr, digits } => {
-            // A matrix function of a square matrix is valued by the matrix pass, which the
-            // simplification below runs with no readability limit; the direct walk leaves the
-            // call as typed, so such an expression is simplified first.
-            if ops::matrix::holds_analysis_call(expr) {
+            // Some calls on a list are valued only by the matrix pass, which the
+            // simplification below runs with no readability limit; the direct walk leaves them
+            // as typed, so such an expression is simplified first.
+            if ops::matrix::holds_matrix_pass_call(expr) {
                 approximate_simplified(expr, *digits, settings, &mut remarks)
             } else {
                 match ops::approximate::run(expr, *digits, settings) {
@@ -679,7 +679,8 @@ fn evaluate_deferred(
 }
 
 /// Approximate for an expression that has no direct value, such as a dot product, an integral
-/// of a derivative or a matrix function of a square matrix: it is simplified as a Simplify
+/// of a derivative, a matrix function of a square matrix or a function of a number applied to a
+/// list: it is simplified as a Simplify
 /// request is, angle bracket included (see [`with_angle_bracket`]), the command calls the
 /// simplification kept are evaluated (Simplify's second phase, see [`evaluate_deferred`]), and
 /// that result is approximated. The simplification runs the matrix pass with no readability

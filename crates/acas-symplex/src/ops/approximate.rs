@@ -168,8 +168,9 @@ fn walk_held_free(
 /// take a value only once the index is substituted, so the error stands for a caller that
 /// simplifies first (see [`crate::engine`]). A subterm holding a list fails the conversion (no
 /// symplex tree holds one), so the error stands for that caller too: the Approximate operation
-/// simplifies first what holds a matrix function of a square matrix, and the matrix pass
-/// evaluates the call exactly, with no readability limit (see [`super::matrix::analysis`]).
+/// simplifies first what only the matrix pass values (see
+/// [`super::matrix::holds_matrix_pass_call`]), which evaluates it exactly, with no readability
+/// limit.
 /// Any other failure is reported.
 fn subterm_value(
     expr: &Expr,
@@ -287,7 +288,7 @@ fn walk_node(
                 // kept as typed below, so it is never valued as a whole: no evaluation
                 // removes the list.
                 numeric &= !matches!(child_walked, Walked::Rewritten(_))
-                    && !(super::matrix::is_matrix(child) && keeps_list_argument(head));
+                    && !(super::matrix::is_matrix(child) && keeps_list_argument(head, children));
                 walked.push(child_walked);
             }
             if numeric {
@@ -337,14 +338,18 @@ fn walk_node(
     }
 }
 
-/// Whether a node with this head stays unevaluated holding a list argument, kept as
-/// typed: a function that takes a number ([`is_number_function`]) and the factorials. No
-/// evaluation removes such a list, so valuing the node as a whole could only fail. A call
-/// that works on lists — a matrix function, say — is not kept: valuing it fails here, and
-/// the caller's simplify-first fallback evaluates it (see [`crate::engine`]).
-fn keeps_list_argument(head: &Head) -> bool {
+/// Whether a node with this head and these arguments stays unevaluated holding a list
+/// argument, kept as typed: a function that takes a number ([`is_number_function`]) and the
+/// factorials. No evaluation removes such a list, so valuing the node as a whole could only
+/// fail. A call that the matrix pass evaluates — a matrix function, or a function taken element
+/// by element (see [`super::matrix::applies_elementwise`]) — is not kept: valuing it here
+/// fails, and the caller's simplify-first path evaluates it (see [`crate::engine`]).
+fn keeps_list_argument(head: &Head, args: &[Expr]) -> bool {
     match head {
-        Head::Fn(name) => is_number_function(name.as_str()),
+        Head::Fn(name) => {
+            is_number_function(name.as_str())
+                && !super::matrix::applies_elementwise(name.as_str(), args)
+        }
         Head::Factorial | Head::DoubleFactorial => true,
         _ => false,
     }

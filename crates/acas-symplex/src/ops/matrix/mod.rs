@@ -41,8 +41,8 @@ use symplex::matrix::Matrix;
 use self::arithmetic::{eval_add, eval_div, eval_mul, eval_neg, eval_pow, eval_scaled_down};
 use self::calls::{
     eval_adjugate, eval_charpoly, eval_cross, eval_det, eval_dimension, eval_eigenvalues,
-    eval_eigenvectors, eval_element, eval_identity_matrix, eval_minor_or_cofactor, eval_nullspace,
-    eval_rank, eval_row_reduce, eval_trace, eval_transpose,
+    eval_eigenvectors, eval_element, eval_elementwise, eval_identity_matrix,
+    eval_minor_or_cofactor, eval_nullspace, eval_rank, eval_row_reduce, eval_trace, eval_transpose,
 };
 use crate::ops::contains_empty_list;
 
@@ -155,7 +155,10 @@ fn may_evaluate(expr: &Expr) -> bool {
 /// `charpoly` and `trace` take a vector or matrix argument (a symbol: `det(A)` stays). `minor`
 /// and `cofactor` take a matrix and two 1-based indices; `dimension`, `element`,
 /// `identity_matrix` and `cross` are evaluated when their arguments fit their form (see the
-/// evaluators below). A matrix function of a square matrix — `exp`, `ln`, `sqrt` — is evaluated
+/// evaluators below). `conj`, `re`, `im`, `floor` and `ceil` of a vector or matrix, and `mod`
+/// with one as first argument, apply to each element, simplified (see
+/// [`calls::eval_elementwise`]); a nested list and a `mod` divisor that holds a list keep the
+/// call as typed. A matrix function of a square matrix — `exp`, `ln`, `sqrt` — is evaluated
 /// by [`analysis`], which keeps the call as typed for a result too long to read unless
 /// `too_long` stands it (see [`TooLong`]). Every other call — another name, a wrong arity, a
 /// non-list argument such as `trace(A)` — stays unchanged. (The transpose has its own head and
@@ -196,6 +199,9 @@ fn eval_call(
         ("element", [first, index @ ..]) => eval_element(node, first, index, settings),
         ("identity_matrix", [n]) => eval_identity_matrix(node, n, settings),
         ("cross", [u, v]) => eval_cross(node, u, v),
+        (_, [arg, rest @ ..]) if applies_elementwise(name.as_str(), children) => {
+            eval_elementwise(name, arg, rest, settings, warnings)
+        }
         _ => Ok(node.clone()),
     }
 }
@@ -248,11 +254,34 @@ pub(crate) fn analysis_call(expr: &Expr) -> Option<(MatrixFunction, &Expr)> {
     }
 }
 
-/// Whether `expr` holds a matrix function call of a square matrix (see [`analysis_call`]) —
-/// the forms the Approximate operation simplifies first, so the matrix pass values them with no
-/// readability limit (see [`crate::engine`]).
-pub(crate) fn holds_analysis_call(expr: &Expr) -> bool {
-    expr.any(|node| analysis_call(node).is_some())
+/// Whether `name(args)` applies to each element of a vector or matrix: `conj`, `re`, `im`,
+/// `floor` and `ceil` of one, and `mod` with one as first argument and a divisor that is no list.
+/// A nested list has no element to apply to, so such a call keeps its form.
+pub(crate) fn applies_elementwise(name: &str, args: &[Expr]) -> bool {
+    let flat = |items: &[Expr]| !items.iter().any(holds_list);
+    let arg = match (name, args) {
+        ("conj" | "re" | "im" | "floor" | "ceil", [arg]) => arg,
+        ("mod", [arg, divisor]) if !holds_list(divisor) => arg,
+        _ => return false,
+    };
+    match arg {
+        Expr::Node(Head::Vector, items) => flat(items),
+        Expr::Node(Head::Matrix, rows) => rows
+            .iter()
+            .all(|row| matches!(row, Expr::Node(Head::Vector, cells) if flat(cells))),
+        _ => false,
+    }
+}
+
+/// Whether `expr` holds a call that only the matrix pass values: a matrix function of a square
+/// matrix or a function of a number taken element by element. Approximate simplifies such an
+/// expression first.
+pub(crate) fn holds_matrix_pass_call(expr: &Expr) -> bool {
+    expr.any(|node| {
+        analysis_call(node).is_some()
+            || matches!(node, Expr::Node(Head::Fn(name), args)
+                if applies_elementwise(name.as_str(), args))
+    })
 }
 
 /// Whether `exp` is the literal exponent one half: the rational `1/2` or the quotient `1/2`

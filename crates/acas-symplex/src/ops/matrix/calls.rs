@@ -5,7 +5,8 @@ use acas_expr::build::{
     self, add, eq, int, matrix as matrix_node, mul, neg, sym, vector as vector_node,
 };
 use acas_expr::names::CONSTANTS;
-use acas_expr::{Expr, Head, free_variable_names};
+use acas_expr::{Expr, Head, Name, free_variable_names};
+use acas_i18n::Text;
 use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
@@ -14,6 +15,7 @@ use super::convert::{
     from_matrix, index_position, integer_arg, matrix_arg, refuse_nested_lists, square_matrix,
 };
 use crate::context::{from_ex, math};
+use crate::ops::lists::simplify_one;
 
 /// The error of an eigenvalue computation: a characteristic polynomial without all its roots in
 /// closed form says so, since the general "no answer" of [`math`] tells the user nothing about
@@ -298,4 +300,43 @@ pub(super) fn eval_cross(node: &Expr, u: &Expr, v: &Expr) -> Result<Expr, Engine
         difference(c, d, a, f),
         difference(a, e, b, d),
     ]))
+}
+
+// ---------------------------------------------------------------- element by element
+
+/// `name` applied to each element of the vector or matrix `arg`, with `rest` as the trailing
+/// arguments (the divisor of a `mod` call), for a call that
+/// [`applies_elementwise`](super::applies_elementwise): every element becomes the call
+/// `name(element, …rest)` and the whole is simplified (see [`simplify_one`]), so each element
+/// comes back as its value in the argument's own head and shape.
+pub(super) fn eval_elementwise(
+    name: &Name,
+    arg: &Expr,
+    rest: &[Expr],
+    settings: &EvalSettings,
+    warnings: &mut Vec<Text>,
+) -> Result<Expr, EngineError> {
+    let call = |element: &Expr| {
+        Expr::Node(
+            Head::Fn(name.clone()),
+            std::iter::once(element.clone())
+                .chain(rest.iter().cloned())
+                .collect(),
+        )
+    };
+    let each = |items: &[Expr]| Expr::Node(Head::Vector, items.iter().map(call).collect());
+    let mapped = match arg {
+        Expr::Node(Head::Matrix, rows) => Expr::Node(
+            Head::Matrix,
+            rows.iter()
+                .map(|row| match row {
+                    Expr::Node(_, cells) => each(cells),
+                    other => other.clone(),
+                })
+                .collect(),
+        ),
+        Expr::Node(_, items) => each(items),
+        other => other.clone(),
+    };
+    simplify_one(&mapped, settings, warnings)
 }
