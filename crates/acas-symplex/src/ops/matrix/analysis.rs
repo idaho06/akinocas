@@ -49,7 +49,7 @@ pub(super) fn eval(
         return Ok(node.clone());
     };
     if too_long == TooLong::KeepCall && !readable(&result) {
-        warnings.push(too_long_warning());
+        warnings.push(too_long_warning(&result));
         return Ok(node.clone());
     }
     if let Some(warning) = holds_where(&result, arg, settings) {
@@ -58,12 +58,20 @@ pub(super) fn eval(
     Ok(result)
 }
 
-/// The warning of an exact matrix answer too long to read.
-pub(super) fn too_long_warning() -> Text {
-    text!(
-        "msg-engine-matrix-too-long",
-        "the exact matrix is too long to read; Approximate gives its numbers"
-    )
+/// The warning of an exact matrix answer too long to read. It points to Approximate only when
+/// the answer holds no name: with one, there are no numbers to give.
+pub(super) fn too_long_warning(result: &Expr) -> Text {
+    if free_names(result).is_empty() {
+        text!(
+            "msg-engine-matrix-too-long",
+            "the exact matrix is too long to read; Approximate gives its numbers"
+        )
+    } else {
+        text!(
+            "msg-engine-matrix-too-long-names",
+            "the exact matrix is too long to read"
+        )
+    }
 }
 
 /// Why symplex gives no `function` of the square matrix `arg`.

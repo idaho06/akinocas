@@ -5,7 +5,8 @@
 ### Added
 
 - `exp`, `ln` and `sqrt` of a square matrix are the matrix functions, as are `e^M` and `M^(1/2)`. An
-  exact answer too long to read stays as typed, and Approximate gives its numbers.
+  exact answer too long to read stays as typed, and for a matrix of numbers Approximate gives its
+  numbers.
 - `M^0` is the identity, and `M^n` gives a formula when `n` is declared a positive integer.
 - `conj`, `re`, `im`, `floor`, `ceil` and `mod` go element by element over lists and matrices.
 - `inverse(M)` is `M^-1` and `determinant(M)` is `det(M)`. Neither name is reserved.

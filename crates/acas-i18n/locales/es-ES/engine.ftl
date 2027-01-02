@@ -95,6 +95,7 @@ msg-engine-matrix-here = aquí no se puede usar una matriz
 msg-engine-matrix-scalar = no se puede resolver una ecuación matricial contra un escalar
 msg-engine-matrix-shapes = los lados de la ecuación matricial tienen formas distintas ({ $left } y { $right })
 msg-engine-matrix-too-long = la matriz exacta es demasiado larga para leerla; Aproximar da sus números
+msg-engine-matrix-too-long-names = la matriz exacta es demasiado larga para leerla
 msg-engine-multiply-shapes = no se puede multiplicar { $left } por { $right }
 msg-engine-name-unknowns = indica las incógnitas: el sistema tiene más variables que ecuaciones (usa vars)
 msg-engine-ne = todavía no se puede resolver ≠

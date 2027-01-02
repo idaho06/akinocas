@@ -266,7 +266,7 @@ pub(super) fn eval_pow(
         // The formula is an answer like a matrix function's: it can be too long to read,
         // and it can divide by a parameter.
         if too_long == TooLong::KeepCall && !readable(&formula) {
-            warnings.push(too_long_warning());
+            warnings.push(too_long_warning(&formula));
             return echo();
         }
         warnings.extend(holds_where(&formula, base, settings));
