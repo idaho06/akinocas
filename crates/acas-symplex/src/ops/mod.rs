@@ -74,7 +74,7 @@ use acas_i18n::Text;
 
 /// `expr` with the value of every node the engine's tree cannot hold, children first: the matrix
 /// pass on each node and, with `calculus`, the calculus pass before it, each collecting its
-/// warnings there. Scalar parts keep their form: nothing is simplified, since cancelling a
+/// warnings in `warnings`. Scalar parts keep their form: nothing is simplified, since cancelling a
 /// factor changes the solutions of an equation. A sum/product whose body holds a generic matrix
 /// call over the index is decided before the walk descends into the body, which would evaluate
 /// the call once for general index values (see [`calculus::index_call`]). `bound` names the
@@ -83,16 +83,18 @@ pub(crate) fn evaluate_operands(
     expr: &Expr,
     bound: &[Name],
     settings: &EvalSettings,
-    mut calculus: Option<&mut Vec<Text>>,
+    calculus: bool,
+    warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     fn go(
         expr: &Expr,
         bound: &[Name],
         settings: &EvalSettings,
-        calculus: &mut Option<&mut Vec<Text>>,
+        calculus: bool,
+        warnings: &mut Vec<Text>,
     ) -> Result<Expr, EngineError> {
         if let Some(decided) = calculus::index_call(expr, settings) {
-            return decide(expr, decided, bound, settings, calculus);
+            return decide(expr, decided, bound, settings, calculus, warnings);
         }
         let Expr::Node(head, children) = expr else {
             return Ok(expr.clone());
@@ -100,14 +102,19 @@ pub(crate) fn evaluate_operands(
         let inside = calculus::bound_inside(expr, bound);
         let children = children
             .iter()
-            .map(|child| go(child, &inside, settings, calculus))
+            .map(|child| go(child, &inside, settings, calculus, warnings))
             .collect::<Result<Vec<_>, _>>()?;
         let walked = Expr::Node(head.clone(), children);
+        // The binder's own warnings belong to the calculus pass.
         let mut unused = Vec::new();
-        let warnings = calculus.as_deref_mut().unwrap_or(&mut unused);
-        match calculus::waiting_binder(expr, &walked, settings, warnings)? {
-            Some(decided) => decide(expr, decided, bound, settings, calculus),
-            None => passes(walked, bound, settings, calculus),
+        let own = if calculus {
+            &mut *warnings
+        } else {
+            &mut unused
+        };
+        match calculus::waiting_binder(expr, &walked, settings, own)? {
+            Some(decided) => decide(expr, decided, bound, settings, calculus, warnings),
+            None => passes(walked, bound, settings, calculus, warnings),
         }
     }
 
@@ -116,10 +123,11 @@ pub(crate) fn evaluate_operands(
         decided: calculus::IndexCall,
         bound: &[Name],
         settings: &EvalSettings,
-        calculus: &mut Option<&mut Vec<Text>>,
+        calculus: bool,
+        warnings: &mut Vec<Text>,
     ) -> Result<Expr, EngineError> {
-        match decided.combine(|term| go(term, bound, settings, calculus))? {
-            Some(combined) => passes(combined, bound, settings, calculus),
+        match decided.combine(|term| go(term, bound, settings, calculus, warnings))? {
+            Some(combined) => passes(combined, bound, settings, calculus, warnings),
             None => Ok(expr.clone()),
         }
     }
@@ -128,26 +136,24 @@ pub(crate) fn evaluate_operands(
         node: Expr,
         bound: &[Name],
         settings: &EvalSettings,
-        calculus: &mut Option<&mut Vec<Text>>,
+        calculus: bool,
+        warnings: &mut Vec<Text>,
     ) -> Result<Expr, EngineError> {
         // A leaf keeps its form: the passes run on nodes only.
         let Expr::Node(..) = &node else {
             return Ok(node);
         };
-        let node = match calculus.as_deref_mut() {
-            Some(warnings) => calculus::eval(node, bound, settings, warnings)?,
-            None => node,
+        let node = if calculus {
+            calculus::eval(node, bound, settings, warnings)?
+        } else {
+            node
         };
-        // The matrix pass collects its warnings where the calculus pass collects its own;
-        // with no channel (the matrix-only operand pass) they are dropped. The operand pass
-        // serves operations that show their results, so a result too long to read keeps the
-        // call as typed (see [`matrix::TooLong`]).
-        let mut unused = Vec::new();
-        let warnings = calculus.as_deref_mut().unwrap_or(&mut unused);
+        // The operand pass serves operations that show their results, so a result too long to
+        // read keeps the call as typed (see [`matrix::TooLong`]).
         matrix::eval(node, settings, warnings, matrix::TooLong::KeepCall)
     }
 
-    go(expr, bound, settings, &mut calculus)
+    go(expr, bound, settings, calculus, warnings)
 }
 
 /// The paired entries of two vectors of one length, or the paired cells, row by row, of two

@@ -747,7 +747,7 @@ fn unknown_names(op: &EngineOp) -> Vec<Name> {
 
 /// The operation with the lists, matrices and integrals of its expressions evaluated (see
 /// [`ops::evaluate_operands`]), as the plan's operand pass decides: the matrix arithmetic
-/// alone, or the `vector` lists first and then the calculus, whose warnings go to `warnings`.
+/// alone, or the `vector` lists first and then the calculus. Their warnings go to `warnings`.
 fn evaluate_operands(
     mut op: EngineOp,
     plan: &OpPlan,
@@ -759,13 +759,13 @@ fn evaluate_operands(
         OperandPass::None => {}
         OperandPass::Matrix => {
             for expr in op.exprs_mut() {
-                *expr = ops::evaluate_operands(expr, &unknowns, settings, None)?;
+                *expr = ops::evaluate_operands(expr, &unknowns, settings, false, warnings)?;
             }
         }
         OperandPass::Full => {
             for expr in op.exprs_mut() {
                 let listed = ops::lists::evaluate_generators(expr, settings, warnings)?;
-                *expr = ops::evaluate_operands(&listed, &unknowns, settings, Some(warnings))?;
+                *expr = ops::evaluate_operands(&listed, &unknowns, settings, true, warnings)?;
             }
         }
     }

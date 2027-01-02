@@ -9,10 +9,12 @@ use symplex::context::Context;
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
 
+use super::analysis::{holds_where, too_long_warning};
 use super::convert::{
     column_matrix, from_matrix, integer_value, matrix_arg, row_matrix, shape_phrase,
     shape_phrase_of, to_matrix,
 };
+use super::readable::readable;
 use super::{TooLong, is_matrix, negated_matrix};
 use crate::context::{declared_context, from_ex, math, to_ex};
 use crate::ops::declared::positive_integer_for;
@@ -258,10 +260,17 @@ pub(super) fn eval_pow(
         if !positive_integer_for(settings, name) {
             return echo();
         }
-        return match symbolic_power(base, name, settings)? {
-            Some(formula) => Ok(formula),
-            None => echo(),
+        let Some(formula) = symbolic_power(base, name, settings)? else {
+            return echo();
         };
+        // The formula is an answer like a matrix function's: it can be too long to read,
+        // and it can divide by a parameter.
+        if too_long == TooLong::KeepCall && !readable(&formula) {
+            warnings.push(too_long_warning());
+            return echo();
+        }
+        warnings.extend(holds_where(&formula, base, settings));
+        return Ok(formula);
     };
     // The exponent is an integer literal, so it has no free variables: declaring the base's
     // declares the node's.

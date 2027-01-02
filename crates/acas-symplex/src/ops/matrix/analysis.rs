@@ -49,16 +49,21 @@ pub(super) fn eval(
         return Ok(node.clone());
     };
     if too_long == TooLong::KeepCall && !readable(&result) {
-        warnings.push(text!(
-            "msg-engine-matrix-too-long",
-            "the exact matrix is too long to read; Approximate gives its numbers"
-        ));
+        warnings.push(too_long_warning());
         return Ok(node.clone());
     }
     if let Some(warning) = holds_where(&result, arg, settings) {
         warnings.push(warning);
     }
     Ok(result)
+}
+
+/// The warning of an exact matrix answer too long to read.
+pub(super) fn too_long_warning() -> Text {
+    text!(
+        "msg-engine-matrix-too-long",
+        "the exact matrix is too long to read; Approximate gives its numbers"
+    )
 }
 
 /// Why symplex gives no `function` of the square matrix `arg`.
@@ -114,7 +119,7 @@ fn evaluate(
 /// factors that must not vanish, named as a definite integral's value names them (see
 /// [`crate::ops::calculus::holds_where_warning`]). Every free name of the result is a
 /// parameter of the answer, and a factor the argument shows by itself is left out.
-fn holds_where(result: &Expr, arg: &Expr, settings: &EvalSettings) -> Option<Text> {
+pub(super) fn holds_where(result: &Expr, arg: &Expr, settings: &EvalSettings) -> Option<Text> {
     let ctx = declared_context(result, settings).ok()?;
     let on_parameters = |factor: &Expr| !free_names(factor).is_empty();
     crate::ops::calculus::holds_where_warning(result, arg, &on_parameters, &ctx, settings)
