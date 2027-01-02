@@ -1367,6 +1367,12 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    /// Whether `name` reads as the matrix inverse spelling: only typed input does, and a
+    /// user definition of the name wins over the spelling.
+    fn is_inverse_spelling(&self, name: &str) -> bool {
+        !self.canonical && name == "inverse" && self.user_names.get(name).is_none()
+    }
+
     /// Handles a consumed `Name` token at `span`: a Greek letter is stored by its name, a
     /// constant alias by its canonical constant; a function name becomes an application —
     /// with `(` a parenthesized call, without one a simple argument — and anything else a
@@ -1387,10 +1393,8 @@ impl<'a> Parser<'a> {
         {
             return Err(missing_argument(&span));
         }
-        // The inverse spelling is no built-in function, so `is_function` does not know it:
-        // only typed input directly before `(` reads it, and a user definition wins.
-        let inverse =
-            paren && !self.canonical && name == "inverse" && self.user_names.get(&name).is_none();
+        // The inverse spelling is no built-in function, so `is_function` does not know it.
+        let inverse = paren && self.is_inverse_spelling(&name);
         if !inverse && !self.is_function(&name, self.peek_kind()) {
             return self.leaf(Expr::Sym(Name::new(name)), &span);
         }
@@ -1444,9 +1448,9 @@ impl<'a> Parser<'a> {
             self.separated_list(parse_arg, TokenKind::Comma)?
         };
         let close = self.expect(TokenKind::RParen)?;
-        // The inverse spelling takes exactly one argument, like the matrix function it
-        // names; any other count is the usual argument-count error.
-        let inverse = !self.canonical && name == "inverse" && self.user_names.get(&name).is_none();
+        // The inverse spelling takes exactly one argument; any other count is the usual
+        // argument-count error.
+        let inverse = self.is_inverse_spelling(&name);
         let accepts = if inverse {
             args.len() == 1
         } else if is_builtin_function(&name) {
@@ -1922,7 +1926,7 @@ fn spelling_at_end(word: &str, user: &UserNames) -> Option<(&'static str, &'stat
 
 /// In word mode, replaces a name token that is exactly a before-`(` spelling
 /// ([`PAREN_FUNCTION_SPELLINGS`]) and directly precedes `(` — with or without a space — by
-/// one token carrying the canonical function name, so `tg(x)` and `tg (x)` read `tan(x)`.
+/// one token carrying the name it stands for, so `tg(x)` and `tg (x)` read `tan(x)`.
 /// A user-defined name keeps its meaning, and anywhere but before `(` the name stays as
 /// typed. In character mode the same reading happens in [`split_name_tokens`].
 fn spell_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
