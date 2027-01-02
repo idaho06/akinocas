@@ -302,6 +302,13 @@ pub(crate) fn complex_for(settings: &EvalSettings, name: &str) -> bool {
             .any(|a| a.var.as_str() == name && matches!(a.domain, VarDomain::Complex))
 }
 
+/// Whether the request declares `name` a positive integer (see [`Declared::positive_integer`]);
+/// `false` for an undeclared name and one declared complex alike, so a caller that only asks
+/// for the positive integer does not tell them apart.
+pub(crate) fn positive_integer_for(settings: &EvalSettings, name: &str) -> bool {
+    Declared::of(settings, name).is_some_and(|declared| declared.positive_integer())
+}
+
 /// The preposition of the "No solutions" note.
 #[derive(Clone, Copy)]
 enum Preposition {

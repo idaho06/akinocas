@@ -16,7 +16,7 @@ use super::convert::{
 };
 use super::{is_matrix, negated_matrix};
 use crate::context::{declared_context, from_ex, math, to_ex};
-use crate::ops::declared::Declared;
+use crate::ops::declared::positive_integer_for;
 
 /// The math error of an operation on two operands whose shapes do not fit: both shapes are
 /// named as typed, with their article. The shapes are known here, before symplex runs, so the
@@ -243,7 +243,7 @@ pub(super) fn eval_pow(
             return echo();
         };
         let name = name.as_str();
-        if !Declared::of(settings, name).is_some_and(|declared| declared.positive_integer()) {
+        if !positive_integer_for(settings, name) {
             return echo();
         }
         return match symbolic_power(base, name, settings)? {
@@ -254,16 +254,9 @@ pub(super) fn eval_pow(
     // The exponent is an integer literal, so it has no free variables: declaring the base's
     // declares the node's.
     let (_, m, is_vector) = matrix_arg(base, settings)?;
-    if n.sign() == Sign::NoSign {
-        // `M^0` is the identity of its size, singular or not; a vector or a non-square
-        // matrix has no zero power either.
-        let (nrows, ncols) = m.shape();
-        if nrows != ncols {
-            return Err(power_needs_square(shape_phrase_of(is_vector, nrows, ncols)));
-        }
-        return from_matrix(&m.powi(0).map_err(math)?, is_vector);
-    }
-    if n.sign() == Sign::Plus {
+    if n.sign() != Sign::Minus {
+        // A non-negative exponent needs no inverse, so `0` is the identity of the size,
+        // singular or not; a vector or a non-square matrix has no such power either.
         let Some(k) = u32::try_from(&n).ok() else {
             return echo();
         };

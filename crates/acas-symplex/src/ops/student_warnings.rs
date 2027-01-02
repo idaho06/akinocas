@@ -18,7 +18,7 @@ use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
 
-use super::declared::Declared;
+use super::declared::positive_integer_for;
 use super::matrix::{
     holds_list, integer_value, is_matrix, known_singular, matrix_arg, negated_matrix, shape_dims,
     shape_name_of,
@@ -312,7 +312,7 @@ fn inverse_warning(base: &Expr, settings: &EvalSettings, warnings: &mut Vec<Text
 // ---------------------------------------------------------------- a symbolic power
 
 /// The warning for a symbolic power of a square matrix left unevaluated: a formula needs
-/// the exponent declared a positive integer (see [`Declared::positive_integer`]). Silent
+/// the exponent declared a positive integer (see [`positive_integer_for`]). Silent
 /// when the name is a constant, when it is already declared a positive integer — a matrix
 /// with no formula, nilpotent or zero, stays as typed silently —, when the base is not a
 /// square matrix, and when the exponent is not a single name.
@@ -327,7 +327,7 @@ fn symbolic_power_warning(children: &[Expr], settings: &EvalSettings, warnings: 
     if CONSTANTS.contains(&name) || !is_matrix(base) {
         return;
     }
-    if Declared::of(settings, name).is_some_and(|declared| declared.positive_integer()) {
+    if positive_integer_for(settings, name) {
         return;
     }
     // The conversion decided the shape, so only a square matrix warns.
