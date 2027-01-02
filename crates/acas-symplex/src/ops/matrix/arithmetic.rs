@@ -1,7 +1,7 @@
 //! Vector and matrix arithmetic keeps shape information while symplex evaluates the entries.
 
+use crate::ops::piecewise::is_piecewise_head;
 use acas_engine::{EngineError, EvalSettings};
-use acas_expr::names::{PIECEWISE_FUNCTION, ROOT_OF};
 use acas_expr::{Expr, Head};
 use acas_i18n::Text;
 use num_bigint::{BigInt, Sign};
@@ -9,12 +9,11 @@ use symplex::context::Context;
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
 
-use super::analysis::{holds_where, too_long_warning};
+use super::analysis;
 use super::convert::{
     column_matrix, from_matrix, integer_value, matrix_arg, row_matrix, shape_phrase,
     shape_phrase_of, to_matrix,
 };
-use super::readable::readable;
 use super::{TooLong, is_matrix, negated_matrix};
 use crate::context::{declared_context, from_ex, math, to_ex};
 use crate::ops::declared::positive_integer_for;
@@ -229,10 +228,9 @@ fn matmul_checked(
 /// is a math error naming the shape (see [`power_needs_square`]) — a vector of one is a 1×1
 /// matrix and keeps its power. A singular matrix has no inverse, so a negative power leaves
 /// the node unchanged. A single name the session declares a positive integer gives the
-/// symbolic power (see [`symbolic_power`]); any other exponent stays as typed — except, for a
-/// square matrix, the exponent `1/2`, the matrix square root, and the base `e`, the matrix
-/// exponential (see [`super::analysis`]), whose warnings go to `warnings` and whose results too
-/// long to read keep the call as typed unless `too_long` stands them (see [`TooLong`]).
+/// symbolic power (see [`symbolic_power`]), whose warnings go to `warnings` and which, too long
+/// to read, keeps the call as typed unless `too_long` stands it (see [`TooLong`]); any other
+/// exponent stays as typed.
 pub(super) fn eval_pow(
     node: &Expr,
     children: &[Expr],
@@ -245,11 +243,6 @@ pub(super) fn eval_pow(
         return Ok(node.clone());
     };
     let echo = || Ok(node.clone());
-    // `e^M` and `M^(1/2)` are the matrix functions of a square matrix; any other form keeps
-    // the rules below.
-    if let Some((function, arg)) = super::analysis_call(node) {
-        return super::analysis::eval(function, node, arg, settings, warnings, too_long);
-    }
     let Some(n) = integer_value(exp) else {
         // No integer literal: a single name the session declares a positive integer gives
         // the symbolic power; any other exponent stays as typed, its base unconverted.
@@ -265,12 +258,9 @@ pub(super) fn eval_pow(
         };
         // The formula is an answer like a matrix function's: it can be too long to read,
         // and it can divide by a parameter.
-        if too_long == TooLong::KeepCall && !readable(&formula) {
-            warnings.push(too_long_warning(&formula));
-            return echo();
-        }
-        warnings.extend(holds_where(&formula, base, settings));
-        return Ok(formula);
+        return Ok(analysis::answer(
+            formula, node, base, settings, warnings, too_long,
+        ));
     };
     // The exponent is an integer literal, so it has no free variables: declaring the base's
     // declares the node's.
@@ -333,10 +323,8 @@ fn symbolic_power(
 fn holds_no_formula(expr: &Expr) -> bool {
     expr.any(|node| match node {
         Expr::Sym(name) => name.as_str() == "nan",
-        Expr::Node(Head::Fn(name), _) => {
-            name.as_str() == PIECEWISE_FUNCTION || name.as_str() == ROOT_OF
-        }
         Expr::Node(Head::Opaque(name), _) => name == "Piecewise",
+        Expr::Node(head, _) => head.is_root_of() || is_piecewise_head(head),
         _ => false,
     })
 }

@@ -13,6 +13,7 @@
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::Expr;
 use acas_i18n::Text;
+use symplex::matrix::Matrix;
 
 use super::convert::{from_matrix, known_singular, matrix_arg};
 use super::readable::{TooLong, readable};
@@ -44,23 +45,36 @@ pub(super) fn eval(
     warnings: &mut Vec<Text>,
     too_long: TooLong,
 ) -> Result<Expr, EngineError> {
-    let Some(result) = evaluate(function, arg, settings)? else {
-        warnings.push(refusal(function, arg, settings)?);
+    let (_, m, _) = matrix_arg(arg, settings)?;
+    let Some(result) = evaluate(function, &m) else {
+        warnings.push(refusal(function, &m));
         return Ok(node.clone());
     };
+    Ok(answer(result, node, arg, settings, warnings, too_long))
+}
+
+/// The exact matrix `result` as the answer to `node`, whose matrix argument is `arg`: the call as
+/// typed, with a warning, when the result does not read (see [`readable`]) and `too_long` keeps
+/// the call; else the result, with the holds-where warning it needs (see [`holds_where`]).
+pub(super) fn answer(
+    result: Expr,
+    node: &Expr,
+    arg: &Expr,
+    settings: &EvalSettings,
+    warnings: &mut Vec<Text>,
+    too_long: TooLong,
+) -> Expr {
     if too_long == TooLong::KeepCall && !readable(&result) {
         warnings.push(too_long_warning(&result));
-        return Ok(node.clone());
+        return node.clone();
     }
-    if let Some(warning) = holds_where(&result, arg, settings) {
-        warnings.push(warning);
-    }
-    Ok(result)
+    warnings.extend(holds_where(&result, arg, settings));
+    result
 }
 
 /// The warning of an exact matrix answer too long to read. It points to Approximate only when
 /// the answer holds no name: with one, there are no numbers to give.
-pub(super) fn too_long_warning(result: &Expr) -> Text {
+fn too_long_warning(result: &Expr) -> Text {
     if free_names(result).is_empty() {
         text!(
             "msg-engine-matrix-too-long",
@@ -75,17 +89,13 @@ pub(super) fn too_long_warning(result: &Expr) -> Text {
 }
 
 /// Why symplex gives no `function` of the square matrix `arg`.
-fn refusal(
-    function: MatrixFunction,
-    arg: &Expr,
-    settings: &EvalSettings,
-) -> Result<Text, EngineError> {
-    Ok(match function {
+fn refusal(function: MatrixFunction, m: &Matrix) -> Text {
+    match function {
         MatrixFunction::Exp => text!(
             "msg-engine-no-exponential",
             "no exponential of this matrix was found"
         ),
-        MatrixFunction::Ln if known_singular(&matrix_arg(arg, settings)?.1) => text!(
+        MatrixFunction::Ln if known_singular(m) => text!(
             "msg-engine-singular-log",
             "the matrix is singular, so it has no logarithm"
         ),
@@ -97,37 +107,33 @@ fn refusal(
             "msg-engine-no-square-root",
             "no square root of this matrix was found"
         ),
-    })
+    }
 }
 
-/// The exact `function` of the square matrix `arg`, in the context with the session's
+/// The exact `function` of the square matrix `m`, whose context carries the session's
 /// declarations, each entry simplified: `None` when symplex refuses — a singular matrix has no
 /// logarithm, a nilpotent Jordan block no square root — or the result does not convert back. No
 /// readability limit applies here; the caller decides what a result too long to read does (see
 /// [`TooLong`]).
-fn evaluate(
-    function: MatrixFunction,
-    arg: &Expr,
-    settings: &EvalSettings,
-) -> Result<Option<Expr>, EngineError> {
-    let (_, m, _) = matrix_arg(arg, settings)?;
+fn evaluate(function: MatrixFunction, m: &Matrix) -> Option<Expr> {
     let result = match function {
         MatrixFunction::Exp => m.matrix_exp(),
         MatrixFunction::Ln => m.matrix_log(),
         MatrixFunction::Sqrt => m.matrix_sqrt(),
     };
-    let Ok(result) = result else {
-        return Ok(None);
-    };
-    let result = result.map(|entry| entry.simplify());
-    Ok(from_matrix(&result, false).ok())
+    let result = result.ok()?.map(|entry| entry.simplify());
+    from_matrix(&result, false).ok()
 }
 
 /// The warning the answer carries when an entry divides by a parameter that can vanish: the
 /// factors that must not vanish, named as a definite integral's value names them (see
 /// [`crate::ops::calculus::holds_where_warning`]). Every free name of the result is a
 /// parameter of the answer, and a factor the argument shows by itself is left out.
-pub(super) fn holds_where(result: &Expr, arg: &Expr, settings: &EvalSettings) -> Option<Text> {
+fn holds_where(result: &Expr, arg: &Expr, settings: &EvalSettings) -> Option<Text> {
+    // Without a name there is no parameter to condition on, and the analysis walks the result.
+    if free_names(result).is_empty() {
+        return None;
+    }
     let ctx = declared_context(result, settings).ok()?;
     let on_parameters = |factor: &Expr| !free_names(factor).is_empty();
     crate::ops::calculus::holds_where_warning(result, arg, &on_parameters, &ctx, settings)

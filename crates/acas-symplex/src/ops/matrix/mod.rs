@@ -44,6 +44,7 @@ use self::calls::{
     eval_eigenvectors, eval_element, eval_elementwise, eval_identity_matrix,
     eval_minor_or_cofactor, eval_nullspace, eval_rank, eval_row_reduce, eval_trace, eval_transpose,
 };
+use crate::ops::complex_args::is_euler;
 use crate::ops::contains_empty_list;
 
 /// Evaluates the vector and matrix arithmetic of `expr` in a fresh symplex context (the
@@ -97,6 +98,10 @@ pub(crate) fn eval(
         Expr::Node(Head::Vector, items) => return Ok(build::list(items)),
         other => other,
     };
+    // A matrix function of a square matrix answers before the rules below.
+    if let Some((function, arg)) = analysis_call(&expr) {
+        return analysis::eval(function, &expr, arg, settings, warnings, too_long);
+    }
     match &expr {
         Expr::Node(Head::Add, children) if has_matrix_operand(children) => {
             eval_add(&expr, children, settings)
@@ -105,15 +110,6 @@ pub(crate) fn eval(
             eval_mul(&expr, children, settings)
         }
         Expr::Node(Head::Pow, children) if children.len() == 2 && is_matrix(&children[0]) => {
-            eval_pow(&expr, children, settings, warnings, too_long)
-        }
-        // `e^M` is the matrix exponential of `M` (see [`analysis`]); any other scalar base
-        // with a matrix exponent stays as typed.
-        Expr::Node(Head::Pow, children)
-            if children.len() == 2
-                && matches!(&children[0], Expr::Sym(name) if name.as_str() == "e")
-                && is_matrix(&children[1]) =>
-        {
             eval_pow(&expr, children, settings, warnings, too_long)
         }
         Expr::Node(Head::Div, children)
@@ -132,7 +128,7 @@ pub(crate) fn eval(
             eval_transpose(&children[0], settings)
         }
         Expr::Node(Head::Fn(name), children) => {
-            eval_call(&expr, name, children, settings, warnings, too_long)
+            eval_call(&expr, name, children, settings, warnings)
         }
         _ => Ok(expr),
     }
@@ -158,9 +154,7 @@ fn may_evaluate(expr: &Expr) -> bool {
 /// evaluators below). `conj`, `re`, `im`, `floor` and `ceil` of a vector or matrix, and `mod`
 /// with one as first argument, apply to each element, simplified (see
 /// [`calls::eval_elementwise`]); a nested list and a `mod` divisor that holds a list keep the
-/// call as typed. A matrix function of a square matrix — `exp`, `ln`, `sqrt` — is evaluated
-/// by [`analysis`], which keeps the call as typed for a result too long to read unless
-/// `too_long` stands it (see [`TooLong`]). Every other call — another name, a wrong arity, a
+/// call as typed. Every other call — another name, a wrong arity, a
 /// non-list argument such as `trace(A)` — stays unchanged. (The transpose has its own head and
 /// is dispatched in [`eval`].)
 fn eval_call(
@@ -169,12 +163,7 @@ fn eval_call(
     children: &[Expr],
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
-    too_long: TooLong,
 ) -> Result<Expr, EngineError> {
-    // A matrix function of a square matrix answers before the call-shape rules below.
-    if let Some((function, arg)) = analysis_call(node) {
-        return analysis::eval(function, node, arg, settings, warnings, too_long);
-    }
     // A cell such as `element(A, r, 1)` with `r` still free stands for a number that only a
     // later substitution gives, so the function waits for it.
     let ready = |arg: &Expr| is_matrix(arg) && !entries_hold_list(arg);
@@ -215,7 +204,7 @@ pub(crate) fn is_matrix(expr: &Expr) -> bool {
 
 /// Whether `expr` is a square matrix node: a matrix — not a vector — with as many rows as
 /// columns. Only a square matrix has the matrix functions (see [`analysis`]).
-pub(crate) fn square_matrix_node(expr: &Expr) -> bool {
+fn square_matrix_node(expr: &Expr) -> bool {
     matches!(shape_dims(expr), Some((false, nrows, ncols)) if nrows == ncols)
 }
 
@@ -245,7 +234,7 @@ pub(crate) fn analysis_call(expr: &Expr) -> Option<(MatrixFunction, &Expr)> {
             let [base, exp] = children.as_slice() else {
                 return None;
             };
-            if matches!(base, Expr::Sym(name) if name.as_str() == "e") && square_ready(exp) {
+            if is_euler(base) && square_ready(exp) {
                 return Some((MatrixFunction::Exp, exp));
             }
             (is_half_exponent(exp) && square_ready(base)).then_some((MatrixFunction::Sqrt, base))

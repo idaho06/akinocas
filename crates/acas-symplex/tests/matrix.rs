@@ -330,9 +330,6 @@ const MATRICES: [&str; 4] = [
     "[[0,-1],[1,0]]",
 ];
 
-/// What `n :∈ Integer (0, inf)` declares.
-const POSITIVE_N: [&str; 2] = ["n integer", "n > 0"];
-
 /// The one result of Simplify on `expr` under `settings`.
 fn simplified(expr: acas_expr::Expr, settings: &EvalSettings) -> acas_expr::Expr {
     let op = EngineOp::Simplify {

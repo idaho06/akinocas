@@ -26,14 +26,16 @@ fn output(op: EngineOp, settings: EvalSettings) -> EngineOutput {
     run(op, settings).unwrap_or_else(|error| panic!("{shown}: {error:?}"))
 }
 
-/// The canonical text of the one result of Simplify, and its warning.
+/// The canonical text of the one result of Simplify under `settings`, and its warning.
+fn simplified_with(text: &str, settings: EvalSettings) -> (String, String) {
+    let (results, _, warning) = answer(simplify_op(typed(text)), settings);
+    let [result] = <[String; 1]>::try_from(results).expect("one result");
+    (result, warning.unwrap_or_default())
+}
+
+/// [`simplified_with`] the default settings.
 fn simplified(text: &str) -> (String, String) {
-    let output = output(simplify_op(typed(text)), EvalSettings::default());
-    assert_eq!(output.results.len(), 1, "{text}: {:?}", output.results);
-    (
-        print_canonical(&output.results[0]),
-        output.warning.map(String::from).unwrap_or_default(),
-    )
+    simplified_with(text, EvalSettings::default())
 }
 
 /// Asserts that `text` and `expected` simplify to the same value, without a warning.
@@ -296,14 +298,9 @@ fn a_singular_matrix_with_a_long_square_root_says_that_it_is_long() {
     assert!(!warning.contains("no square root"), "{warning:?}");
 }
 
-/// Simplify on `text` with `n` declared a positive integer: the result and the warning.
+/// [`simplified`] with `n` declared a positive integer.
 fn with_positive_n(text: &str) -> (String, String) {
-    let settings = declared(EvalSettings::default(), &["n integer", "n > 0"]);
-    let output = output(simplify_op(typed(text)), settings);
-    (
-        print_canonical(&output.results[0]),
-        output.warning.map(String::from).unwrap_or_default(),
-    )
+    simplified_with(text, declared(EvalSettings::default(), &POSITIVE_N))
 }
 
 #[test]

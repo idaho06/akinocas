@@ -231,7 +231,7 @@ fn call_value(ctx: &Context, call: &Expr) -> Option<Expr> {
 }
 
 /// The number of nodes of the tree: every leaf and every node counts one.
-fn count_nodes(expr: &Expr) -> usize {
+pub(crate) fn count_nodes(expr: &Expr) -> usize {
     match expr {
         Expr::Node(_, children) => 1 + children.iter().map(count_nodes).sum::<usize>(),
         _ => 1,

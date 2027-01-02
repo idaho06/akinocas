@@ -316,27 +316,24 @@ pub(super) fn eval_elementwise(
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
-    let call = |element: &Expr| {
-        Expr::Node(
+    simplify_one(&map_elements(name, arg, rest), settings, warnings)
+}
+
+/// `expr` with every element below its list nodes replaced by the call `name(element, …rest)`.
+fn map_elements(name: &Name, expr: &Expr, rest: &[Expr]) -> Expr {
+    match expr {
+        Expr::Node(head @ (Head::Vector | Head::Matrix), items) => Expr::Node(
+            head.clone(),
+            items
+                .iter()
+                .map(|item| map_elements(name, item, rest))
+                .collect(),
+        ),
+        element => Expr::Node(
             Head::Fn(name.clone()),
             std::iter::once(element.clone())
                 .chain(rest.iter().cloned())
                 .collect(),
-        )
-    };
-    let each = |items: &[Expr]| vector_node(items.iter().map(call).collect());
-    let mapped = match arg {
-        Expr::Node(Head::Matrix, rows) => Expr::Node(
-            Head::Matrix,
-            rows.iter()
-                .map(|row| match row {
-                    Expr::Node(_, cells) => each(cells),
-                    other => other.clone(),
-                })
-                .collect(),
         ),
-        Expr::Node(_, items) => each(items),
-        other => other.clone(),
-    };
-    simplify_one(&mapped, settings, warnings)
+    }
 }

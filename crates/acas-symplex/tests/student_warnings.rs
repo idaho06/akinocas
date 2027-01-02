@@ -328,6 +328,6 @@ fn a_symbolic_power_of_a_matrix_asks_for_a_declaration() {
     for text in ["[[2,1],[1,2]]^2", "x^n", "[[2,1],[1,2]]^(1/3)"] {
         assert_silent(simplify(text), "to get a formula");
     }
-    let settings = declared(EvalSettings::default(), &["n integer", "n > 0"]);
+    let settings = declared(EvalSettings::default(), &POSITIVE_N);
     assert_silent_with(simplify("[[0,1],[0,0]]^n"), &settings, "to get a formula");
 }

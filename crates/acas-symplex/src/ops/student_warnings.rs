@@ -160,7 +160,11 @@ fn collect_wrong_kind(expr: &Expr, settings: &EvalSettings, warnings: &mut Vec<T
         Head::Factorial => number_argument_warnings("!", children, warnings),
         Head::DoubleFactorial => number_argument_warnings("!!", children, warnings),
         Head::Pow => {
-            sqrt_power_warning(expr, warnings);
+            // The matrix pass says why a matrix square root stays (see
+            // [`super::matrix::analysis`]).
+            if analysis_call(expr).is_none() {
+                sqrt_power_warning(children, warnings);
+            }
             inverse_power_warning(children, settings, warnings);
             symbolic_power_warning(children, settings, warnings);
         }
@@ -219,19 +223,15 @@ fn number_argument_warnings(name: &str, children: &[Expr], warnings: &mut Vec<Te
 
 /// The warning for a power that prints as a square root left holding a list or
 /// matrix base: the exponent is the literal `1/2`, or `-1/2`, which prints as
-/// `1 / sqrt(…)` (see [`crate::present`]). The matrix square root of a square
-/// matrix says why it stays in the matrix pass (see [`super::matrix::analysis`]).
-fn sqrt_power_warning(expr: &Expr, warnings: &mut Vec<Text>) {
-    let Expr::Node(_, children) = expr else {
-        return;
-    };
-    let [base, exp] = children.as_slice() else {
+/// `1 / sqrt(…)` (see [`crate::present`]).
+fn sqrt_power_warning(children: &[Expr], warnings: &mut Vec<Text>) {
+    let [base, exp] = children else {
         return;
     };
     let Some(kind) = list_kind(base) else {
         return;
     };
-    if !is_sqrt_exponent(exp) || analysis_call(expr).is_some() {
+    if !is_sqrt_exponent(exp) {
         return;
     }
     warnings.push(wrong_kind(
@@ -280,7 +280,7 @@ fn inverse_div_warning(children: &[Expr], settings: &EvalSettings, warnings: &mu
     let [numerator, denominator] = children else {
         return;
     };
-    if !is_matrix(denominator) || is_matrix(numerator) || holds_list(numerator) {
+    if !is_matrix(denominator) || holds_list(numerator) {
         return;
     }
     inverse_warning(denominator, settings, warnings);
@@ -374,10 +374,7 @@ fn add_number_warning(children: &[Expr], warnings: &mut Vec<Text>) {
     else {
         return;
     };
-    let numbers: Vec<&Expr> = children
-        .iter()
-        .filter(|child| !is_matrix(negated_matrix(child).unwrap_or(child)) && !holds_list(child))
-        .collect();
+    let numbers: Vec<&Expr> = children.iter().filter(|child| !holds_list(child)).collect();
     if numbers.is_empty() {
         return;
     }
@@ -405,14 +402,7 @@ fn add_number_warning(children: &[Expr], warnings: &mut Vec<Text>) {
         }
         _ => None,
     };
-    match hint {
-        Some(hint) => {
-            if let Some(joined) = Text::join([base, hint], "; ") {
-                warnings.push(joined);
-            }
-        }
-        None => warnings.push(base),
-    }
+    warnings.extend(Text::join(std::iter::once(base).chain(hint), "; "));
 }
 
 // ---------------------------------------------------------------- eigenvalues as roots

@@ -284,7 +284,7 @@ fn walk_node(
             let mut numeric = true;
             // Computed once per node, not once per child: the arguments are the same for
             // every child, and the test walks them.
-            let keeps_list = keeps_list_argument(head, children);
+            let keeps_list = keeps_list_argument(head);
             for child in children {
                 let child_walked = walk_node(child, value, digits, settings)?;
                 // A call of a function that takes a number, left holding a list, is
@@ -344,15 +344,10 @@ fn walk_node(
 /// Whether a node with this head and these arguments stays unevaluated holding a list
 /// argument, kept as typed: a function that takes a number ([`is_number_function`]) and the
 /// factorials. No evaluation removes such a list, so valuing the node as a whole could only
-/// fail. A call that the matrix pass evaluates — a matrix function, or a function taken element
-/// by element (see [`super::matrix::applies_elementwise`]) — is not kept: valuing it here
-/// fails, and the caller's simplify-first path evaluates it (see [`crate::engine`]).
-fn keeps_list_argument(head: &Head, args: &[Expr]) -> bool {
+/// fail.
+fn keeps_list_argument(head: &Head) -> bool {
     match head {
-        Head::Fn(name) => {
-            is_number_function(name.as_str())
-                && !super::matrix::applies_elementwise(name.as_str(), args)
-        }
+        Head::Fn(name) => is_number_function(name.as_str()),
         Head::Factorial | Head::DoubleFactorial => true,
         _ => false,
     }
