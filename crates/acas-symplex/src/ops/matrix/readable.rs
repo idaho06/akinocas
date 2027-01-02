@@ -7,6 +7,17 @@ use acas_expr::{Expr, Head};
 /// take the result in, and Approximate gives its numbers instead.
 const MAX_NODES: usize = 400;
 
+/// What the matrix pass does with an exact result that does not read (see [`readable`]): the
+/// call stays as typed, or the exact result stands. Approximate values the exact matrix element
+/// by element, so its run of the pass applies no limit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TooLong {
+    /// The call stays as typed; the warning found in the result later points to Approximate.
+    KeepCall,
+    /// The exact result stands, however long it is or whatever it holds.
+    Exact,
+}
+
 /// Whether `result` reads as a matrix answer: it holds no `RootOf`, no `nan` and no name
 /// starting with `_` (symplex's own names for values it could not write), and at most
 /// [`MAX_NODES`] nodes.

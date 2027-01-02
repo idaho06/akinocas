@@ -16,6 +16,7 @@ use symplex::prelude::Ex;
 use symplex::tree::ExprTree;
 
 use super::calculus::IndexCall;
+use super::matrix::TooLong;
 use crate::context::{
     all_names, declare, declared_context, declared_in_request, free_names, from_ex, math,
     new_context, proved_not_real, single_var, to_ex,
@@ -56,6 +57,18 @@ pub(crate) fn simplify(
     Ok((result, joined_warnings(&warnings)))
 }
 
+/// [`simplify`], but the matrix pass stands an exact result too long to read (see
+/// [`TooLong`]): Approximate values the exact matrix element by element, so the readability
+/// limit does not apply to the pass that runs for it.
+pub(crate) fn simplify_exact_matrices(
+    expr: &Expr,
+    options: &SimplifyOptions,
+    settings: &EvalSettings,
+) -> Result<(Expr, Option<Text>), EngineError> {
+    let (result, warnings) = simplify_collect_with(expr, options, settings, TooLong::Exact)?;
+    Ok((result, joined_warnings(&warnings)))
+}
+
 /// [`simplify`], with the walk's warnings unjoined: each text the walk collected, in the order
 /// it arose, duplicates included — the callers merge them (see [`joined_warnings`]). An integral
 /// warns that it leaves the reals from its principal value; when the finished result is not
@@ -66,8 +79,20 @@ pub(crate) fn simplify_collect(
     options: &SimplifyOptions,
     settings: &EvalSettings,
 ) -> Result<(Expr, Vec<Text>), EngineError> {
+    simplify_collect_with(expr, options, settings, TooLong::KeepCall)
+}
+
+/// [`simplify_collect`], with what the matrix pass does with an exact result too long to read
+/// (see [`TooLong`]): the operations that show their results keep the call as typed, while the
+/// pass that runs for Approximate stands the exact result.
+fn simplify_collect_with(
+    expr: &Expr,
+    options: &SimplifyOptions,
+    settings: &EvalSettings,
+    too_long: TooLong,
+) -> Result<(Expr, Vec<Text>), EngineError> {
     let mut warnings = Vec::new();
-    let walked = walk(expr, &[], settings, &mut warnings)?;
+    let walked = walk(expr, &[], settings, &mut warnings, too_long)?;
     let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
     let not_real = super::calculus::integrand_not_real_warning();
     if warnings.iter().any(|w| w.as_str() == not_real.as_str()) && !is_complex(&result, settings) {
@@ -160,15 +185,17 @@ pub(crate) fn joined_options(warnings: impl IntoIterator<Item = Option<Text>>) -
 /// its value, then the matrix pass, then the integer pass. The calculus pass collects its
 /// warnings in `warnings`. A sum/product whose body holds a generic matrix call over the index is
 /// decided before the walk descends into the body, which would evaluate the call once for general
-/// index values (see [`super::calculus::index_call`]).
+/// index values (see [`super::calculus::index_call`]). The matrix pass keeps the call as typed
+/// for a result too long to read unless `too_long` stands it (see [`TooLong`]).
 fn walk(
     expr: &Expr,
     bound: &[Name],
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
+    too_long: TooLong,
 ) -> Result<Expr, EngineError> {
     if let Some(decided) = super::calculus::index_call(expr, settings) {
-        return decide(expr, decided, bound, settings, warnings);
+        return decide(expr, decided, bound, settings, warnings, too_long);
     }
     let Expr::Node(head, children) = expr else {
         return Ok(expr.clone());
@@ -176,13 +203,20 @@ fn walk(
     let inside = super::calculus::bound_inside(expr, bound);
     let children = children
         .iter()
-        .map(|child| walk(child, &inside, settings, warnings))
+        .map(|child| walk(child, &inside, settings, warnings, too_long))
         .collect::<Result<Vec<_>, _>>()?;
     let walked = Expr::Node(head.clone(), children);
     if let Some(decided) = super::calculus::waiting_binder(expr, &walked, settings, warnings)? {
-        return decide(expr, decided, bound, settings, warnings);
+        return decide(expr, decided, bound, settings, warnings, too_long);
     }
-    passes(walked, head.is_binder(), bound, settings, warnings)
+    passes(
+        walked,
+        head.is_binder(),
+        bound,
+        settings,
+        warnings,
+        too_long,
+    )
 }
 
 /// The value of a binder node `expr` that [`walk`] does not evaluate as a whole: the node as
@@ -193,9 +227,10 @@ fn decide(
     bound: &[Name],
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
+    too_long: TooLong,
 ) -> Result<Expr, EngineError> {
-    match decided.combine(|term| walk(term, bound, settings, warnings))? {
-        Some(combined) => passes(combined, true, bound, settings, warnings),
+    match decided.combine(|term| walk(term, bound, settings, warnings, too_long))? {
+        Some(combined) => passes(combined, true, bound, settings, warnings, too_long),
         None => Ok(expr.clone()),
     }
 }
@@ -210,6 +245,7 @@ fn passes(
     bound: &[Name],
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
+    too_long: TooLong,
 ) -> Result<Expr, EngineError> {
     let node = super::calculus::eval(node, bound, settings, warnings)?;
     let node = if binder {
@@ -217,7 +253,7 @@ fn passes(
     } else {
         node
     };
-    let node = super::matrix::eval(node, settings, warnings)?;
+    let node = super::matrix::eval(node, settings, warnings, too_long)?;
     Ok(super::integers::eval(&node, settings).unwrap_or(node))
 }
 

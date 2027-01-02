@@ -166,29 +166,17 @@ fn walk_held_free(
 /// that has no value (`gcd` of non-integers, say) is not an error: its head is kept and each
 /// child walked, down to the call itself. A sum or product is not kept that way — its terms
 /// take a value only once the index is substituted, so the error stands for a caller that
-/// simplifies first (see [`crate::engine`]). A matrix function of a square matrix is the
-/// exception with no size limit: it is evaluated exactly (see [`super::matrix::analysis`]) and
-/// each element of the result is valued as a number; a refusal keeps the call as typed. Any
-/// other failure is reported.
+/// simplifies first (see [`crate::engine`]). A subterm holding a list fails the conversion (no
+/// symplex tree holds one), so the error stands for that caller too: the Approximate operation
+/// simplifies first what holds a matrix function of a square matrix, and the matrix pass
+/// evaluates the call exactly, with no readability limit (see [`super::matrix::analysis`]).
+/// Any other failure is reported.
 fn subterm_value(
     expr: &Expr,
     value: Value,
     digits: u32,
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
-    // A matrix function of a square matrix: the exact matrix, then each element as a number.
-    // The evaluation runs in radians (see [`to_radians`]), since this path skips the degree-mode
-    // boundary, and the elements are valued in radians with it.
-    if let Some((function, arg)) = super::matrix::analysis_call(expr) {
-        let radian = radian_settings(settings);
-        let arg = to_radians(arg, settings).into_owned();
-        return match super::matrix::analysis::evaluate(function, &arg, &radian) {
-            Ok(Some(evaluated)) => super::per_side(&evaluated, |cell| {
-                walk_held_free(cell, value, digits, &radian)
-            }),
-            _ => Ok(expr.clone()),
-        };
-    }
     let result = match value {
         Value::Decimal(divergent) => decimal_value(expr, divergent, digits, settings),
         Value::Mixed => mixed_value(expr, digits, settings),
@@ -297,12 +285,9 @@ fn walk_node(
                 let child_walked = walk_node(child, value, digits, settings)?;
                 // A call of a function that takes a number, left holding a list, is
                 // kept as typed below, so it is never valued as a whole: no evaluation
-                // removes the list. A matrix function of a square matrix is valued by its
-                // own evaluation (see [`subterm_value`]), so a node holding one is never
-                // numeric as a whole either — no symplex tree holds the list.
+                // removes the list.
                 numeric &= !matches!(child_walked, Walked::Rewritten(_))
-                    && !(super::matrix::is_matrix(child) && keeps_list_argument(head, child))
-                    && super::matrix::analysis_call(child).is_none();
+                    && !(super::matrix::is_matrix(child) && keeps_list_argument(head));
                 walked.push(child_walked);
             }
             if numeric {
@@ -352,20 +337,14 @@ fn walk_node(
     }
 }
 
-/// Whether a node with this head stays unevaluated holding the list argument `child`, kept as
+/// Whether a node with this head stays unevaluated holding a list argument, kept as
 /// typed: a function that takes a number ([`is_number_function`]) and the factorials. No
-/// evaluation removes such a list, so valuing the node as a whole could only fail — except
-/// `exp`, `ln` and `sqrt` of a square matrix, which the matrix evaluation answers (see
-/// [`super::matrix::analysis`]), so they go through it instead. A call that works on lists — a
-/// matrix function, say — is not kept: valuing it fails here, and the caller's simplify-first
-/// fallback evaluates it (see [`crate::engine`]).
-fn keeps_list_argument(head: &Head, child: &Expr) -> bool {
+/// evaluation removes such a list, so valuing the node as a whole could only fail. A call
+/// that works on lists — a matrix function, say — is not kept: valuing it fails here, and
+/// the caller's simplify-first fallback evaluates it (see [`crate::engine`]).
+fn keeps_list_argument(head: &Head) -> bool {
     match head {
-        Head::Fn(name) => {
-            is_number_function(name.as_str())
-                && !(matches!(name.as_str(), "exp" | "ln" | "sqrt")
-                    && super::matrix::square_matrix_node(child))
-        }
+        Head::Fn(name) => is_number_function(name.as_str()),
         Head::Factorial | Head::DoubleFactorial => true,
         _ => false,
     }

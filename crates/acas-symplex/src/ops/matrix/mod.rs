@@ -29,6 +29,7 @@ pub(crate) use self::calls::eigen_error;
 pub(crate) use self::convert::{
     integer_value, known_singular, matrix_arg, shape_name, shape_name_of,
 };
+pub(crate) use self::readable::TooLong;
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{self, sym};
@@ -60,12 +61,14 @@ use crate::ops::contains_empty_list;
 /// mismatch is a math error. A node holding the empty list `[]` anywhere also stays
 /// unchanged: no symplex matrix has zero entries (see [`contains_empty_list`]). The vector and
 /// matrix calls that fit their form are evaluated by [`eval_call`], the matrix functions of a
-/// square matrix by [`analysis`], whose warnings go to `warnings`. A list whose entries have
-/// become rows of one length is the matrix they spell (see [`build::list`]).
+/// square matrix by [`analysis`], whose warnings go to `warnings` and whose results too long to
+/// read keep the call as typed unless `too_long` stands them (see [`TooLong`]). A list whose
+/// entries have become rows of one length is the matrix they spell (see [`build::list`]).
 pub(crate) fn eval(
     expr: Expr,
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
+    too_long: TooLong,
 ) -> Result<Expr, EngineError> {
     // The cheap test of the node's own shape comes first: looking for `[]` walks the subtree.
     if !may_evaluate(&expr) || contains_empty_list(&expr) {
@@ -102,7 +105,7 @@ pub(crate) fn eval(
             eval_mul(&expr, children, settings)
         }
         Expr::Node(Head::Pow, children) if children.len() == 2 && is_matrix(&children[0]) => {
-            eval_pow(&children[0], &children[1], settings, warnings)
+            eval_pow(&children[0], &children[1], settings, warnings, too_long)
         }
         // `e^M` is the matrix exponential of `M` (see [`analysis`]); any other scalar base
         // with a matrix exponent stays as typed.
@@ -111,7 +114,7 @@ pub(crate) fn eval(
                 && matches!(&children[0], Expr::Sym(name) if name.as_str() == "e")
                 && is_matrix(&children[1]) =>
         {
-            eval_pow(&children[0], &children[1], settings, warnings)
+            eval_pow(&children[0], &children[1], settings, warnings, too_long)
         }
         Expr::Node(Head::Div, children)
             if children.len() == 2
@@ -129,7 +132,7 @@ pub(crate) fn eval(
             eval_transpose(&children[0], settings)
         }
         Expr::Node(Head::Fn(name), children) => {
-            eval_call(&expr, name, children, settings, warnings)
+            eval_call(&expr, name, children, settings, warnings, too_long)
         }
         _ => Ok(expr),
     }
@@ -153,19 +156,21 @@ fn may_evaluate(expr: &Expr) -> bool {
 /// and `cofactor` take a matrix and two 1-based indices; `dimension`, `element`,
 /// `identity_matrix` and `cross` are evaluated when their arguments fit their form (see the
 /// evaluators below). A matrix function of a square matrix — `exp`, `ln`, `sqrt` — is evaluated
-/// by [`analysis`]. Every other call — another name, a wrong arity, a non-list argument such
-/// as `trace(A)` — stays unchanged. (The transpose has its own head and is dispatched in
-/// [`eval`].)
+/// by [`analysis`], which keeps the call as typed for a result too long to read unless
+/// `too_long` stands it (see [`TooLong`]). Every other call — another name, a wrong arity, a
+/// non-list argument such as `trace(A)` — stays unchanged. (The transpose has its own head and
+/// is dispatched in [`eval`].)
 fn eval_call(
     node: &Expr,
     name: &Name,
     children: &[Expr],
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
+    too_long: TooLong,
 ) -> Result<Expr, EngineError> {
     // A matrix function of a square matrix answers before the call-shape rules below.
     if let Some((function, arg)) = analysis_call(node) {
-        return analysis::eval(function, node, arg, settings, warnings);
+        return analysis::eval(function, node, arg, settings, warnings, too_long);
     }
     // A cell such as `element(A, r, 1)` with `r` still free stands for a number that only a
     // later substitution gives, so the function waits for it.
@@ -244,6 +249,13 @@ pub(crate) fn analysis_call(expr: &Expr) -> Option<(MatrixFunction, &Expr)> {
         }
         _ => None,
     }
+}
+
+/// Whether `expr` holds a matrix function call of a square matrix (see [`analysis_call`]) —
+/// the forms the Approximate operation simplifies first, so the matrix pass values them with no
+/// readability limit (see [`crate::engine`]).
+pub(crate) fn holds_analysis_call(expr: &Expr) -> bool {
+    expr.any(|node| analysis_call(node).is_some())
 }
 
 /// Whether `exp` is the literal exponent one half: the rational `1/2` or the quotient `1/2`

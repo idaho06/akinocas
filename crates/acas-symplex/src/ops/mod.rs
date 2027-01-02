@@ -139,10 +139,12 @@ pub(crate) fn evaluate_operands(
             None => node,
         };
         // The matrix pass collects its warnings where the calculus pass collects its own;
-        // with no channel (the matrix-only operand pass) they are dropped.
+        // with no channel (the matrix-only operand pass) they are dropped. The operand pass
+        // serves operations that show their results, so a result too long to read keeps the
+        // call as typed (see [`matrix::TooLong`]).
         let mut unused = Vec::new();
         let warnings = calculus.as_deref_mut().unwrap_or(&mut unused);
-        matrix::eval(node, settings, warnings)
+        matrix::eval(node, settings, warnings, matrix::TooLong::KeepCall)
     }
 
     go(expr, bound, settings, &mut calculus)

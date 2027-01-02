@@ -14,7 +14,7 @@ use super::convert::{
     column_matrix, from_matrix, integer_value, matrix_arg, row_matrix, shape_phrase,
     shape_phrase_of, to_matrix,
 };
-use super::{is_matrix, negated_matrix};
+use super::{TooLong, is_matrix, negated_matrix};
 use crate::context::{declared_context, from_ex, math, to_ex};
 use crate::ops::declared::positive_integer_for;
 
@@ -230,12 +230,14 @@ fn matmul_checked(
 /// the node unchanged. A single name the session declares a positive integer gives the
 /// symbolic power (see [`symbolic_power`]); any other exponent stays as typed — except, for a
 /// square matrix, the exponent `1/2`, the matrix square root, and the base `e`, the matrix
-/// exponential (see [`super::analysis`]), whose warnings go to `warnings`.
+/// exponential (see [`super::analysis`]), whose warnings go to `warnings` and whose results too
+/// long to read keep the call as typed unless `too_long` stands them (see [`TooLong`]).
 pub(super) fn eval_pow(
     base: &Expr,
     exp: &Expr,
     settings: &EvalSettings,
     warnings: &mut Vec<Text>,
+    too_long: TooLong,
 ) -> Result<Expr, EngineError> {
     // The node is `Pow[base, exp]` (the caller checked the shape), rebuilt for an echo.
     let node = pow(base.clone(), exp.clone());
@@ -243,7 +245,7 @@ pub(super) fn eval_pow(
     // `e^M` and `M^(1/2)` are the matrix functions of a square matrix; any other form keeps
     // the rules below.
     if let Some((function, arg)) = super::analysis_call(&node) {
-        return super::analysis::eval(function, &node, arg, settings, warnings);
+        return super::analysis::eval(function, &node, arg, settings, warnings, too_long);
     }
     let Some(n) = integer_value(exp) else {
         // No integer literal: a single name the session declares a positive integer gives

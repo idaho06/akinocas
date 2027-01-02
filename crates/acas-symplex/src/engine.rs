@@ -45,8 +45,8 @@ impl Engine for SymplexEngine {
     /// operation runs with radian settings (see `radian_settings`) so no inner pass
     /// converts anything, and each result comes back in degrees (see `to_degrees`) —
     /// Approximate excepted, which keeps its own path (it converts each subterm it values to
-    /// radians itself, see `to_radians`, and simplifies first only what has no direct value,
-    /// see `approximate_simplified`). A
+    /// radians itself, see `to_radians`, and simplifies first what has no direct value or holds
+    /// a matrix function of a square matrix, see `approximate_simplified`). A
     /// variable that occurs only inside angle arguments goes in as its radians self
     /// `t = x*pi/180` (see `rescaled_variables`), so the engine sees multiples of an angle,
     /// and its results convert back (see `result_to_degrees`). After a successful operation
@@ -155,15 +155,21 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
         EngineOp::Expand { expr, vars } => ops::expand::run(expr, vars, settings),
         EngineOp::Factor { expr, amount, vars } => ops::factor::run(expr, *amount, vars, settings),
         EngineOp::Approximate { expr, digits } => {
-            match ops::approximate::run(expr, *digits, settings) {
-                Err(
-                    error @ (EngineError::Unsupported(_)
-                    | EngineError::Math(_)
-                    | EngineError::TooLarge(_)),
-                ) => {
-                    approximate_simplified(expr, *digits, settings, &mut remarks).map_err(|_| error)
+            // A matrix function of a square matrix is valued by the matrix pass, which the
+            // simplification below runs with no readability limit; the direct walk leaves the
+            // call as typed, so such an expression is simplified first.
+            if ops::matrix::holds_analysis_call(expr) {
+                approximate_simplified(expr, *digits, settings, &mut remarks)
+            } else {
+                match ops::approximate::run(expr, *digits, settings) {
+                    Err(
+                        error @ (EngineError::Unsupported(_)
+                        | EngineError::Math(_)
+                        | EngineError::TooLarge(_)),
+                    ) => approximate_simplified(expr, *digits, settings, &mut remarks)
+                        .map_err(|_| error),
+                    output => output,
                 }
-                output => output,
             }
         }
         EngineOp::Solve { expr, vars } => {
@@ -672,11 +678,14 @@ fn evaluate_deferred(
     Ok(output)
 }
 
-/// Approximate for an expression that has no direct value, such as a dot product or an integral
-/// of a derivative: it is simplified as a Simplify request is, angle bracket included (see
-/// [`with_angle_bracket`]), the command calls the simplification kept are evaluated (Simplify's
-/// second phase, see [`evaluate_deferred`]), and that result is approximated. The simplification's
-/// warning joins the ones the command walks collected in `remarks`.
+/// Approximate for an expression that has no direct value, such as a dot product, an integral
+/// of a derivative or a matrix function of a square matrix: it is simplified as a Simplify
+/// request is, angle bracket included (see [`with_angle_bracket`]), the command calls the
+/// simplification kept are evaluated (Simplify's second phase, see [`evaluate_deferred`]), and
+/// that result is approximated. The simplification runs the matrix pass with no readability
+/// limit (see [`ops::simplify::simplify_exact_matrices`]), so a matrix function's exact result
+/// stands whatever its length and the approximation values it element by element. The
+/// simplification's warning joins the ones the command walks collected in `remarks`.
 fn approximate_simplified(
     expr: &Expr,
     digits: u32,
@@ -686,7 +695,7 @@ fn approximate_simplified(
     let mut warning = None;
     let simplified = with_angle_bracket(expr, settings, |expr, settings| {
         let (result, simplified_warning) =
-            ops::simplify::simplify(expr, &SimplifyOptions::default(), settings)?;
+            ops::simplify::simplify_exact_matrices(expr, &SimplifyOptions::default(), settings)?;
         warning = simplified_warning;
         ops::lists::evaluate(&result, settings, EvalMode::Exact, remarks)
     })?;

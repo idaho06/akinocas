@@ -3,17 +3,19 @@
 //! [`Matrix::matrix_log`](symplex::matrix::Matrix::matrix_log) and
 //! [`Matrix::matrix_sqrt`](symplex::matrix::Matrix::matrix_sqrt).
 //!
-//! The exact evaluation ([`evaluate`]) has no size limit of its own — Approximate values the
-//! exact matrix element by element. The matrix pass calls [`eval`], which answers only a
-//! result that reads (see [`super::readable`]) and leaves the call as typed otherwise; the
-//! warning is found in the result later (see [`crate::ops::student_warnings`]).
+//! The matrix pass calls [`eval`], which answers the exact result and leaves the call as typed
+//! when symplex refuses — a singular matrix has no logarithm, a nilpotent Jordan block no square
+//! root — or when the result does not read (see [`super::readable`]) and the pass keeps calls
+//! that are too long (see [`TooLong`]). Approximate runs the pass with no limit, since it values
+//! the exact matrix element by element; the warning is found in the result later (see
+//! [`crate::ops::student_warnings`]).
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::Expr;
 use acas_i18n::Text;
 
 use super::convert::{from_matrix, matrix_arg};
-use super::readable::readable;
+use super::readable::{TooLong, readable};
 use crate::context::{declared_context, free_names};
 
 /// The matrix function of a square matrix.
@@ -27,11 +29,38 @@ pub(crate) enum MatrixFunction {
     Sqrt,
 }
 
+/// The `function` of the square matrix `arg` as the answer to the call `node`: the exact
+/// result, and the call as typed when symplex refuses it — a singular matrix has no logarithm,
+/// a nilpotent Jordan block no square root — or when the result does not read (see [`readable`])
+/// and `too_long` keeps the call (see [`TooLong`]). A result whose entries divide by a value
+/// that can vanish carries the holds-where warning, as a definite integral's value does (see
+/// [`holds_where`]); the values are never wrapped in a `piecewise`.
+pub(super) fn eval(
+    function: MatrixFunction,
+    node: &Expr,
+    arg: &Expr,
+    settings: &EvalSettings,
+    warnings: &mut Vec<Text>,
+    too_long: TooLong,
+) -> Result<Expr, EngineError> {
+    let Some(result) = evaluate(function, arg, settings)? else {
+        return Ok(node.clone());
+    };
+    if too_long == TooLong::KeepCall && !readable(&result) {
+        return Ok(node.clone());
+    }
+    if let Some(warning) = holds_where(&result, arg, settings) {
+        warnings.push(warning);
+    }
+    Ok(result)
+}
+
 /// The exact `function` of the square matrix `arg`, in the context with the session's
 /// declarations, each entry simplified: `None` when symplex refuses — a singular matrix has no
-/// logarithm, a nilpotent Jordan block no square root — or the result does not convert back.
-/// No node limit applies here: Approximate values the exact matrix element by element.
-pub(crate) fn evaluate(
+/// logarithm, a nilpotent Jordan block no square root — or the result does not convert back. No
+/// readability limit applies here; the caller decides what a result too long to read does (see
+/// [`TooLong`]).
+fn evaluate(
     function: MatrixFunction,
     arg: &Expr,
     settings: &EvalSettings,
@@ -47,30 +76,6 @@ pub(crate) fn evaluate(
     };
     let result = result.map(|entry| entry.simplify());
     Ok(from_matrix(&result, false).ok())
-}
-
-/// The `function` of the square matrix `arg` as the answer to the call `node`: the exact
-/// result when it reads (see [`readable`]), and the call as typed otherwise — symplex refused
-/// it or the result is too long to read. A result whose entries divide by a value that can
-/// vanish carries the holds-where warning, as a definite integral's value does (see
-/// [`holds_where`]); the values are never wrapped in a `piecewise`.
-pub(super) fn eval(
-    function: MatrixFunction,
-    node: &Expr,
-    arg: &Expr,
-    settings: &EvalSettings,
-    warnings: &mut Vec<Text>,
-) -> Result<Expr, EngineError> {
-    let Some(result) = evaluate(function, arg, settings)? else {
-        return Ok(node.clone());
-    };
-    if !readable(&result) {
-        return Ok(node.clone());
-    }
-    if let Some(warning) = holds_where(&result, arg, settings) {
-        warnings.push(warning);
-    }
-    Ok(result)
 }
 
 /// The warning the answer carries when an entry divides by a parameter that can vanish: the
