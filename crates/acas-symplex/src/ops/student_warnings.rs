@@ -2,12 +2,14 @@
 //! undefined though the expression as asked is neither, a definite integral left
 //! unevaluated over a point where its integrand is not defined, a principal root
 //! where a real one exists, and an argument of the wrong kind — a function of one
-//! number left holding a list or a matrix, and a list command left unevaluated
-//! whose bound or count can never work. No computation here fails the operation:
-//! any error gives no warning.
+//! number left holding a list or a matrix, a list command left unevaluated whose
+//! bound or count can never work, an inverse left unevaluated that is known not to
+//! exist, a sum of a vector or matrix and a number, and an eigenvalue left as a
+//! polynomial root. No computation here fails the operation: any error gives no
+//! warning.
 
 use acas_engine::{Domain, EvalSettings, SPECIAL_VALUE_WARNINGS};
-use acas_expr::names::is_number_function;
+use acas_expr::names::{ROOT_OF, is_number_function};
 use acas_expr::{Expr, Head, print_canonical};
 use acas_i18n::Text;
 use num_bigint::Sign;
@@ -15,8 +17,11 @@ use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
 
+use super::matrix::{
+    holds_list, integer_value, is_matrix, known_singular, negated_matrix, shape_name, to_matrix,
+};
 use super::simplify::{numeric_root, numeric_value, real_value};
-use crate::context::from_ex;
+use crate::context::{declared_context, from_ex};
 use crate::present::{contains_sym, is_half, present};
 
 /// The most points a warning names; symplex lists them in ascending order.
@@ -116,20 +121,22 @@ pub(crate) fn pole_warning(
 /// The wrong-kind warnings for `results`: every result expression is walked, and a
 /// built-in function of one number left holding a list or matrix argument is named,
 /// as is a `vector`, `iterate` or `iterates` call left unevaluated whose bound or
-/// count can never work. Only literal lists, matrices and numbers trigger: a
-/// symbolic bound may still get a value, so it stays silent. The texts are not
-/// deduplicated here; the caller joins them (see [`super::simplify::joined_warnings`]).
-pub(crate) fn wrong_kind_warnings(results: &[Expr]) -> Vec<Text> {
+/// count can never work, an inverse left unevaluated that is known not to exist, a
+/// sum of a vector or matrix and a number, and an eigenvalue equation left holding
+/// a `RootOf`. Only literal lists, matrices and numbers trigger: a symbolic bound
+/// may still get a value, so it stays silent. The texts are not deduplicated here;
+/// the caller joins them (see [`super::simplify::joined_warnings`]).
+pub(crate) fn wrong_kind_warnings(results: &[Expr], settings: &EvalSettings) -> Vec<Text> {
     let mut warnings = Vec::new();
     for result in results {
-        collect_wrong_kind(result, &mut warnings);
+        collect_wrong_kind(result, settings, &mut warnings);
     }
     warnings
 }
 
 /// Walks `expr` pre-order, pushing the wrong-kind warning of every node into
 /// `warnings`.
-fn collect_wrong_kind(expr: &Expr, warnings: &mut Vec<Text>) {
+fn collect_wrong_kind(expr: &Expr, settings: &EvalSettings, warnings: &mut Vec<Text>) {
     let Expr::Node(head, children) = expr else {
         return;
     };
@@ -142,11 +149,17 @@ fn collect_wrong_kind(expr: &Expr, warnings: &mut Vec<Text>) {
         },
         Head::Factorial => number_argument_warnings("!", children, warnings),
         Head::DoubleFactorial => number_argument_warnings("!!", children, warnings),
-        Head::Pow => sqrt_power_warning(children, warnings),
+        Head::Pow => {
+            sqrt_power_warning(children, warnings);
+            inverse_power_warning(children, settings, warnings);
+        }
+        Head::Div => inverse_div_warning(children, settings, warnings),
+        Head::Add => add_number_warning(children, warnings),
+        Head::Eq => root_of_equation_warning(children, warnings),
         _ => {}
     }
     for child in children {
-        collect_wrong_kind(child, warnings);
+        collect_wrong_kind(child, settings, warnings);
     }
 }
 
@@ -219,6 +232,168 @@ fn is_sqrt_exponent(exp: &Expr) -> bool {
         Expr::Node(Head::Neg, inner) => matches!(inner.as_slice(), [e] if is_half(e)),
         _ => is_half(exp),
     }
+}
+
+// ---------------------------------------------------------------- inverses that do not exist
+
+/// The warning for a negative integer power of a vector or matrix left unevaluated:
+/// the inverse the power reads as is known not to exist.
+fn inverse_power_warning(children: &[Expr], settings: &EvalSettings, warnings: &mut Vec<Text>) {
+    let [base, exp] = children else {
+        return;
+    };
+    if !is_matrix(base) {
+        return;
+    }
+    let Some(n) = integer_value(exp) else {
+        return;
+    };
+    if n.sign() != Sign::Minus {
+        return;
+    }
+    inverse_warning(base, settings, warnings);
+}
+
+/// The warning for a number over a vector or matrix left unevaluated: the quotient
+/// reads as the number times the inverse, which is known not to exist. A numerator
+/// that is itself matrix-valued or holds a list is not a number.
+fn inverse_div_warning(children: &[Expr], settings: &EvalSettings, warnings: &mut Vec<Text>) {
+    let [numerator, denominator] = children else {
+        return;
+    };
+    if !is_matrix(denominator) || is_matrix(numerator) || holds_list(numerator) {
+        return;
+    }
+    inverse_warning(denominator, settings, warnings);
+}
+
+/// The warning for an inverse of the vector or matrix node `base` left unevaluated,
+/// when the inverse is known not to exist: the matrix is singular, it is not square,
+/// or it is a vector. A base whose entries do not convert — a list still waits for
+/// a substitution — or whose determinant does not decide gives no warning, and
+/// neither does a matrix with a nonzero determinant.
+fn inverse_warning(base: &Expr, settings: &EvalSettings, warnings: &mut Vec<Text>) {
+    let Ok(ctx) = declared_context(base, settings) else {
+        return;
+    };
+    let Ok((m, is_vector)) = to_matrix(&ctx, base) else {
+        return;
+    };
+    let (nrows, ncols) = m.shape();
+    if nrows == ncols {
+        if known_singular(&m) {
+            warnings.push(text!(
+                "msg-engine-singular-inverse",
+                "the matrix is singular, so it has no inverse"
+            ));
+        }
+        return;
+    }
+    let Some(shape) = shape_name(base) else {
+        return;
+    };
+    if is_vector {
+        warnings.push(
+            Text::new(
+                "msg-engine-inverse-vector",
+                format!("only a square matrix has an inverse, not a {shape}"),
+            )
+            .arg("shape", shape),
+        );
+    } else {
+        warnings.push(
+            Text::new(
+                "msg-engine-inverse-not-square",
+                format!("only a square matrix has an inverse; this one is {shape}"),
+            )
+            .arg("shape", shape),
+        );
+    }
+}
+
+// ---------------------------------------------------------------- a matrix and a number
+
+/// The warning for a sum of a vector or matrix and a number left unevaluated. For a
+/// square matrix with exactly one number operand the text suggests
+/// `<number>*identity_matrix(n)`, with the number as canonical text; any other shape
+/// gives no suggestion. An operand that is itself matrix-valued or holds a list is
+/// not a number.
+fn add_number_warning(children: &[Expr], warnings: &mut Vec<Text>) {
+    let mut matrix: Option<&Expr> = None;
+    let mut numbers: Vec<&Expr> = Vec::new();
+    for child in children {
+        let operand = negated_matrix(child).unwrap_or(child);
+        if is_matrix(operand) {
+            if matrix.is_none() {
+                matrix = Some(operand);
+            }
+        } else if !holds_list(child) {
+            numbers.push(child);
+        }
+    }
+    let Some(matrix) = matrix else {
+        return;
+    };
+    if numbers.is_empty() {
+        return;
+    }
+    let base = match matrix {
+        Expr::Node(Head::Vector, _) => text!(
+            "msg-engine-add-number-vector",
+            "a vector and a number cannot be added"
+        ),
+        _ => text!(
+            "msg-engine-add-number-matrix",
+            "a matrix and a number cannot be added"
+        ),
+    };
+    // The suggestion belongs to a square matrix with exactly one number operand.
+    let hint = match (matrix, numbers.as_slice()) {
+        (Expr::Node(Head::Matrix, rows), [number]) => match rows.first() {
+            Some(Expr::Node(_, cells)) if cells.len() == rows.len() => {
+                let scalar = print_canonical(number);
+                let n = rows.len();
+                Some(text!(
+                    "msg-engine-use-identity",
+                    "use {scalar}*identity_matrix({n})",
+                    scalar,
+                    n
+                ))
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    match hint {
+        Some(hint) => {
+            if let Some(joined) = Text::join([base, hint], "; ") {
+                warnings.push(joined);
+            }
+        }
+        None => warnings.push(base),
+    }
+}
+
+// ---------------------------------------------------------------- eigenvalues as roots
+
+/// The warning for an eigenvalue equation `w = λ` left holding a `RootOf`: the exact
+/// value is a root of a polynomial, which Approximate gives as a number.
+fn root_of_equation_warning(children: &[Expr], warnings: &mut Vec<Text>) {
+    let [Expr::Sym(var), value] = children else {
+        return;
+    };
+    if var.as_str() != "w" || !holds_root_of(value) {
+        return;
+    }
+    warnings.push(text!(
+        "msg-engine-eigen-roots",
+        "the exact values are roots of a polynomial; Approximate gives them as numbers"
+    ));
+}
+
+/// Whether `expr` holds a `RootOf` call.
+fn holds_root_of(expr: &Expr) -> bool {
+    expr.any(|node| matches!(node, Expr::Node(Head::Fn(name), _) if name.as_str() == ROOT_OF))
 }
 
 /// The warnings for a `vector` call left unevaluated. The one-bound form

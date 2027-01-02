@@ -38,7 +38,7 @@ use crate::context::{
 };
 use crate::present::{contains_sym, present};
 
-use super::matrix::{holds_list, is_matrix};
+use super::matrix::{holds_list, is_matrix, shape_name};
 use super::{poly_roots, rational, same_shape_cells};
 
 /// The matrix functions that evaluate, with parameters, to their value for general parameters:
@@ -366,27 +366,6 @@ fn system_of<'a>(pairs: impl IntoIterator<Item = (&'a Expr, &'a Expr)>) -> Expr 
             .map(|(l, r)| eq(l.clone(), r.clone()))
             .collect(),
     )
-}
-
-/// How a message names the shape of a vector or matrix; `None` for a scalar.
-fn shape_name(expr: &Expr) -> Option<Text> {
-    match expr {
-        Expr::Node(Head::Vector, items) => {
-            let length = items.len();
-            Some(text!(
-                "msg-engine-shape-vector",
-                "vector of {length}",
-                length
-            ))
-        }
-        Expr::Node(Head::Matrix, rows) => match rows.first() {
-            Some(Expr::Node(_, cells)) => {
-                Some(Text::plain(format!("{}x{}", rows.len(), cells.len())))
-            }
-            _ => None,
-        },
-        _ => None,
-    }
 }
 
 /// The system of a matrix equality `lhs = rhs`: the cells paired row by row. Both sides must

@@ -21,7 +21,9 @@ mod calls;
 mod convert;
 
 pub(crate) use self::calls::eigen_error;
-pub(crate) use self::convert::matrix_arg;
+pub(crate) use self::convert::{
+    integer_value, known_singular, matrix_arg, shape_name, shape_phrase, to_matrix,
+};
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{self, sym};
@@ -243,7 +245,7 @@ fn has_matrix_operand(children: &[Expr]) -> bool {
 }
 
 /// The vector or matrix operand of a `Neg` node, if `expr` is one.
-fn negated_matrix(expr: &Expr) -> Option<&Expr> {
+pub(crate) fn negated_matrix(expr: &Expr) -> Option<&Expr> {
     if let Expr::Node(Head::Neg, children) = expr
         && let [inner] = children.as_slice()
         && is_matrix(inner)

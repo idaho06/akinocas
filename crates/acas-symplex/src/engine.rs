@@ -271,7 +271,10 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
         warnings.extend(ops::student_warnings::real_root_warnings(&asked, settings));
     }
     if special_values {
-        warnings.extend(ops::student_warnings::wrong_kind_warnings(&output.results));
+        warnings.extend(ops::student_warnings::wrong_kind_warnings(
+            &output.results,
+            settings,
+        ));
     }
     // The operation's own warning joins after the collected ones. Solve hands over the system
     // it built, so the analysis of its parameters does not build it again (see

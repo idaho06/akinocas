@@ -4,6 +4,7 @@
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{matrix as matrix_node, vector as vector_node};
 use acas_expr::{Expr, Head};
+use acas_i18n::Text;
 use num_bigint::BigInt;
 use symplex::context::Context;
 use symplex::expr::Ex;
@@ -12,6 +13,53 @@ use symplex::matrix::Matrix;
 use super::is_matrix;
 use crate::context::{all_names, declared_context, from_ex, math, to_ex};
 use crate::ops::lists::reduce_number;
+
+/// How a message names the shape of a vector or matrix; `None` for a scalar.
+pub(crate) fn shape_name(expr: &Expr) -> Option<Text> {
+    match expr {
+        Expr::Node(Head::Vector, items) => {
+            let length = items.len();
+            Some(text!(
+                "msg-engine-shape-vector",
+                "vector of {length}",
+                length
+            ))
+        }
+        Expr::Node(Head::Matrix, rows) => match rows.first() {
+            Some(Expr::Node(_, cells)) => {
+                Some(Text::plain(format!("{}x{}", rows.len(), cells.len())))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The shape of a vector or matrix as a noun phrase with its article — `a vector of 3`,
+/// `a 2x2 matrix` — the form a message names an operand's shape with; `None` for a scalar.
+/// The article and the word `matrix` sit in the phrase's own message, since their place
+/// around the shape differs between languages.
+pub(crate) fn shape_phrase(expr: &Expr) -> Option<Text> {
+    let shape = shape_name(expr)?;
+    Some(match expr {
+        Expr::Node(Head::Vector, _) => {
+            Text::new("msg-engine-a-vector-shape", format!("a {shape}")).arg("shape", shape)
+        }
+        _ => {
+            Text::new("msg-engine-a-matrix-shape", format!("a {shape} matrix")).arg("shape", shape)
+        }
+    })
+}
+
+/// Whether the square matrix `m` is known to be singular: its determinant reduces to zero. A
+/// determinant that does not decide — an entry still waiting for a substitution — is not known
+/// singular.
+pub(crate) fn known_singular(m: &Matrix) -> bool {
+    let Ok(det) = m.det() else {
+        return false;
+    };
+    det.simplify().is_zero() == Some(true)
+}
 
 /// A fresh context with `arg`'s free variables declared (see [`declared_context`]), and the
 /// vector or matrix `arg` converted in it, with whether `arg` was a vector.
@@ -54,7 +102,7 @@ pub(super) fn square_matrix(
 }
 
 /// A `Vector` or `Matrix` node as a symplex matrix in `ctx`, with whether it was a vector.
-pub(super) fn to_matrix(ctx: &Context, expr: &Expr) -> Result<(Matrix, bool), EngineError> {
+pub(crate) fn to_matrix(ctx: &Context, expr: &Expr) -> Result<(Matrix, bool), EngineError> {
     match expr {
         Expr::Node(Head::Vector, items) => Ok((row_matrix(ctx, items)?, true)),
         Expr::Node(Head::Matrix, rows) => {
@@ -141,7 +189,7 @@ pub(super) fn index_position(expr: &Expr, n: usize, settings: &EvalSettings) -> 
 }
 
 /// The integer value of a matrix exponent: an `Int`, an integer `Rational`, or a `Neg` of one.
-pub(super) fn integer_value(expr: &Expr) -> Option<BigInt> {
+pub(crate) fn integer_value(expr: &Expr) -> Option<BigInt> {
     match expr {
         Expr::Int(n) => Some(n.clone()),
         Expr::Rational(q) if q.is_integer() => Some(q.numer().clone()),
