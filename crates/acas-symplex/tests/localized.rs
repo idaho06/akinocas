@@ -192,6 +192,11 @@ fn the_refusals_of_the_matrix_functions_read_in_spanish() {
         ),
         (
             "exp([[a,b],[c,d]])",
+            "the exact matrix is too long to read",
+            "la matriz exacta es demasiado larga para leerla",
+        ),
+        (
+            "exp([[1,2,3],[4,5,6],[7,8,10]])",
             "the exact matrix is too long to read; Approximate gives its numbers",
             "la matriz exacta es demasiado larga para leerla; Aproximar da sus números",
         ),

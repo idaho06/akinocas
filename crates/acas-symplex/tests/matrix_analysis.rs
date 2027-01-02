@@ -11,7 +11,8 @@ use acas_expr::{Expr, Head, print_canonical, substitute};
 
 const ROTATION: &str = "t*[[0,-1],[1,0]]";
 const GENERAL: &str = "[[1,2,3],[4,5,6],[7,8,10]]";
-const TOO_LONG: &str = "the exact matrix is too long to read; Approximate gives its numbers";
+const TOO_LONG: &str = "the exact matrix is too long to read";
+const ADVICE: &str = "Approximate gives its numbers";
 
 fn simplify_op(expr: Expr) -> EngineOp {
     EngineOp::Simplify {
@@ -131,15 +132,20 @@ fn a_missing_logarithm_or_square_root_says_why() {
 /// A result shows up to 400 syntax nodes: the exponential of `[[1,2],[3,4]]` takes about 160, the
 /// one of a general 2x2 matrix about 900.
 #[test]
-fn a_matrix_too_long_to_read_stays_and_points_to_approximate() {
-    for text in [
-        "exp([[a,b],[c,d]])".to_owned(),
-        format!("exp({GENERAL})"),
-        format!("sqrt({GENERAL})"),
-    ] {
-        assert_stays(&text, TOO_LONG);
+fn a_matrix_of_numbers_too_long_to_read_stays_and_points_to_approximate() {
+    for text in [format!("exp({GENERAL})"), format!("sqrt({GENERAL})")] {
+        assert_stays(&text, &format!("{TOO_LONG}; {ADVICE}"));
         assert!(!simplified(&text).1.contains("takes a number"), "{text}");
     }
+}
+
+/// Approximate has no numbers to give for a result that holds a name.
+#[test]
+fn a_matrix_with_names_too_long_to_read_does_not_point_to_approximate() {
+    let text = "exp([[a,b],[c,d]])";
+    assert_stays(text, TOO_LONG);
+    assert_eq!(simplified(text).1, TOO_LONG);
+    assert_eq!(with_positive_n("[[a,b],[c,d]]^n").1, TOO_LONG);
 }
 
 #[test]
