@@ -7,14 +7,14 @@
 //! when symplex refuses — a singular matrix has no logarithm, a nilpotent Jordan block no square
 //! root — or when the result does not read (see [`super::readable`]) and the pass keeps calls
 //! that are too long (see [`TooLong`]). Approximate runs the pass with no limit, since it values
-//! the exact matrix element by element; the warning is found in the result later (see
-//! [`crate::ops::student_warnings`]).
+//! the exact matrix element by element. A call that stays carries the reason as a warning: only
+//! this evaluation knows whether symplex refused or its result is too long.
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::Expr;
 use acas_i18n::Text;
 
-use super::convert::{from_matrix, matrix_arg};
+use super::convert::{from_matrix, known_singular, matrix_arg};
 use super::readable::{TooLong, readable};
 use crate::context::{declared_context, free_names};
 
@@ -34,7 +34,8 @@ pub(crate) enum MatrixFunction {
 /// a nilpotent Jordan block no square root — or when the result does not read (see [`readable`])
 /// and `too_long` keeps the call (see [`TooLong`]). A result whose entries divide by a value
 /// that can vanish carries the holds-where warning, as a definite integral's value does (see
-/// [`holds_where`]); the values are never wrapped in a `piecewise`.
+/// [`holds_where`]); the values are never wrapped in a `piecewise`. A call that stays says why
+/// in `warnings`.
 pub(super) fn eval(
     function: MatrixFunction,
     node: &Expr,
@@ -44,15 +45,46 @@ pub(super) fn eval(
     too_long: TooLong,
 ) -> Result<Expr, EngineError> {
     let Some(result) = evaluate(function, arg, settings)? else {
+        warnings.push(refusal(function, arg, settings)?);
         return Ok(node.clone());
     };
     if too_long == TooLong::KeepCall && !readable(&result) {
+        warnings.push(text!(
+            "msg-engine-matrix-too-long",
+            "the exact matrix is too long to read; Approximate gives its numbers"
+        ));
         return Ok(node.clone());
     }
     if let Some(warning) = holds_where(&result, arg, settings) {
         warnings.push(warning);
     }
     Ok(result)
+}
+
+/// Why symplex gives no `function` of the square matrix `arg`.
+fn refusal(
+    function: MatrixFunction,
+    arg: &Expr,
+    settings: &EvalSettings,
+) -> Result<Text, EngineError> {
+    Ok(match function {
+        MatrixFunction::Exp => text!(
+            "msg-engine-no-exponential",
+            "no exponential of this matrix was found"
+        ),
+        MatrixFunction::Ln if known_singular(&matrix_arg(arg, settings)?.1) => text!(
+            "msg-engine-singular-log",
+            "the matrix is singular, so it has no logarithm"
+        ),
+        MatrixFunction::Ln => text!(
+            "msg-engine-no-logarithm",
+            "no logarithm of this matrix was found"
+        ),
+        MatrixFunction::Sqrt => text!(
+            "msg-engine-no-square-root",
+            "no square root of this matrix was found"
+        ),
+    })
 }
 
 /// The exact `function` of the square matrix `arg`, in the context with the session's

@@ -21,8 +21,8 @@ use symplex::expr::{Ex, SetEx};
 
 use super::declared::positive_integer_for;
 use super::matrix::{
-    holds_list, integer_value, is_half_exponent, is_matrix, known_singular, matrix_arg,
-    negated_matrix, shape_dims, shape_name_of, square_matrix_node,
+    analysis_call, holds_list, integer_value, is_matrix, known_singular, matrix_arg,
+    negated_matrix, shape_dims, shape_name_of,
 };
 use super::shorter_forms::calls;
 use super::simplify::{numeric_root, numeric_value, real_value};
@@ -151,19 +151,16 @@ fn collect_wrong_kind(expr: &Expr, settings: &EvalSettings, warnings: &mut Vec<T
         Head::Fn(name) => match name.as_str() {
             "vector" => vector_warnings(children, warnings),
             name @ ("iterate" | "iterates") => iterate_warnings(name, children, warnings),
-            // A matrix function of a square matrix left unevaluated says why it stayed,
-            // where the wrong-kind warning would mislead (see [`matrix_function_warning`]).
-            name @ ("exp" | "ln" | "sqrt") if matches!(children.as_slice(), [arg] if square_matrix_node(arg)) =>
-            {
-                matrix_function_warning(name, &children[0], settings, warnings);
-            }
+            // The matrix pass says why a matrix function of a square matrix stays (see
+            // [`super::matrix::analysis`]), where the wrong-kind warning would mislead.
+            "exp" | "ln" | "sqrt" if analysis_call(expr).is_some() => {}
             name if is_number_function(name) => number_argument_warnings(name, children, warnings),
             _ => {}
         },
         Head::Factorial => number_argument_warnings("!", children, warnings),
         Head::DoubleFactorial => number_argument_warnings("!!", children, warnings),
         Head::Pow => {
-            sqrt_power_warning(children, settings, warnings);
+            sqrt_power_warning(expr, warnings);
             inverse_power_warning(children, settings, warnings);
             symbolic_power_warning(children, settings, warnings);
         }
@@ -220,59 +217,21 @@ fn number_argument_warnings(name: &str, children: &[Expr], warnings: &mut Vec<Te
     }
 }
 
-/// The warning for a matrix function of a square matrix left unevaluated, where the
-/// wrong-kind warning would mislead: `ln` of a matrix known singular has no logarithm,
-/// a `sqrt` of one known singular found no square root, and any other stayed call —
-/// the exact result too long to read, or symplex refusing — points to Approximate.
-/// The matrix is converted as the other matrix refusals convert it (see
-/// [`inverse_warning`]), so a matrix whose entries do not convert keeps the wrong-kind
-/// warning; a determinant that does not decide is not known singular.
-fn matrix_function_warning(
-    name: &str,
-    arg: &Expr,
-    settings: &EvalSettings,
-    warnings: &mut Vec<Text>,
-) {
-    let Ok((_, m, _)) = matrix_arg(arg, settings) else {
-        number_argument_warnings(name, std::slice::from_ref(arg), warnings);
-        return;
-    };
-    if name != "exp" && known_singular(&m) {
-        match name {
-            "ln" => warnings.push(text!(
-                "msg-engine-singular-log",
-                "the matrix is singular, so it has no logarithm"
-            )),
-            _ => warnings.push(text!(
-                "msg-engine-no-square-root",
-                "no square root of this matrix was found"
-            )),
-        }
-        return;
-    }
-    warnings.push(text!(
-        "msg-engine-matrix-too-long",
-        "the exact matrix is too long to read; Approximate gives its numbers"
-    ));
-}
-
 /// The warning for a power that prints as a square root left holding a list or
 /// matrix base: the exponent is the literal `1/2`, or `-1/2`, which prints as
-/// `1 / sqrt(…)` (see [`crate::present`]). The literal `1/2` of a square matrix is
-/// the matrix square root, left unevaluated for the reason [`matrix_function_warning`]
-/// names; a vector or non-square base keeps the wrong-kind warning.
-fn sqrt_power_warning(children: &[Expr], settings: &EvalSettings, warnings: &mut Vec<Text>) {
-    let [base, exp] = children else {
+/// `1 / sqrt(…)` (see [`crate::present`]). The matrix square root of a square
+/// matrix says why it stays in the matrix pass (see [`super::matrix::analysis`]).
+fn sqrt_power_warning(expr: &Expr, warnings: &mut Vec<Text>) {
+    let Expr::Node(_, children) = expr else {
+        return;
+    };
+    let [base, exp] = children.as_slice() else {
         return;
     };
     let Some(kind) = list_kind(base) else {
         return;
     };
-    if !is_sqrt_exponent(exp) {
-        return;
-    }
-    if is_half_exponent(exp) && square_matrix_node(base) {
-        matrix_function_warning("sqrt", base, settings, warnings);
+    if !is_sqrt_exponent(exp) || analysis_call(expr).is_some() {
         return;
     }
     warnings.push(wrong_kind(
@@ -287,8 +246,10 @@ fn sqrt_power_warning(children: &[Expr], settings: &EvalSettings, warnings: &mut
 /// with as `sqrt`.
 fn is_sqrt_exponent(exp: &Expr) -> bool {
     match exp {
-        Expr::Node(Head::Neg, inner) => matches!(inner.as_slice(), [e] if is_half_exponent(e)),
-        _ => is_half_exponent(exp),
+        Expr::Node(Head::Neg, inner) => {
+            matches!(inner.as_slice(), [e] if super::matrix::is_half_exponent(e))
+        }
+        _ => super::matrix::is_half_exponent(exp),
     }
 }
 
