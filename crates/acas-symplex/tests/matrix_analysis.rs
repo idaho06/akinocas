@@ -275,3 +275,17 @@ fn approximate_does_not_point_to_itself() {
         assert!(result.starts_with("[["), "{text}: {result}");
     }
 }
+
+#[test]
+fn a_singular_matrix_with_a_long_square_root_says_that_it_is_long() {
+    // The Gram matrix of `[1/b, 1/c, a/(b*c)]` and its cycles: its determinant is zero and its
+    // square root exists.
+    let matrix = "[[1/b^2 + 1/c^2 + a^2/(b^2*c^2), a/(b*c^2) + b/(a*c^2) + 1/(a*b), \
+                  a/(b^2*c) + c/(a*b^2) + 1/(a*c)], [a/(b*c^2) + b/(a*c^2) + 1/(a*b), \
+                  1/a^2 + 1/c^2 + b^2/(a^2*c^2), b/(a^2*c) + c/(a^2*b) + 1/(b*c)], \
+                  [a/(b^2*c) + c/(a*b^2) + 1/(a*c), b/(a^2*c) + c/(a^2*b) + 1/(b*c), \
+                  1/a^2 + 1/b^2 + c^2/(a^2*b^2)]]";
+    let (_, warning) = simplified(&format!("sqrt({matrix})"));
+    assert!(warning.contains(TOO_LONG), "{warning:?}");
+    assert!(!warning.contains("no square root"), "{warning:?}");
+}
