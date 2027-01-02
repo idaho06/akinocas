@@ -307,3 +307,9 @@ fn solve_names_a_list_it_cannot_evaluate() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn shapes_that_fit_still_evaluate() {
+    assert_eq!(simplify("[1, 2] + [[1, 2]]"), "[2, 4]");
+    assert_eq!(simplify("[5]^2"), "[25]");
+}

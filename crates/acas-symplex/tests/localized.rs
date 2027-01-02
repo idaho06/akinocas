@@ -97,3 +97,68 @@ fn the_conditions_of_a_verdict_read_in_spanish() {
         "depende de x: se cumple donde x >= 0",
     );
 }
+
+#[test]
+fn matrix_refusals_read_in_spanish() {
+    let simplify = |text: &str| EngineOp::Simplify {
+        expr: typed(text),
+        options: Default::default(),
+    };
+    for (input, english, spanish) in [
+        (
+            "[[1,2],[3,4]]*[1,2,3]",
+            "cannot multiply a 2x2 matrix by a vector of 3",
+            "no se puede multiplicar una matriz 2x2 por un vector de 3",
+        ),
+        (
+            "[1,2]+[1,2,3]",
+            "cannot add a vector of 2 and a vector of 3",
+            "no se puede sumar un vector de 2 y un vector de 3",
+        ),
+        (
+            "[1,2]^2",
+            "a power needs a square matrix, not a vector of 2",
+            "una potencia necesita una matriz cuadrada, no un vector de 2",
+        ),
+    ] {
+        let Err(EngineError::Math(message)) = run(simplify(input), EvalSettings::default()) else {
+            panic!("{input}: a math error");
+        };
+        assert_says(&Some(message), english, spanish);
+    }
+    for (input, english, spanish) in [
+        (
+            "[[1,2],[2,4]]^-1",
+            "the matrix is singular, so it has no inverse",
+            "la matriz es singular, así que no tiene inversa",
+        ),
+        (
+            "[[1,2,3],[4,5,6]]^-1",
+            "only a square matrix has an inverse; this one is 2x3",
+            "solo una matriz cuadrada tiene inversa; esta es 2x3",
+        ),
+        (
+            "[1,2]^-1",
+            "only a square matrix has an inverse, not a vector of 2",
+            "solo una matriz cuadrada tiene inversa, no un vector de 2",
+        ),
+        (
+            "[[1,2],[3,4]]+1",
+            "a matrix and a number cannot be added; use 1*identity_matrix(2)",
+            "no se pueden sumar una matriz y un número; usa 1*identity_matrix(2)",
+        ),
+        (
+            "[1,2]+1",
+            "a vector and a number cannot be added",
+            "no se pueden sumar un vector y un número",
+        ),
+        (
+            "eigenvalues([[1,2,3],[4,5,6],[7,8,10]])",
+            "the exact values are roots of a polynomial; Approximate gives them as numbers",
+            "los valores exactos son raíces de un polinomio; Aproximar los da como números",
+        ),
+    ] {
+        let output = run(simplify(input), EvalSettings::default()).expect("stays");
+        assert_says(&output.warning, english, spanish);
+    }
+}
