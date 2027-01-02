@@ -179,13 +179,15 @@ fn inverse_takes_one_argument() {
 
 #[test]
 fn inverse_and_determinant_are_ordinary_names_elsewhere() {
-    let ctx = ParseContext::default();
-    assert_eq!(parse_ok("det", &word_ctx()), acas_expr::build::sym("det"));
     for name in ["inverse", "determinant"] {
         assert_eq!(parse_ok(name, &word_ctx()), acas_expr::build::sym(name));
-        let letters: Vec<String> = name.chars().map(String::from).collect();
-        assert_eq!(parse_ok(name, &ctx), parse_ok(&letters.join(" "), &ctx));
     }
+    let ctx = ParseContext::default();
+    assert_eq!(parse_ok("inverse", &ctx), parse_ok("i*n*v*e*r*s*e", &ctx));
+    assert_eq!(
+        parse_ok("det [[1,2],[3,4]]", &ctx),
+        parse_ok("det([[1,2],[3,4]])", &ctx)
+    );
 }
 
 #[test]
