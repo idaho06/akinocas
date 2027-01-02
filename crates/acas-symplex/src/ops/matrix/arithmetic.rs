@@ -10,41 +10,48 @@ use symplex::expr::Ex;
 use symplex::matrix::Matrix;
 
 use super::convert::{
-    column_matrix, from_matrix, integer_value, matrix_arg, row_matrix, to_matrix,
+    column_matrix, from_matrix, integer_value, matrix_arg, row_matrix, shape_phrase,
+    shape_phrase_of, to_matrix,
 };
-use super::{is_matrix, negated_matrix, shape_phrase};
+use super::{is_matrix, negated_matrix};
 use crate::context::{declared_context, from_ex, math, to_ex};
 
 /// The math error of an operation on two operands whose shapes do not fit: both shapes are
 /// named as typed, with their article. The shapes are known here, before symplex runs, so the
 /// refusal says what happened instead of symplex's internal error.
-fn shape_refusal(id: &'static str, english: String, left: Text, right: Text) -> EngineError {
-    EngineError::Math(Text::new(id, english).arg("left", left).arg("right", right))
+fn shape_refusal(
+    id: &'static str,
+    left: &Expr,
+    right: &Expr,
+    english: impl FnOnce(&Text, &Text) -> String,
+) -> EngineError {
+    let (Some(left), Some(right)) = (shape_phrase(left), shape_phrase(right)) else {
+        return EngineError::Internal("a matrix operand without a shape".to_owned());
+    };
+    EngineError::Math(
+        Text::new(id, english(&left, &right))
+            .arg("left", left)
+            .arg("right", right),
+    )
 }
 
 /// The error of a product whose operands' shapes do not fit.
 fn cannot_multiply(left: &Expr, right: &Expr) -> EngineError {
-    let (Some(left), Some(right)) = (shape_phrase(left), shape_phrase(right)) else {
-        return EngineError::Internal("a matrix operand without a shape".to_owned());
-    };
-    let english = format!("cannot multiply {left} by {right}");
-    shape_refusal("msg-engine-multiply-shapes", english, left, right)
+    shape_refusal("msg-engine-multiply-shapes", left, right, |l, r| {
+        format!("cannot multiply {l} by {r}")
+    })
 }
 
 /// The error of a sum whose operands' shapes do not fit.
 fn cannot_add(left: &Expr, right: &Expr) -> EngineError {
-    let (Some(left), Some(right)) = (shape_phrase(left), shape_phrase(right)) else {
-        return EngineError::Internal("a matrix operand without a shape".to_owned());
-    };
-    let english = format!("cannot add {left} and {right}");
-    shape_refusal("msg-engine-add-shapes", english, left, right)
+    shape_refusal("msg-engine-add-shapes", left, right, |l, r| {
+        format!("cannot add {l} and {r}")
+    })
 }
 
-/// The error of a positive integer power of a vector or a non-square matrix.
-fn power_needs_square(base: &Expr) -> EngineError {
-    let Some(shape) = shape_phrase(base) else {
-        return EngineError::Internal("a matrix base without a shape".to_owned());
-    };
+/// The error of a positive integer power of a vector or a non-square matrix, naming the shape
+/// the caller's conversion decided.
+fn power_needs_square(shape: Text) -> EngineError {
     EngineError::Math(
         Text::new(
             "msg-engine-power-square",
@@ -66,8 +73,7 @@ pub(super) fn eval_add(
 ) -> Result<Expr, EngineError> {
     let ctx = declared_context(node, settings)?;
     let minus_one = ctx.int(-1);
-    // The running sum and the operand it started from, whose typed shape names it in an error.
-    let mut acc: Option<(Matrix, &Expr)> = None;
+    let mut acc: Option<Matrix> = None;
     let mut any_vector = false;
     for child in children {
         let (operand, positive) = if let Some(inner) = negated_matrix(child) {
@@ -83,16 +89,19 @@ pub(super) fn eval_add(
         // A `Neg(M)` operand is a subtraction: its matrix enters negated.
         let m = if positive { m } else { m.scale(&minus_one) };
         acc = Some(match acc {
-            None => (m, operand),
-            Some((a, first)) => {
+            None => m,
+            Some(a) => {
                 if a.shape() != m.shape() {
+                    // Every earlier operand was a matrix, so the first child is the sum's
+                    // start, whose typed shape names it in the error.
+                    let first = negated_matrix(&children[0]).unwrap_or(&children[0]);
                     return Err(cannot_add(first, operand));
                 }
-                (a.add(&m).map_err(math)?, first)
+                a.add(&m).map_err(math)?
             }
         });
     }
-    let (m, _) = acc.ok_or_else(|| EngineError::Internal("an Add without operands".to_owned()))?;
+    let m = acc.ok_or_else(|| EngineError::Internal("an Add without operands".to_owned()))?;
     from_matrix(&m, any_vector)
 }
 
@@ -113,14 +122,6 @@ pub(super) fn eval_neg(child: &Expr, settings: &EvalSettings) -> Result<Expr, En
 enum Acc<'a> {
     Scalar(Ex),
     Mat(Matrix, bool, &'a Expr),
-}
-
-/// One operand of a `Mul`, after a `Neg` wrapper is stripped: a vector node with its items, a
-/// matrix node, or a scalar expression.
-enum Operand<'a> {
-    Vector(&'a Expr, &'a [Expr]),
-    Matrix(&'a Expr),
-    Scalar(&'a Expr),
 }
 
 /// `Mul` with a vector or matrix operand: the scalars are one scalar factor (a scale), the
@@ -144,11 +145,6 @@ pub(super) fn eval_mul(
             (child, false)
         };
         let sign = if negated { ctx.int(-1) } else { ctx.one() };
-        let operand = match operand {
-            Expr::Node(Head::Vector, items) => Operand::Vector(operand, items),
-            m if is_matrix(m) => Operand::Matrix(m),
-            scalar => Operand::Scalar(scalar),
-        };
         acc = Some(combine(acc, operand, &sign, &ctx)?);
     }
     match acc {
@@ -158,25 +154,22 @@ pub(super) fn eval_mul(
     }
 }
 
-/// Folds one classified `Mul` operand, scaled by `sign`, into the running product `acc`.
+/// Folds one `Mul` operand, scaled by `sign`, into the running product `acc`.
 fn combine<'a>(
     acc: Option<Acc<'a>>,
-    operand: Operand<'a>,
+    operand: &'a Expr,
     sign: &Ex,
     ctx: &Context,
 ) -> Result<Acc<'a>, EngineError> {
     match operand {
-        Operand::Vector(node, items) => {
+        Expr::Node(Head::Vector, items) => {
             let row = row_matrix(ctx, items)?.scale(sign);
             Ok(match acc {
-                None => Acc::Mat(row, true, node),
-                Some(Acc::Scalar(s)) => Acc::Mat(row.scale(&s), true, node),
+                None => Acc::Mat(row, true, operand),
+                Some(Acc::Scalar(s)) => Acc::Mat(row.scale(&s), true, operand),
                 Some(Acc::Mat(a, was_vector, origin)) => {
                     let column = column_matrix(ctx, items)?.scale(sign);
-                    if a.shape().1 != column.shape().0 {
-                        return Err(cannot_multiply(origin, node));
-                    }
-                    let product = a.matmul(&column).map_err(math)?;
+                    let product = matmul_checked(&a, &column, origin, operand)?;
                     if was_vector {
                         // vector * vector: the dot product, a scalar.
                         Acc::Scalar(product.get(0, 0).clone())
@@ -187,21 +180,18 @@ fn combine<'a>(
                 }
             })
         }
-        Operand::Matrix(node) => {
+        node if is_matrix(node) => {
             let (m, _) = to_matrix(ctx, node)?;
             let m = m.scale(sign);
             Ok(match acc {
                 None => Acc::Mat(m, false, node),
                 Some(Acc::Scalar(s)) => Acc::Mat(m.scale(&s), false, node),
                 Some(Acc::Mat(a, was_vector, origin)) => {
-                    if a.shape().1 != m.shape().0 {
-                        return Err(cannot_multiply(origin, node));
-                    }
-                    Acc::Mat(a.matmul(&m).map_err(math)?, was_vector, origin)
+                    Acc::Mat(matmul_checked(&a, &m, origin, node)?, was_vector, origin)
                 }
             })
         }
-        Operand::Scalar(scalar) => {
+        scalar => {
             let scalar = to_ex(ctx, scalar)?;
             Ok(match acc {
                 None => Acc::Scalar(scalar),
@@ -212,6 +202,20 @@ fn combine<'a>(
             })
         }
     }
+}
+
+/// The product of the running matrix `a` and the incoming `m`, refused when their shapes do
+/// not fit: the refusal names both operands' typed shapes (see [`cannot_multiply`]).
+fn matmul_checked(
+    a: &Matrix,
+    m: &Matrix,
+    origin: &Expr,
+    operand: &Expr,
+) -> Result<Matrix, EngineError> {
+    if a.shape().1 != m.shape().0 {
+        return Err(cannot_multiply(origin, operand));
+    }
+    a.matmul(m).map_err(math)
 }
 
 // ---------------------------------------------------------------- Pow
@@ -244,7 +248,7 @@ pub(super) fn eval_pow(
         };
         let (nrows, ncols) = m.shape();
         if nrows != ncols {
-            return Err(power_needs_square(base));
+            return Err(power_needs_square(shape_phrase_of(is_vector, nrows, ncols)));
         }
         return from_matrix(&m.powi(k).map_err(math)?, is_vector);
     }

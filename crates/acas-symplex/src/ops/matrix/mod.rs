@@ -22,7 +22,7 @@ mod convert;
 
 pub(crate) use self::calls::eigen_error;
 pub(crate) use self::convert::{
-    integer_value, known_singular, matrix_arg, shape_name, shape_phrase, to_matrix,
+    integer_value, known_singular, matrix_arg, shape_name, shape_name_of,
 };
 
 use acas_engine::{EngineError, EvalSettings};
@@ -176,6 +176,20 @@ pub(crate) fn is_matrix(expr: &Expr) -> bool {
 /// can hold, so no scalar conversion (`to_ex`) accepts it.
 pub(crate) fn holds_list(expr: &Expr) -> bool {
     expr.any(is_matrix)
+}
+
+/// The shape of a vector or matrix node: whether it is a vector, and its row and column
+/// counts — a vector is one row. `None` for a scalar or a matrix whose first row is not a
+/// node, which no conversion accepts either.
+pub(crate) fn shape_dims(expr: &Expr) -> Option<(bool, usize, usize)> {
+    match expr {
+        Expr::Node(Head::Vector, items) => Some((true, 1, items.len())),
+        Expr::Node(Head::Matrix, rows) => match rows.first() {
+            Some(Expr::Node(_, cells)) => Some((false, rows.len(), cells.len())),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// Whether any entry of the vector or matrix node `expr` contains a list below itself — an

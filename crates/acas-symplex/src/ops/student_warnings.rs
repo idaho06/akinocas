@@ -18,10 +18,12 @@ use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
 
 use super::matrix::{
-    holds_list, integer_value, is_matrix, known_singular, negated_matrix, shape_name, to_matrix,
+    holds_list, integer_value, is_matrix, known_singular, matrix_arg, negated_matrix, shape_dims,
+    shape_name_of,
 };
+use super::shorter_forms::calls;
 use super::simplify::{numeric_root, numeric_value, real_value};
-use crate::context::{declared_context, from_ex};
+use crate::context::from_ex;
 use crate::present::{contains_sym, is_half, present};
 
 /// The most points a warning names; symplex lists them in ascending order.
@@ -273,10 +275,7 @@ fn inverse_div_warning(children: &[Expr], settings: &EvalSettings, warnings: &mu
 /// a substitution — or whose determinant does not decide gives no warning, and
 /// neither does a matrix with a nonzero determinant.
 fn inverse_warning(base: &Expr, settings: &EvalSettings, warnings: &mut Vec<Text>) {
-    let Ok(ctx) = declared_context(base, settings) else {
-        return;
-    };
-    let Ok((m, is_vector)) = to_matrix(&ctx, base) else {
+    let Ok((_, m, is_vector)) = matrix_arg(base, settings) else {
         return;
     };
     let (nrows, ncols) = m.shape();
@@ -289,26 +288,21 @@ fn inverse_warning(base: &Expr, settings: &EvalSettings, warnings: &mut Vec<Text
         }
         return;
     }
-    let Some(shape) = shape_name(base) else {
-        return;
-    };
-    if is_vector {
-        warnings.push(
-            Text::new(
-                "msg-engine-inverse-vector",
-                format!("only a square matrix has an inverse, not a {shape}"),
-            )
-            .arg("shape", shape),
-        );
+    // The conversion decided the shape, so the message names it from the matrix rather than
+    // from a second walk of the syntax.
+    let shape = shape_name_of(is_vector, nrows, ncols);
+    let (id, english) = if is_vector {
+        (
+            "msg-engine-inverse-vector",
+            format!("only a square matrix has an inverse, not a {shape}"),
+        )
     } else {
-        warnings.push(
-            Text::new(
-                "msg-engine-inverse-not-square",
-                format!("only a square matrix has an inverse; this one is {shape}"),
-            )
-            .arg("shape", shape),
-        );
-    }
+        (
+            "msg-engine-inverse-not-square",
+            format!("only a square matrix has an inverse; this one is {shape}"),
+        )
+    };
+    warnings.push(Text::new(id, english).arg("shape", shape));
 }
 
 // ---------------------------------------------------------------- a matrix and a number
@@ -319,21 +313,18 @@ fn inverse_warning(base: &Expr, settings: &EvalSettings, warnings: &mut Vec<Text
 /// gives no suggestion. An operand that is itself matrix-valued or holds a list is
 /// not a number.
 fn add_number_warning(children: &[Expr], warnings: &mut Vec<Text>) {
-    let mut matrix: Option<&Expr> = None;
-    let mut numbers: Vec<&Expr> = Vec::new();
-    for child in children {
-        let operand = negated_matrix(child).unwrap_or(child);
-        if is_matrix(operand) {
-            if matrix.is_none() {
-                matrix = Some(operand);
-            }
-        } else if !holds_list(child) {
-            numbers.push(child);
-        }
-    }
-    let Some(matrix) = matrix else {
+    // The first matrix operand, found before any subtree walk: a sum without one warns nothing.
+    let Some(matrix) = children
+        .iter()
+        .map(|child| negated_matrix(child).unwrap_or(child))
+        .find(|operand| is_matrix(operand))
+    else {
         return;
     };
+    let numbers: Vec<&Expr> = children
+        .iter()
+        .filter(|child| !is_matrix(negated_matrix(child).unwrap_or(child)) && !holds_list(child))
+        .collect();
     if numbers.is_empty() {
         return;
     }
@@ -348,20 +339,17 @@ fn add_number_warning(children: &[Expr], warnings: &mut Vec<Text>) {
         ),
     };
     // The suggestion belongs to a square matrix with exactly one number operand.
-    let hint = match (matrix, numbers.as_slice()) {
-        (Expr::Node(Head::Matrix, rows), [number]) => match rows.first() {
-            Some(Expr::Node(_, cells)) if cells.len() == rows.len() => {
-                let scalar = print_canonical(number);
-                let n = rows.len();
-                Some(text!(
-                    "msg-engine-use-identity",
-                    "use {scalar}*identity_matrix({n})",
-                    scalar,
-                    n
-                ))
-            }
-            _ => None,
-        },
+    let hint = match (shape_dims(matrix), numbers.as_slice()) {
+        (Some((false, nrows, ncols)), [number]) if nrows == ncols => {
+            let scalar = print_canonical(number);
+            let n = nrows;
+            Some(text!(
+                "msg-engine-use-identity",
+                "use {scalar}*identity_matrix({n})",
+                scalar,
+                n
+            ))
+        }
         _ => None,
     };
     match hint {
@@ -382,18 +370,13 @@ fn root_of_equation_warning(children: &[Expr], warnings: &mut Vec<Text>) {
     let [Expr::Sym(var), value] = children else {
         return;
     };
-    if var.as_str() != "w" || !holds_root_of(value) {
+    if var.as_str() != "w" || calls(value, ROOT_OF) == 0 {
         return;
     }
     warnings.push(text!(
         "msg-engine-eigen-roots",
         "the exact values are roots of a polynomial; Approximate gives them as numbers"
     ));
-}
-
-/// Whether `expr` holds a `RootOf` call.
-fn holds_root_of(expr: &Expr) -> bool {
-    expr.any(|node| matches!(node, Expr::Node(Head::Fn(name), _) if name.as_str() == ROOT_OF))
 }
 
 /// The warnings for a `vector` call left unevaluated. The one-bound form

@@ -10,28 +10,24 @@ use symplex::context::Context;
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
 
-use super::is_matrix;
+use super::{is_matrix, shape_dims};
 use crate::context::{all_names, declared_context, from_ex, math, to_ex};
 use crate::ops::lists::reduce_number;
 
 /// How a message names the shape of a vector or matrix; `None` for a scalar.
 pub(crate) fn shape_name(expr: &Expr) -> Option<Text> {
-    match expr {
-        Expr::Node(Head::Vector, items) => {
-            let length = items.len();
-            Some(text!(
-                "msg-engine-shape-vector",
-                "vector of {length}",
-                length
-            ))
-        }
-        Expr::Node(Head::Matrix, rows) => match rows.first() {
-            Some(Expr::Node(_, cells)) => {
-                Some(Text::plain(format!("{}x{}", rows.len(), cells.len())))
-            }
-            _ => None,
-        },
-        _ => None,
+    let (is_vector, nrows, ncols) = shape_dims(expr)?;
+    Some(shape_name_of(is_vector, nrows, ncols))
+}
+
+/// How a message names the shape of a converted vector or matrix, whose dimensions the
+/// conversion already decided: a vector is one row, so its length is its column count.
+pub(crate) fn shape_name_of(is_vector: bool, nrows: usize, ncols: usize) -> Text {
+    if is_vector {
+        let length = ncols;
+        text!("msg-engine-shape-vector", "vector of {length}", length)
+    } else {
+        Text::plain(format!("{nrows}x{ncols}"))
     }
 }
 
@@ -39,16 +35,20 @@ pub(crate) fn shape_name(expr: &Expr) -> Option<Text> {
 /// `a 2x2 matrix` — the form a message names an operand's shape with; `None` for a scalar.
 /// The article and the word `matrix` sit in the phrase's own message, since their place
 /// around the shape differs between languages.
-pub(crate) fn shape_phrase(expr: &Expr) -> Option<Text> {
-    let shape = shape_name(expr)?;
-    Some(match expr {
-        Expr::Node(Head::Vector, _) => {
-            Text::new("msg-engine-a-vector-shape", format!("a {shape}")).arg("shape", shape)
-        }
-        _ => {
-            Text::new("msg-engine-a-matrix-shape", format!("a {shape} matrix")).arg("shape", shape)
-        }
-    })
+pub(super) fn shape_phrase(expr: &Expr) -> Option<Text> {
+    let (is_vector, nrows, ncols) = shape_dims(expr)?;
+    Some(shape_phrase_of(is_vector, nrows, ncols))
+}
+
+/// The shape of a converted vector or matrix as a noun phrase with its article (see
+/// [`shape_phrase`]), built from the dimensions the conversion decided.
+pub(super) fn shape_phrase_of(is_vector: bool, nrows: usize, ncols: usize) -> Text {
+    let shape = shape_name_of(is_vector, nrows, ncols);
+    if is_vector {
+        Text::new("msg-engine-a-vector-shape", format!("a {shape}")).arg("shape", shape)
+    } else {
+        Text::new("msg-engine-a-matrix-shape", format!("a {shape} matrix")).arg("shape", shape)
+    }
 }
 
 /// Whether the square matrix `m` is known to be singular: its determinant reduces to zero. A
@@ -102,7 +102,7 @@ pub(super) fn square_matrix(
 }
 
 /// A `Vector` or `Matrix` node as a symplex matrix in `ctx`, with whether it was a vector.
-pub(crate) fn to_matrix(ctx: &Context, expr: &Expr) -> Result<(Matrix, bool), EngineError> {
+pub(super) fn to_matrix(ctx: &Context, expr: &Expr) -> Result<(Matrix, bool), EngineError> {
     match expr {
         Expr::Node(Head::Vector, items) => Ok((row_matrix(ctx, items)?, true)),
         Expr::Node(Head::Matrix, rows) => {
