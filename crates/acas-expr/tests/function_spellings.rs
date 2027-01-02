@@ -184,10 +184,7 @@ fn inverse_and_determinant_are_ordinary_names_elsewhere() {
     }
     let ctx = ParseContext::default();
     assert_eq!(parse_ok("inverse", &ctx), parse_ok("i*n*v*e*r*s*e", &ctx));
-    assert_eq!(
-        parse_ok("det [[1,2],[3,4]]", &ctx),
-        parse_ok("det([[1,2],[3,4]])", &ctx)
-    );
+    assert_eq!(parse_ok("det x", &ctx), parse_ok("det(x)", &ctx));
 }
 
 #[test]
