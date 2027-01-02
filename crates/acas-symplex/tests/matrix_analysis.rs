@@ -4,7 +4,7 @@
 mod common;
 use common::*;
 
-use acas_engine::{AngleUnit, EngineOp, EngineOutput, EvalSettings, SimplifyOptions};
+use acas_engine::{AngleUnit, EngineOp, EngineOutput, EvalSettings, FactorAmount, SimplifyOptions};
 use acas_expr::build::int;
 use acas_expr::build::sym;
 use acas_expr::{Expr, Head, print_canonical, substitute};
@@ -288,4 +288,85 @@ fn a_singular_matrix_with_a_long_square_root_says_that_it_is_long() {
     let (_, warning) = simplified(&format!("sqrt({matrix})"));
     assert!(warning.contains(TOO_LONG), "{warning:?}");
     assert!(!warning.contains("no square root"), "{warning:?}");
+}
+
+/// Simplify on `text` with `n` declared a positive integer: the result and the warning.
+fn with_positive_n(text: &str) -> (String, String) {
+    let settings = declared(EvalSettings::default(), &["n integer", "n > 0"]);
+    let output = output(simplify_op(typed(text)), settings);
+    (
+        print_canonical(&output.results[0]),
+        output.warning.map(String::from).unwrap_or_default(),
+    )
+}
+
+#[test]
+fn a_symbolic_power_that_divides_by_a_parameter_says_where_it_holds() {
+    let (result, warning) = with_positive_n("[[a,1],[0,b]]^n");
+    assert!(result.starts_with("[["), "{result}");
+    assert!(warning.contains("holds only where"), "{warning:?}");
+}
+
+#[test]
+fn a_symbolic_power_too_long_to_read_stays() {
+    let (result, warning) = with_positive_n("[[a,b],[c,d]]^n");
+    assert_eq!(result, "[[a, b], [c, d]]^n");
+    assert!(warning.contains(TOO_LONG), "{warning:?}");
+}
+
+#[test]
+fn a_symbolic_power_of_numbers_gives_its_formula_without_a_warning() {
+    for matrix in [
+        "[[2,1],[1,2]]",
+        "[[1,2],[2,4]]",
+        "[[1,1],[0,1]]",
+        "[[0,-1],[1,0]]",
+        "[[1,2],[3,4]]",
+    ] {
+        let (result, warning) = with_positive_n(&format!("{matrix}^n"));
+        assert!(result.starts_with("[["), "{result}");
+        assert!(!result.contains("]]^n"), "{result}");
+        assert_eq!(warning, "", "{matrix}");
+    }
+}
+
+/// The warnings of Expand and Factor on `text`, as operations and as commands inside Simplify.
+fn command_warnings(text: &str) -> [String; 4] {
+    [
+        EngineOp::Expand {
+            expr: typed(text),
+            vars: Vec::new(),
+        },
+        EngineOp::Factor {
+            expr: typed(text),
+            amount: FactorAmount::Rational,
+            vars: Vec::new(),
+        },
+        simplify_op(typed(&format!("expand({text})"))),
+        simplify_op(typed(&format!("factor({text})"))),
+    ]
+    .map(|op| {
+        let output = output(op, EvalSettings::default());
+        output.warning.map(String::from).unwrap_or_default()
+    })
+}
+
+#[test]
+fn expand_and_factor_say_why_a_matrix_function_stays() {
+    for (text, part) in [
+        ("exp([[a,b],[c,d]])", TOO_LONG),
+        (
+            "ln([[1,2],[2,4]])",
+            "the matrix is singular, so it has no logarithm",
+        ),
+        (
+            "[[0,1],[0,0]]^(1/2)",
+            "no square root of this matrix was found",
+        ),
+        ("exp([[a,1],[0,b]])", "holds only where"),
+    ] {
+        for warning in command_warnings(text) {
+            assert_eq!(warning.matches(part).count(), 1, "{text}: {warning:?}");
+        }
+    }
 }
