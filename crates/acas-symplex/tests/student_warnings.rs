@@ -320,3 +320,18 @@ fn exact_eigenvalues_that_are_polynomial_roots_point_to_approximate() {
         assert_silent(simplify(&format!("{name}([[2,1],[1,2]])")), part);
     }
 }
+
+#[test]
+fn a_symbolic_power_of_a_matrix_asks_for_a_declaration() {
+    let part = "to get a formula, declare n :∈ Integer (0, inf)";
+    assert_warns(simplify("[[2,1],[1,2]]^n"), part);
+    assert_warns(
+        simplify("[[2,1],[1,2]]^k"),
+        "to get a formula, declare k :∈ Integer (0, inf)",
+    );
+    for text in ["[[2,1],[1,2]]^2", "x^n", "[[2,1],[1,2]]^(1/3)"] {
+        assert_silent(simplify(text), "to get a formula");
+    }
+    let settings = declared(EvalSettings::default(), &["n integer", "n > 0"]);
+    assert_silent_with(simplify("[[0,1],[0,0]]^n"), &settings, "to get a formula");
+}

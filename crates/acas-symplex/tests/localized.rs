@@ -162,3 +162,17 @@ fn matrix_refusals_read_in_spanish() {
         assert_says(&output.warning, english, spanish);
     }
 }
+
+#[test]
+fn a_symbolic_power_of_a_matrix_asks_in_spanish() {
+    let op = EngineOp::Simplify {
+        expr: typed("[[2,1],[1,2]]^n"),
+        options: Default::default(),
+    };
+    let output = run(op, EvalSettings::default()).expect("stays");
+    assert_says(
+        &output.warning,
+        "to get a formula, declare n :∈ Integer (0, inf)",
+        "para obtener una fórmula, declara n :∈ Integer (0, inf)",
+    );
+}

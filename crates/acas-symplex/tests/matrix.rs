@@ -4,8 +4,11 @@
 mod common;
 use common::*;
 
-use acas_engine::{EngineError, EngineOp, EngineResponse, FactorAmount, SimplifyOptions};
-use acas_expr::{parse_canonical, print_canonical};
+use acas_engine::{
+    AngleUnit, EngineError, EngineOp, EngineResponse, EvalSettings, FactorAmount, SimplifyOptions,
+};
+use acas_expr::build::{int, sym};
+use acas_expr::{parse_canonical, print_canonical, substitute};
 
 fn run(text: &str) -> EngineResponse {
     run_default(EngineOp::Simplify {
@@ -318,4 +321,99 @@ fn shapes_that_fit_still_evaluate() {
 fn a_singular_inverse_stays_as_typed() {
     let stays = canonical_warned(run("[[1, 2], [2, 4]]^(-1)"), &["the matrix is singular"]);
     assert_eq!(stays, "[[1, 2], [2, 4]]^-1");
+}
+
+const MATRICES: [&str; 4] = [
+    "[[2,1],[1,2]]",
+    "[[1,2],[2,4]]",
+    "[[1,1],[0,1]]",
+    "[[0,-1],[1,0]]",
+];
+
+/// What `n :∈ Integer (0, inf)` declares.
+const POSITIVE_N: [&str; 2] = ["n integer", "n > 0"];
+
+/// The one result of Simplify on `expr` under `settings`.
+fn simplified(expr: acas_expr::Expr, settings: &EvalSettings) -> acas_expr::Expr {
+    let op = EngineOp::Simplify {
+        expr,
+        options: SimplifyOptions::default(),
+    };
+    let mut output = common::run(op, settings.clone()).expect("simplifies");
+    assert_eq!(output.results.len(), 1, "{:?}", output.results);
+    output.results.remove(0)
+}
+
+#[test]
+fn the_power_zero_of_a_square_matrix_is_the_identity() {
+    for (matrix, identity) in [
+        ("[[1,2],[3,4]]", "[[1, 0], [0, 1]]"),
+        ("[[1,2],[2,4]]", "[[1, 0], [0, 1]]"),
+        ("[[0,0],[0,0]]", "[[1, 0], [0, 1]]"),
+        (
+            "[[1,0,0],[0,0,0],[0,0,0]]",
+            "[[1, 0, 0], [0, 1, 0], [0, 0, 1]]",
+        ),
+    ] {
+        assert_eq!(simplify(&format!("{matrix}^0")), identity, "{matrix}");
+    }
+}
+
+#[test]
+fn the_power_zero_needs_a_square_matrix() {
+    for text in ["[1,2]^0", "[[1,2,3],[4,5,6]]^0"] {
+        let Err(EngineError::Math(message)) = run(text) else {
+            panic!("{text}: {:?}", run(text));
+        };
+        assert!(
+            message.starts_with("a power needs a square matrix, not a "),
+            "{text}: {message}"
+        );
+    }
+}
+
+/// The formula for `matrix^n`, with `n` a positive integer, gives the plain power at
+/// `n = 1, 2, 5` under `base`.
+fn assert_formula_matches_powers(base: &EvalSettings) {
+    let settings = declared(base.clone(), &POSITIVE_N);
+    for matrix in MATRICES {
+        let formula = simplified(typed(&format!("{matrix}^n")), &settings);
+        let printed = print_canonical(&formula);
+        assert!(!printed.contains("]]^n"), "{matrix}: {printed}");
+        for k in [1, 2, 5] {
+            let at_k = substitute(&formula, &[(sym("n"), int(k))]);
+            assert_eq!(
+                print_canonical(&simplified(at_k, base)),
+                print_canonical(&simplified(typed(&format!("{matrix}^{k}")), base)),
+                "{matrix}^{k} from {printed}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_symbolic_power_gives_the_plain_powers() {
+    assert_formula_matches_powers(&EvalSettings::default());
+}
+
+#[test]
+fn the_symbolic_power_gives_the_plain_powers_in_degree_mode() {
+    assert_formula_matches_powers(&EvalSettings {
+        angle_unit: AngleUnit::Degree,
+        ..EvalSettings::default()
+    });
+}
+
+#[test]
+fn a_symbolic_power_without_a_formula_stays_as_typed() {
+    let settings = declared(EvalSettings::default(), &POSITIVE_N);
+    for (text, printed) in [
+        ("[[0,1],[0,0]]^n", "[[0, 1], [0, 0]]^n"),
+        ("[[0,0],[0,0]]^n", "[[0, 0], [0, 0]]^n"),
+    ] {
+        assert_eq!(
+            print_canonical(&simplified(typed(text), &settings)),
+            printed
+        );
+    }
 }
