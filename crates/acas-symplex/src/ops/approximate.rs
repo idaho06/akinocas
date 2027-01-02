@@ -282,13 +282,16 @@ fn walk_node(
         Expr::Node(head, children) => {
             let mut walked = Vec::with_capacity(children.len());
             let mut numeric = true;
+            // Computed once per node, not once per child: the arguments are the same for
+            // every child, and the test walks them.
+            let keeps_list = keeps_list_argument(head, children);
             for child in children {
                 let child_walked = walk_node(child, value, digits, settings)?;
                 // A call of a function that takes a number, left holding a list, is
                 // kept as typed below, so it is never valued as a whole: no evaluation
                 // removes the list.
                 numeric &= !matches!(child_walked, Walked::Rewritten(_))
-                    && !(super::matrix::is_matrix(child) && keeps_list_argument(head, children));
+                    && !(super::matrix::is_matrix(child) && keeps_list);
                 walked.push(child_walked);
             }
             if numeric {

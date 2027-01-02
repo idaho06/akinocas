@@ -324,7 +324,7 @@ pub(super) fn eval_elementwise(
                 .collect(),
         )
     };
-    let each = |items: &[Expr]| Expr::Node(Head::Vector, items.iter().map(call).collect());
+    let each = |items: &[Expr]| vector_node(items.iter().map(call).collect());
     let mapped = match arg {
         Expr::Node(Head::Matrix, rows) => Expr::Node(
             Head::Matrix,
