@@ -2,6 +2,7 @@
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::pow;
+use acas_expr::names::{PIECEWISE_FUNCTION, ROOT_OF};
 use acas_expr::{Expr, Head};
 use acas_i18n::Text;
 use num_bigint::{BigInt, Sign};
@@ -15,6 +16,7 @@ use super::convert::{
 };
 use super::{is_matrix, negated_matrix};
 use crate::context::{declared_context, from_ex, math, to_ex};
+use crate::ops::declared::Declared;
 
 /// The math error of an operation on two operands whose shapes do not fit: both shapes are
 /// named as typed, with their article. The shapes are known here, before symplex runs, so the
@@ -221,11 +223,12 @@ fn matmul_checked(
 // ---------------------------------------------------------------- Pow
 
 /// `Pow` of a vector or matrix base with the exponent `exp`: a positive integer exponent `n`
-/// is `powi(n)`, `-1` the inverse, a negative integer `n` the inverse raised to `-n`. A
-/// positive power of a vector or a non-square matrix is a math error naming the shape (see
-/// [`power_needs_square`]) — a vector of one is a 1×1 matrix and keeps its power. A singular
-/// matrix has no inverse, so the node is left unchanged; a non-integer or zero exponent stays
-/// as typed.
+/// is `powi(n)`, `0` the identity of the matrix's size, `-1` the inverse, a negative integer
+/// `n` the inverse raised to `-n`. A positive or zero power of a vector or a non-square matrix
+/// is a math error naming the shape (see [`power_needs_square`]) — a vector of one is a 1×1
+/// matrix and keeps its power. A singular matrix has no inverse, so a negative power leaves
+/// the node unchanged. A single name the session declares a positive integer gives the
+/// symbolic power (see [`symbolic_power`]); any other exponent stays as typed.
 pub(super) fn eval_pow(
     base: &Expr,
     exp: &Expr,
@@ -234,14 +237,32 @@ pub(super) fn eval_pow(
     // The node is `Pow[base, exp]` (the caller checked the shape), rebuilt for an echo.
     let echo = || Ok(pow(base.clone(), exp.clone()));
     let Some(n) = integer_value(exp) else {
-        return echo();
+        // No integer literal: a single name the session declares a positive integer gives
+        // the symbolic power; any other exponent stays as typed, its base unconverted.
+        let Expr::Sym(name) = exp else {
+            return echo();
+        };
+        let name = name.as_str();
+        if !Declared::of(settings, name).is_some_and(|declared| declared.positive_integer()) {
+            return echo();
+        }
+        return match symbolic_power(base, name, settings)? {
+            Some(formula) => Ok(formula),
+            None => echo(),
+        };
     };
-    if n.sign() == Sign::NoSign {
-        return echo();
-    }
     // The exponent is an integer literal, so it has no free variables: declaring the base's
     // declares the node's.
     let (_, m, is_vector) = matrix_arg(base, settings)?;
+    if n.sign() == Sign::NoSign {
+        // `M^0` is the identity of its size, singular or not; a vector or a non-square
+        // matrix has no zero power either.
+        let (nrows, ncols) = m.shape();
+        if nrows != ncols {
+            return Err(power_needs_square(shape_phrase_of(is_vector, nrows, ncols)));
+        }
+        return from_matrix(&m.powi(0).map_err(math)?, is_vector);
+    }
     if n.sign() == Sign::Plus {
         let Some(k) = u32::try_from(&n).ok() else {
             return echo();
@@ -267,6 +288,43 @@ pub(super) fn eval_pow(
         inverse.powi(k).map_err(math)?
     };
     from_matrix(&result, is_vector)
+}
+
+/// The symbolic power `M^name` of a square matrix, `name` a name the session declares a
+/// positive integer — the formula holds only for n >= 1, hence the declaration. symplex's
+/// `matrix_pow_symbolic` runs in the base's context, which carries the session's
+/// declarations, with the exponent a fresh symbol of that context: declared there, it would
+/// decide values such as `0^n` that the formula must leave open. `None` — the caller keeps
+/// the input — when symplex refuses (a non-square or nilpotent matrix) or the result holds
+/// `nan`, a `piecewise` or a `RootOf`, values no closed form may show (see
+/// [`holds_no_formula`]).
+fn symbolic_power(
+    base: &Expr,
+    name: &str,
+    settings: &EvalSettings,
+) -> Result<Option<Expr>, EngineError> {
+    let (ctx, m, is_vector) = matrix_arg(base, settings)?;
+    let n = ctx.symbol(name);
+    let Ok(result) = m.matrix_pow_symbolic(&n) else {
+        return Ok(None);
+    };
+    let Ok(formula) = from_matrix(&result, is_vector) else {
+        return Ok(None);
+    };
+    Ok((!holds_no_formula(&formula)).then_some(formula))
+}
+
+/// Whether `expr` holds a value no formula may show: `nan`, a `piecewise` — the call or the
+/// opaque node a condition without a call form converts to — or a `RootOf`.
+fn holds_no_formula(expr: &Expr) -> bool {
+    expr.any(|node| match node {
+        Expr::Sym(name) => name.as_str() == "nan",
+        Expr::Node(Head::Fn(name), _) => {
+            name.as_str() == PIECEWISE_FUNCTION || name.as_str() == ROOT_OF
+        }
+        Expr::Node(Head::Opaque(name), _) => name == "Piecewise",
+        _ => false,
+    })
 }
 
 // ---------------------------------------------------------------- Div

@@ -45,6 +45,7 @@ msg-engine-complex-only = solo se muestran las soluciones principales
 msg-engine-corners = hay más de { $max } posibles puntos de esquina
 msg-engine-count-whole = `{ $name }` necesita un número entero no negativo como cantidad
 msg-engine-cross = cross: requiere dos vectores de 3 elementos; las longitudes son { $first } y { $second }
+msg-engine-declare-positive-integer = para obtener una fórmula, declara { $name } :∈ Integer (0, inf)
 msg-engine-declared-domains = los dominios declarados
 msg-engine-declarations-contradict = las declaraciones de { $name } se contradicen entre sí
 msg-engine-definition-target = una definición no puede ser el objeto de un comando

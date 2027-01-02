@@ -4,7 +4,8 @@
 //! a `Neg(M)` operand subtracts), `Neg` (every entry negated), `Mul` (scalars are a scalar
 //! factor, the matrix operands multiply left to right in the typed order), `Div` (a scalar over
 //! a matrix is the scalar times the inverse, so `1/M` is `M^(-1)`), `Pow` (a positive
-//! integer exponent is `powi`, `-1` the inverse, a negative integer the inverse to a power)
+//! integer exponent is `powi`, `0` the identity of the size, `-1` the inverse, a negative
+//! integer the inverse to a power, a name declared a positive integer the symbolic power)
 //! and the matrix and vector function calls (see [`eval_call`]), plus the transpose ``M` ``
 //! (`Head::Transpose`, the postfix backquote).
 //! Everything else is returned unchanged. A vector is one row by default, but as the right
@@ -45,11 +46,12 @@ use crate::ops::contains_empty_list;
 /// undefined side stays as typed, since converting its entries would hand symplex a condition
 /// between NaN sides, which it decides (see [`super::piecewise::holds_undefined`]). A node
 /// without a vector or matrix operand — a matrix function of a symbol such as `det(A)`
-/// included —, a sum mixing a matrix and a scalar, a non-integer matrix power, a quotient whose
-/// numerator is not a scalar or whose denominator is not a matrix (a vector or matrix over a
-/// scalar excepted, see [`arithmetic::eval_scaled_down`]), a singular matrix inverse, and a node
-/// still holding a list where a scalar is expected (see [`holds_pending_list`]) stay unchanged; a
-/// shape mismatch is a math error. A node holding the empty list `[]` anywhere also stays
+/// included —, a sum mixing a matrix and a scalar, a matrix power whose exponent is neither
+/// an integer literal nor a name declared a positive integer, a quotient whose numerator is not
+/// a scalar or whose denominator is not a matrix (a vector or matrix over a scalar excepted,
+/// see [`arithmetic::eval_scaled_down`]), a singular matrix inverse, and a node still holding a
+/// list where a scalar is expected (see [`holds_pending_list`]) stay unchanged; a shape
+/// mismatch is a math error. A node holding the empty list `[]` anywhere also stays
 /// unchanged: no symplex matrix has zero entries (see [`contains_empty_list`]). The vector and
 /// matrix calls that fit their form are evaluated by [`eval_call`]. A list whose entries have
 /// become rows of one length is the matrix they spell (see [`build::list`]).

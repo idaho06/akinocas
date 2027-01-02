@@ -4,12 +4,13 @@
 //! where a real one exists, and an argument of the wrong kind — a function of one
 //! number left holding a list or a matrix, a list command left unevaluated whose
 //! bound or count can never work, an inverse left unevaluated that is known not to
-//! exist, a sum of a vector or matrix and a number, and an eigenvalue left as a
-//! polynomial root. No computation here fails the operation: any error gives no
+//! exist, a symbolic matrix power left unevaluated whose exponent is not declared a
+//! positive integer, a sum of a vector or matrix and a number, and an eigenvalue left
+//! as a polynomial root. No computation here fails the operation: any error gives no
 //! warning.
 
 use acas_engine::{Domain, EvalSettings, SPECIAL_VALUE_WARNINGS};
-use acas_expr::names::{ROOT_OF, is_number_function};
+use acas_expr::names::{CONSTANTS, ROOT_OF, is_number_function};
 use acas_expr::{Expr, Head, print_canonical};
 use acas_i18n::Text;
 use num_bigint::Sign;
@@ -17,6 +18,7 @@ use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
 
+use super::declared::Declared;
 use super::matrix::{
     holds_list, integer_value, is_matrix, known_singular, matrix_arg, negated_matrix, shape_dims,
     shape_name_of,
@@ -124,9 +126,10 @@ pub(crate) fn pole_warning(
 /// built-in function of one number left holding a list or matrix argument is named,
 /// as is a `vector`, `iterate` or `iterates` call left unevaluated whose bound or
 /// count can never work, an inverse left unevaluated that is known not to exist, a
-/// sum of a vector or matrix and a number, and an eigenvalue equation left holding
-/// a `RootOf`. Only literal lists, matrices and numbers trigger: a symbolic bound
-/// may still get a value, so it stays silent. The texts are not deduplicated here;
+/// symbolic matrix power left unevaluated whose exponent is not declared a positive
+/// integer, a sum of a vector or matrix and a number, and an eigenvalue equation left
+/// holding a `RootOf`. Only literal lists, matrices and numbers trigger: a symbolic
+/// bound may still get a value, so it stays silent. The texts are not deduplicated here;
 /// the caller joins them (see [`super::simplify::joined_warnings`]).
 pub(crate) fn wrong_kind_warnings(results: &[Expr], settings: &EvalSettings) -> Vec<Text> {
     let mut warnings = Vec::new();
@@ -154,6 +157,7 @@ fn collect_wrong_kind(expr: &Expr, settings: &EvalSettings, warnings: &mut Vec<T
         Head::Pow => {
             sqrt_power_warning(children, warnings);
             inverse_power_warning(children, settings, warnings);
+            symbolic_power_warning(children, settings, warnings);
         }
         Head::Div => inverse_div_warning(children, settings, warnings),
         Head::Add => add_number_warning(children, warnings),
@@ -303,6 +307,42 @@ fn inverse_warning(base: &Expr, settings: &EvalSettings, warnings: &mut Vec<Text
         )
     };
     warnings.push(Text::new(id, english).arg("shape", shape));
+}
+
+// ---------------------------------------------------------------- a symbolic power
+
+/// The warning for a symbolic power of a square matrix left unevaluated: a formula needs
+/// the exponent declared a positive integer (see [`Declared::positive_integer`]). Silent
+/// when the name is a constant, when it is already declared a positive integer — a matrix
+/// with no formula, nilpotent or zero, stays as typed silently —, when the base is not a
+/// square matrix, and when the exponent is not a single name.
+fn symbolic_power_warning(children: &[Expr], settings: &EvalSettings, warnings: &mut Vec<Text>) {
+    let [base, exp] = children else {
+        return;
+    };
+    let Expr::Sym(name) = exp else {
+        return;
+    };
+    let name = name.as_str();
+    if CONSTANTS.contains(&name) || !is_matrix(base) {
+        return;
+    }
+    if Declared::of(settings, name).is_some_and(|declared| declared.positive_integer()) {
+        return;
+    }
+    // The conversion decided the shape, so only a square matrix warns.
+    let Ok((_, m, _)) = matrix_arg(base, settings) else {
+        return;
+    };
+    let (nrows, ncols) = m.shape();
+    if nrows != ncols {
+        return;
+    }
+    warnings.push(text!(
+        "msg-engine-declare-positive-integer",
+        "to get a formula, declare {name} :∈ Integer (0, inf)",
+        name
+    ));
 }
 
 // ---------------------------------------------------------------- a matrix and a number
