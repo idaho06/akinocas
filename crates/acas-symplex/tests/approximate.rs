@@ -300,3 +300,38 @@ fn a_function_taken_element_by_element_gives_numbers() {
         assert_eq!(canonical_one(run_default(op)), expected, "{input}");
     }
 }
+
+#[test]
+fn approximate_takes_a_list_with_symbols_element_by_element() {
+    for (input, expected) in [
+        ("floor([x, 1.5])", "[floor(x), 1]"),
+        ("mod([5, 7], x)", "[mod(5, x), mod(7, x)]"),
+        ("re([a, b])", "[a, b]"),
+    ] {
+        let op = EngineOp::Approximate {
+            expr: typed(input),
+            digits: 10,
+        };
+        assert_eq!(canonical_one(run_default(op)), expected, "{input}");
+    }
+}
+
+#[test]
+fn approximate_keeps_a_list_that_is_not_taken_element_by_element() {
+    for input in [
+        "mod(5, [2, 3])",
+        "floor([1, [2, 3]])",
+        "mod([5, 7], [2, 3])",
+    ] {
+        let op = EngineOp::Approximate {
+            expr: typed(input),
+            digits: 10,
+        };
+        let output = run_default(op).unwrap_or_else(|error| panic!("{input}: {error:?}"));
+        assert_eq!(
+            acas_expr::print_canonical(&output.results[0]),
+            acas_expr::print_canonical(&typed(input)),
+            "{input}"
+        );
+    }
+}
