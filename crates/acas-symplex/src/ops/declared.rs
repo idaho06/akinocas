@@ -12,7 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use acas_engine::{Domain, EngineOutput, EngineResponse, EvalSettings, VarDomain};
 use acas_expr::build::{int, node, sym};
-use acas_expr::{ChainKind, Expr, Head, print_canonical};
+use acas_expr::{ChainKind, Expr, Head, exact_number, print_canonical};
+use num_bigint::Sign;
 use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
 use symplex::expr::{Ex, SetEx};
@@ -137,6 +138,25 @@ impl Declared {
     /// Whether the declaration requires integer values.
     pub(crate) fn integer(&self) -> bool {
         self.integer
+    }
+
+    /// Whether the declaration makes the unknown a positive integer: an integer entry and a
+    /// lower bound that proves the value above zero — a bound above 0, or 0 with an open end
+    /// (`n integer` with `n > 0`, or an equivalent range). A symbolic matrix power's formula
+    /// holds only for n >= 1, so this is the declaration that power asks for; a bound that
+    /// is not an exact number proves nothing.
+    pub(crate) fn positive_integer(&self) -> bool {
+        if !self.integer {
+            return false;
+        }
+        let Some(bound) = &self.lower else {
+            return false;
+        };
+        match exact_number(&bound.value).map(|value| value.numer().sign()) {
+            Some(Sign::Plus) => true,
+            Some(Sign::NoSign) => !bound.closed,
+            _ => false,
+        }
     }
 
     /// The lower bound as declared: its value and whether the end is closed (`x >= c`), open
@@ -280,6 +300,13 @@ pub(crate) fn complex_for(settings: &EvalSettings, name: &str) -> bool {
             .assumptions
             .iter()
             .any(|a| a.var.as_str() == name && matches!(a.domain, VarDomain::Complex))
+}
+
+/// Whether the request declares `name` a positive integer (see [`Declared::positive_integer`]);
+/// `false` for an undeclared name and one declared complex alike, so a caller that only asks
+/// for the positive integer does not tell them apart.
+pub(crate) fn positive_integer_for(settings: &EvalSettings, name: &str) -> bool {
+    Declared::of(settings, name).is_some_and(|declared| declared.positive_integer())
 }
 
 /// The preposition of the "No solutions" note.

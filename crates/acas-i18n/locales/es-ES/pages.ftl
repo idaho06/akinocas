@@ -32,6 +32,7 @@ help-a-function-application-b503e84c = Aplicación de una función.
 help-a-built-in-function-takes-one-simple-argument-9c1d06cd = Una función predefinida admite un argumento simple sin paréntesis.
 help-the-inverse-sine-arcsin-arccos-arctan-and-the-50483a57 = El arcoseno; arcsin, arccos, arctan y las demás grafías arc… son alias reservados de asin, acos, atan y se imprimen como ellas.
 help-a-spelling-of-tan-x-like-sen-x-for-sin-x-and-c-a7291b87 = Una grafía de tan(x), como sen(x) de sin(x) y ctg(x) de cot(x): solo se lee justo antes de `(` y mientras el usuario no haya definido el nombre; una definición tiene prioridad.
+help-the-inverse-m-1-determinant-m-is-det-m-both-ar-d217be83 = La inversa, M^-1; determinant(M) es det(M). Ambas se leen solo justo antes de `(` y mientras el usuario no haya definido el nombre; una definición tiene prioridad.
 help-the-square-root-316aed2d = La raíz cuadrada.
 help-the-natural-logarithm-log-x-is-the-same-32d81e6b = El logaritmo natural; log(x) es lo mismo.
 help-the-absolute-value-2e0fd5ca = El valor absoluto.

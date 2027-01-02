@@ -108,6 +108,10 @@ pub fn answer(op: EngineOp, settings: EvalSettings) -> Answer {
     )
 }
 
+/// The declarations that make `n` a positive integer.
+#[allow(dead_code)]
+pub const POSITIVE_N: [&str; 2] = ["n integer", "n > 0"];
+
 /// The one result of a response that shows its input back unsolved, and warns that it does.
 pub fn echoed(response: EngineResponse) -> String {
     let output = response.expect("an echo");

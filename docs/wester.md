@@ -8,7 +8,7 @@ survey shows what AkinoCAS can do and what changes from one version to the next.
 
 ## Results
 
-The AkinoCAS development version after 1.5.0, with `symplex` 0.66.0, answers **191 of 393 problems (49%)**: 168 as typed and 23
+The AkinoCAS development version after 1.5.0, with `symplex` 0.66.0, answers **196 of 393 problems (50%)**: 174 as typed and 22
 after rewording.
 
 | Section | Problems | Pass | Reworded | Partly | Unevaluated | Error | Wrong | Missing |
@@ -25,8 +25,8 @@ after rewording.
 | L. Zero equivalence | 9 | 5 | 0 | 0 | 4 | 0 | 0 | 0 |
 | M. Equations | 37 | 20 | 2 | 2 | 13 | 0 | 0 | 0 |
 | N. Inequalities | 17 | 8 | 3 | 0 | 5 | 0 | 0 | 1 |
-| O. Vector analysis | 6 | 2 | 3 | 0 | 0 | 0 | 0 | 1 |
-| P. Matrices | 45 | 21 | 3 | 0 | 8 | 1 | 0 | 12 |
+| O. Vector analysis | 6 | 3 | 2 | 0 | 0 | 0 | 0 | 1 |
+| P. Matrices | 45 | 26 | 3 | 0 | 3 | 1 | 0 | 12 |
 | R. Sums | 23 | 5 | 0 | 1 | 13 | 0 | 0 | 4 |
 | S. Products | 10 | 4 | 0 | 1 | 5 | 0 | 0 | 0 |
 | T. Limits | 14 | 11 | 0 | 0 | 2 | 0 | 0 | 1 |
@@ -36,7 +36,7 @@ after rewording.
 | X. Series | 22 | 8 | 1 | 1 | 6 | 0 | 0 | 6 |
 | Y. Transforms | 13 | 1 | 3 | 0 | 3 | 0 | 0 | 6 |
 | Z. Recurrences and differential equations | 6 | 0 | 1 | 0 | 0 | 0 | 0 | 5 |
-| **All** | **393** | **168** | **23** | **13** | **103** | **6** | **0** | **80** |
+| **All** | **393** | **174** | **22** | **13** | **98** | **6** | **0** | **80** |
 
 - **Pass**: the answer is correct for the input a user would type.
 - **Reworded**: it is correct only for an input the user has to work out, such as a determinant in
@@ -50,7 +50,8 @@ Three problems (U15 to U17) state nothing to solve and are not counted.
 
 ## What works
 
-Determinants, rank, null space, row reduction, eigenvalues and eigenvectors; most indefinite
+Determinants, rank, null space, row reduction, eigenvalues and eigenvectors; exponentials, roots
+and powers of a matrix; most indefinite
 integrals and limits; arithmetic with complex numbers; the complex solution families of exponential and hyperbolic
 equations; big integers, number bases and factoring;
 inequalities in one unknown; continued fractions of numbers.
@@ -72,7 +73,7 @@ inequalities in one unknown; continued fractions of numbers.
 ## What fails
 
 - **Unevaluated**: many definite integrals, symbolic and infinite sums and products, harder
-  equations, polynomial `gcd`, functions of a matrix, and denesting of cube and fifth roots.
+  equations, polynomial `gcd`, and denesting of cube and fifth roots.
 - **Wrong answers**: none among the recorded replies.
 - **Errors**: solving for `f(x)` ends in an internal engine error; the others are a timeout,
   results or iterations past a limit, and problems the engine refuses.

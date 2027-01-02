@@ -333,7 +333,7 @@ fn split_ex(ex: &Ex, refuse: Option<fn(&Expr) -> bool>) -> Result<Option<Expr>, 
 }
 
 /// Whether `base` is Euler's number `e`, so the power `e^w` reads as `exp(w)`.
-fn is_euler(base: &Expr) -> bool {
+pub(crate) fn is_euler(base: &Expr) -> bool {
     matches!(base, Expr::Sym(name) if name.as_str() == "e")
 }
 

@@ -137,3 +137,70 @@ fn canonical_text_keeps_the_typed_names_of_user_functions() {
         "asin(x)"
     );
 }
+
+#[test]
+fn inverse_and_determinant_before_a_parenthesis_are_matrix_operations() {
+    for ctx in both() {
+        for (spelling, canonical) in [
+            ("inverse([[1,2],[3,4]])", "[[1,2],[3,4]]^-1"),
+            ("inverse (M)", "M^-1"),
+            ("2inverse(M)^2", "2*(M^-1)^2"),
+            ("determinant([[1,2],[3,4]])", "det([[1,2],[3,4]])"),
+            ("determinant (M)", "det(M)"),
+        ] {
+            assert_eq!(
+                parse_ok(spelling, &ctx),
+                parse_ok(canonical, &ctx),
+                "{spelling}"
+            );
+        }
+        for input in ["inverse(M)", "determinant(M)"] {
+            let printed = print_canonical(&parse_ok(input, &ctx));
+            assert!(!printed.contains("inverse"), "{input}: {printed}");
+            assert!(!printed.contains("determinant"), "{input}: {printed}");
+        }
+    }
+}
+
+#[test]
+fn inverse_takes_one_argument() {
+    for ctx in both() {
+        for input in ["inverse(A, B)", "inverse()"] {
+            let got = parse_err(input, &ctx).kind;
+            let like = parse_err(&input.replace("inverse", "det"), &ctx).kind;
+            assert_eq!(
+                std::mem::discriminant(&got),
+                std::mem::discriminant(&like),
+                "{input}: {got:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn inverse_and_determinant_are_ordinary_names_elsewhere() {
+    for name in ["inverse", "determinant"] {
+        assert_eq!(parse_ok(name, &word_ctx()), acas_expr::build::sym(name));
+    }
+    let ctx = ParseContext::default();
+    assert_eq!(parse_ok("inverse", &ctx), parse_ok("i*n*v*e*r*s*e", &ctx));
+    assert_eq!(parse_ok("det x", &ctx), parse_ok("det(x)", &ctx));
+}
+
+#[test]
+fn a_user_definition_of_inverse_or_determinant_wins() {
+    for name in ["inverse", "determinant"] {
+        let user = leak(user_names(&[(name, UserName::Function { arity: 1 })]));
+        for mut ctx in both() {
+            ctx.user_names = user;
+            let call = format!("{name}(x)");
+            assert_eq!(print_canonical(&parse_ok(&call, &ctx)), call);
+        }
+        for ctx in both() {
+            parse_ok(&format!("{name}(x) := x^2"), &ctx);
+        }
+        let text = format!("{name}(x)");
+        let expr = parse_canonical(&text).expect("canonical text");
+        assert_eq!(print_canonical(&expr), text);
+    }
+}

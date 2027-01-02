@@ -166,7 +166,12 @@ fn walk_held_free(
 /// that has no value (`gcd` of non-integers, say) is not an error: its head is kept and each
 /// child walked, down to the call itself. A sum or product is not kept that way — its terms
 /// take a value only once the index is substituted, so the error stands for a caller that
-/// simplifies first (see [`crate::engine`]). Any other failure is reported.
+/// simplifies first (see [`crate::engine`]). A subterm holding a list fails the conversion (no
+/// symplex tree holds one), so the error stands for that caller too: the Approximate operation
+/// simplifies first what only the matrix pass values (see
+/// [`super::matrix::holds_matrix_pass_call`]), which evaluates it exactly, with no readability
+/// limit.
+/// Any other failure is reported.
 fn subterm_value(
     expr: &Expr,
     value: Value,
@@ -277,13 +282,14 @@ fn walk_node(
         Expr::Node(head, children) => {
             let mut walked = Vec::with_capacity(children.len());
             let mut numeric = true;
+            let keeps_list = keeps_list_argument(head);
             for child in children {
                 let child_walked = walk_node(child, value, digits, settings)?;
                 // A call of a function that takes a number, left holding a list, is
                 // kept as typed below, so it is never valued as a whole: no evaluation
                 // removes the list.
                 numeric &= !matches!(child_walked, Walked::Rewritten(_))
-                    && !(super::matrix::is_matrix(child) && keeps_list_argument(head));
+                    && !(super::matrix::is_matrix(child) && keeps_list);
                 walked.push(child_walked);
             }
             if numeric {
@@ -333,11 +339,11 @@ fn walk_node(
     }
 }
 
-/// Whether a node with this head stays unevaluated holding a list argument, kept as
-/// typed: a function that takes a number ([`is_number_function`]) and the factorials. No
-/// evaluation removes such a list, so valuing the node as a whole could only fail. A call
-/// that works on lists — a matrix function, say — is not kept: valuing it fails here, and
-/// the caller's simplify-first fallback evaluates it (see [`crate::engine`]).
+/// Whether a node with this head stays unevaluated holding a list
+/// argument, kept as typed: a function that takes a number ([`is_number_function`]) and the
+/// factorials. This walk cannot remove such a list, so valuing the node as a whole could only
+/// fail. The matrix pass does evaluate some of these calls: Approximate simplifies an expression
+/// holding one before this walk (see [`super::matrix::holds_matrix_pass_call`]).
 fn keeps_list_argument(head: &Head) -> bool {
     match head {
         Head::Fn(name) => is_number_function(name.as_str()),

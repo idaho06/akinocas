@@ -5,6 +5,7 @@
 
 use acas_engine::{EngineError, EvalSettings, FactorAmount};
 use acas_expr::{Expr, Head, Name};
+use acas_i18n::Text;
 
 use super::lists::{Remarks, SolveWarning, list_node};
 use super::solve::SolveFindings;
@@ -35,7 +36,7 @@ pub(crate) fn eval_solve(
     // The refusal reads the equation as written: evaluating its operands replaces a
     // call such as `rank` by its value for general parameters.
     super::solve::refuse_unknown_inside_generic_call(eq, &unknowns)?;
-    let evaluated = super::evaluate_operands(eq, &unknowns, settings, Some(&mut remarks.warnings))?;
+    let evaluated = super::evaluate_operands(eq, &unknowns, settings, true, &mut remarks.warnings)?;
     super::solve::refuse_absent_unknown(eq, &evaluated, &unknowns)?;
     let mut findings = SolveFindings::default();
     let output =
@@ -103,11 +104,12 @@ fn solutions_node(results: Vec<Expr>) -> Expr {
 pub(crate) fn eval_factor(
     children: &[Expr],
     settings: &EvalSettings,
+    warnings: &mut Vec<Text>,
 ) -> Result<Option<Expr>, EngineError> {
     let [arg] = children else {
         return Ok(None);
     };
-    let arg = super::evaluate_operands(arg, &[], settings, None)?;
+    let arg = super::evaluate_operands(arg, &[], settings, false, warnings)?;
     Ok(Some(super::factor::factor(
         &arg,
         FactorAmount::Rational,
@@ -122,10 +124,11 @@ pub(crate) fn eval_factor(
 pub(crate) fn eval_expand(
     children: &[Expr],
     settings: &EvalSettings,
+    warnings: &mut Vec<Text>,
 ) -> Result<Option<Expr>, EngineError> {
     let [arg] = children else {
         return Ok(None);
     };
-    let arg = super::evaluate_operands(arg, &[], settings, None)?;
+    let arg = super::evaluate_operands(arg, &[], settings, false, warnings)?;
     Ok(Some(super::expand::expand(&arg, &[], settings)?))
 }

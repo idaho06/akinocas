@@ -75,3 +75,47 @@ fn eigenvalues_that_cannot_all_be_found_say_so() {
         );
     }
 }
+
+#[test]
+fn an_operation_on_the_wrong_shapes_names_them() {
+    for (input, message) in [
+        (
+            "[[1,2],[3,4]]*[1,2,3]",
+            "cannot multiply a 2x2 matrix by a vector of 3",
+        ),
+        (
+            "[[1,2],[3,4]]*[[1,2,3]]",
+            "cannot multiply a 2x2 matrix by a 1x3 matrix",
+        ),
+        (
+            "[1,2]*[1,2,3]",
+            "cannot multiply a vector of 2 by a vector of 3",
+        ),
+        (
+            "[1,2]+[1,2,3]",
+            "cannot add a vector of 2 and a vector of 3",
+        ),
+        (
+            "[[1,2],[3,4]]+[1,2,3]",
+            "cannot add a 2x2 matrix and a vector of 3",
+        ),
+        (
+            "[[1,2],[3,4]]-[[1,2,3],[4,5,6]]",
+            "cannot add a 2x2 matrix and a 2x3 matrix",
+        ),
+        (
+            "[1,2]^2",
+            "a power needs a square matrix, not a vector of 2",
+        ),
+        (
+            "[[1,2,3],[4,5,6]]^2",
+            "a power needs a square matrix, not a 2x3 matrix",
+        ),
+    ] {
+        let op = EngineOp::Simplify {
+            expr: typed(input),
+            options: SimplifyOptions::default(),
+        };
+        assert_eq!(math_message(run_default(op)), message, "{input}");
+    }
+}

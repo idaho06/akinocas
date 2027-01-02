@@ -45,8 +45,8 @@ impl Engine for SymplexEngine {
     /// operation runs with radian settings (see `radian_settings`) so no inner pass
     /// converts anything, and each result comes back in degrees (see `to_degrees`) —
     /// Approximate excepted, which keeps its own path (it converts each subterm it values to
-    /// radians itself, see `to_radians`, and simplifies first only what has no direct value,
-    /// see `approximate_simplified`). A
+    /// radians itself, see `to_radians`, and simplifies first what has no direct value or holds
+    /// a matrix function of a square matrix, see `approximate_simplified`). A
     /// variable that occurs only inside angle arguments goes in as its radians self
     /// `t = x*pi/180` (see `rescaled_variables`), so the engine sees multiples of an angle,
     /// and its results convert back (see `result_to_degrees`). After a successful operation
@@ -155,15 +155,21 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
         EngineOp::Expand { expr, vars } => ops::expand::run(expr, vars, settings),
         EngineOp::Factor { expr, amount, vars } => ops::factor::run(expr, *amount, vars, settings),
         EngineOp::Approximate { expr, digits } => {
-            match ops::approximate::run(expr, *digits, settings) {
-                Err(
-                    error @ (EngineError::Unsupported(_)
-                    | EngineError::Math(_)
-                    | EngineError::TooLarge(_)),
-                ) => {
-                    approximate_simplified(expr, *digits, settings, &mut remarks).map_err(|_| error)
+            // Some calls on a list are valued only by the matrix pass, which the
+            // simplification below runs with no readability limit; the direct walk leaves them
+            // as typed, so such an expression is simplified first.
+            if ops::matrix::holds_matrix_pass_call(expr) {
+                approximate_simplified(expr, *digits, settings, &mut remarks)
+            } else {
+                match ops::approximate::run(expr, *digits, settings) {
+                    Err(
+                        error @ (EngineError::Unsupported(_)
+                        | EngineError::Math(_)
+                        | EngineError::TooLarge(_)),
+                    ) => approximate_simplified(expr, *digits, settings, &mut remarks)
+                        .map_err(|_| error),
+                    output => output,
                 }
-                output => output,
             }
         }
         EngineOp::Solve { expr, vars } => {
@@ -271,7 +277,10 @@ fn run_operation(op: EngineOp, env: &Env, session: &EvalSettings) -> EngineRespo
         warnings.extend(ops::student_warnings::real_root_warnings(&asked, settings));
     }
     if special_values {
-        warnings.extend(ops::student_warnings::wrong_kind_warnings(&output.results));
+        warnings.extend(ops::student_warnings::wrong_kind_warnings(
+            &output.results,
+            settings,
+        ));
     }
     // The operation's own warning joins after the collected ones. Solve hands over the system
     // it built, so the analysis of its parameters does not build it again (see
@@ -669,11 +678,15 @@ fn evaluate_deferred(
     Ok(output)
 }
 
-/// Approximate for an expression that has no direct value, such as a dot product or an integral
-/// of a derivative: it is simplified as a Simplify request is, angle bracket included (see
-/// [`with_angle_bracket`]), the command calls the simplification kept are evaluated (Simplify's
-/// second phase, see [`evaluate_deferred`]), and that result is approximated. The simplification's
-/// warning joins the ones the command walks collected in `remarks`.
+/// Approximate for an expression that has no direct value, such as a dot product, an integral
+/// of a derivative, a matrix function of a square matrix or a function of a number applied to a
+/// list: it is simplified as a Simplify
+/// request is, angle bracket included (see [`with_angle_bracket`]), the command calls the
+/// simplification kept are evaluated (Simplify's second phase, see [`evaluate_deferred`]), and
+/// that result is approximated. The simplification runs the matrix pass with no readability
+/// limit (see [`ops::simplify::simplify_exact_matrices`]), so a matrix function's exact result
+/// stands whatever its length and the approximation values it element by element. The
+/// simplification's warning joins the ones the command walks collected in `remarks`.
 fn approximate_simplified(
     expr: &Expr,
     digits: u32,
@@ -683,7 +696,7 @@ fn approximate_simplified(
     let mut warning = None;
     let simplified = with_angle_bracket(expr, settings, |expr, settings| {
         let (result, simplified_warning) =
-            ops::simplify::simplify(expr, &SimplifyOptions::default(), settings)?;
+            ops::simplify::simplify_exact_matrices(expr, &SimplifyOptions::default(), settings)?;
         warning = simplified_warning;
         ops::lists::evaluate(&result, settings, EvalMode::Exact, remarks)
     })?;
@@ -734,7 +747,7 @@ fn unknown_names(op: &EngineOp) -> Vec<Name> {
 
 /// The operation with the lists, matrices and integrals of its expressions evaluated (see
 /// [`ops::evaluate_operands`]), as the plan's operand pass decides: the matrix arithmetic
-/// alone, or the `vector` lists first and then the calculus, whose warnings go to `warnings`.
+/// alone, or the `vector` lists first and then the calculus. Their warnings go to `warnings`.
 fn evaluate_operands(
     mut op: EngineOp,
     plan: &OpPlan,
@@ -746,13 +759,13 @@ fn evaluate_operands(
         OperandPass::None => {}
         OperandPass::Matrix => {
             for expr in op.exprs_mut() {
-                *expr = ops::evaluate_operands(expr, &unknowns, settings, None)?;
+                *expr = ops::evaluate_operands(expr, &unknowns, settings, false, warnings)?;
             }
         }
         OperandPass::Full => {
             for expr in op.exprs_mut() {
                 let listed = ops::lists::evaluate_generators(expr, settings, warnings)?;
-                *expr = ops::evaluate_operands(&listed, &unknowns, settings, Some(warnings))?;
+                *expr = ops::evaluate_operands(&listed, &unknowns, settings, true, warnings)?;
             }
         }
     }

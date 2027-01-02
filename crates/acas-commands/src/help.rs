@@ -149,6 +149,7 @@ pub fn syntax_page() -> HelpPage {
             ("sin x", "A built-in function takes one simple argument without parentheses.", "F2"),
             ("arcsin(x)", "The inverse sine; arcsin, arccos, arctan and the other arc… spellings are reserved aliases of asin, acos, atan and print as them.", "F5"),
             ("tg(x)", "A spelling of tan(x), like sen(x) for sin(x) and ctg(x) for cot(x): read only directly before `(`, only while the user has not defined the name; a definition wins.", "F7"),
+            ("inverse(M)", "The inverse, M^-1; determinant(M) is det(M). Both are read only directly before `(`, only while the user has not defined the name; a definition wins.", "F7"),
             ("sqrt(x)", "The square root.", "F5"),
             ("ln(x)", "The natural logarithm; log(x) is the same.", "F5"),
             ("abs(x)", "The absolute value.", "F5"),

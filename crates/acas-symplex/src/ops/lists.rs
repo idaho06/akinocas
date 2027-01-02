@@ -251,8 +251,12 @@ fn walk(
                     eval_generator(name, children, settings, mode, &mut remarks.warnings)?
                 }
                 "solve" => super::commands::eval_solve(children, settings, bound, remarks)?,
-                "factor" => super::commands::eval_factor(children, settings)?,
-                "expand" => super::commands::eval_expand(children, settings)?,
+                "factor" => {
+                    super::commands::eval_factor(children, settings, &mut remarks.warnings)?
+                }
+                "expand" => {
+                    super::commands::eval_expand(children, settings, &mut remarks.warnings)?
+                }
                 extremum @ ("maximize" | "minimize") => super::optimize::eval(
                     children,
                     settings,

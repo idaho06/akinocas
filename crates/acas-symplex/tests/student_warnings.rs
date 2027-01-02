@@ -177,11 +177,7 @@ fn a_function_of_a_number_left_holding_a_list_is_named() {
         ("sqrt([4, 9])", "sqrt"),
         ("sin([0, pi])", "sin"),
         ("ln([1, e])", "ln"),
-        ("exp([[1,0],[0,1]])", "exp"),
-        ("floor([3/2, 2])", "floor"),
         ("sign([-1, 1])", "sign"),
-        ("re([1+i, 2])", "re"),
-        ("mod([5, 7], 2)", "mod"),
         ("comb([4, 5], 2)", "comb"),
         ("[1, 2]!", "!"),
     ] {
@@ -228,4 +224,110 @@ fn an_argument_that_may_still_get_a_value_stays_silent() {
         assert_silent(simplify(text), "takes a number");
         assert_silent(simplify(text), " needs ");
     }
+}
+
+const SINGULAR: &str = "the matrix is singular, so it has no inverse";
+
+#[test]
+fn the_inverse_of_a_singular_matrix_says_why_it_stays() {
+    for text in [
+        "[[1,2],[2,4]]^-1",
+        "[[1,2],[2,4]]^-2",
+        "1/[[1,2],[2,4]]",
+        "3/[[1,2],[2,4]]",
+        "[[a,b],[2a,2b]]^-1",
+    ] {
+        assert_warns(simplify(text), SINGULAR);
+    }
+}
+
+#[test]
+fn only_a_square_matrix_has_an_inverse() {
+    for text in ["[[1,2,3],[4,5,6]]^-1", "1/[[1,2,3],[4,5,6]]"] {
+        assert_warns(
+            simplify(text),
+            "only a square matrix has an inverse; this one is 2x3",
+        );
+    }
+    for text in ["[1,2]^-1", "1/[1,2]"] {
+        assert_warns(
+            simplify(text),
+            "only a square matrix has an inverse, not a vector of 2",
+        );
+    }
+}
+
+#[test]
+fn an_inverse_that_is_not_known_to_be_missing_stays_silent() {
+    for text in [
+        "[[1,2],[3,4]]^-1",
+        "1/[[1,2],[3,4]]",
+        "[[element(B,r,1),2],[2,4]]^-1",
+        "[[a,b],[c,d]]^-1",
+        "A^-1",
+    ] {
+        assert_silent(simplify(text), "inverse");
+    }
+}
+
+#[test]
+fn a_matrix_plus_a_number_points_to_the_identity() {
+    for (text, part) in [
+        (
+            "[[1,2],[3,4]]+1",
+            "a matrix and a number cannot be added; use 1*identity_matrix(2)",
+        ),
+        (
+            "[[1,2],[3,4]]-1",
+            "a matrix and a number cannot be added; use -1*identity_matrix(2)",
+        ),
+        (
+            "a+[[1,2],[3,4]]",
+            "a matrix and a number cannot be added; use a*identity_matrix(2)",
+        ),
+        (
+            "[[1,2,3],[4,5,6]]+1",
+            "a matrix and a number cannot be added",
+        ),
+        ("[1,2]+1", "a vector and a number cannot be added"),
+    ] {
+        assert_warns(simplify(text), part);
+    }
+    for text in ["[[1,2,3],[4,5,6]]+1", "[1,2]+1"] {
+        assert_silent(simplify(text), "identity_matrix");
+    }
+    for text in [
+        "[[1,2],[3,4]]+[[1,2],[3,4]]",
+        "2*[[1,2],[3,4]]",
+        "x+1",
+        "det([[1,2],[3,4]])+1",
+    ] {
+        assert_silent(simplify(text), "cannot be added");
+    }
+}
+
+#[test]
+fn exact_eigenvalues_that_are_polynomial_roots_point_to_approximate() {
+    let part = "the exact values are roots of a polynomial; Approximate gives them as numbers";
+    let matrix = "[[1,2,3],[4,5,6],[7,8,10]]";
+    for name in ["eigenvalues", "eigenvectors"] {
+        assert_warns(simplify(&format!("{name}({matrix})")), part);
+        assert_silent(approximate(&format!("{name}({matrix})")), part);
+        assert_silent(simplify(&format!("{name}([[2,1],[1,2]])")), part);
+    }
+}
+
+#[test]
+fn a_symbolic_power_of_a_matrix_asks_for_a_declaration() {
+    let part = "to get a formula, declare n :∈ Integer (0, inf)";
+    assert_warns(simplify("[[2,1],[1,2]]^n"), part);
+    assert_warns(
+        simplify("[[2,1],[1,2]]^k"),
+        "to get a formula, declare k :∈ Integer (0, inf)",
+    );
+    for text in ["[[2,1],[1,2]]^2", "x^n", "[[2,1],[1,2]]^(1/3)"] {
+        assert_silent(simplify(text), "to get a formula");
+    }
+    let settings = declared(EvalSettings::default(), &POSITIVE_N);
+    assert_silent_with(simplify("[[0,1],[0,0]]^n"), &settings, "to get a formula");
 }

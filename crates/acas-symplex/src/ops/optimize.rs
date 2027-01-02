@@ -75,9 +75,9 @@ pub(crate) fn eval(
     // The operand passes first: a vector relation such as `A . [x, y] <= b` reads element by
     // element only once the dot product is its vector.
     let objective =
-        super::evaluate_operands(objective, &[], settings, Some(&mut remarks.warnings))?;
+        super::evaluate_operands(objective, &[], settings, true, &mut remarks.warnings)?;
     let constraints =
-        super::evaluate_operands(constraints, &[], settings, Some(&mut remarks.warnings))?;
+        super::evaluate_operands(constraints, &[], settings, true, &mut remarks.warnings)?;
     // The constraints as items: a vector's entries, or the one relation, chain or joined
     // condition itself.
     let items: &[Expr] = match &constraints {

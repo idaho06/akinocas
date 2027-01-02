@@ -281,8 +281,19 @@ fn eval_integral(
                 DefiniteOutcome::Value(expr) => {
                     let value = answered(expr, body, lo, hi, settings, &ctx, warnings)?;
                     if let Some(bound) = bound {
+                        // A factor holding the integration variable or a bound name says
+                        // nothing about the parameters the answer is spoken of.
+                        let on_parameters = |factor: &Expr| {
+                            let names = free_names(factor);
+                            names.iter().any(|n| *n != name.as_str())
+                                && !bound.iter().any(|b| names.contains(b.as_str()))
+                        };
                         warnings.extend(holds_where_warning(
-                            &value, body, name, bound, &ctx, settings,
+                            &value,
+                            body,
+                            &on_parameters,
+                            &ctx,
+                            settings,
                         ));
                     }
                     Ok(value)
@@ -368,40 +379,35 @@ fn has_free_parameter(body: &Expr, lo: &Expr, hi: &Expr, name: &Name) -> bool {
     free.iter().any(|n| n != name)
 }
 
-/// The warning a definite integral's plain `value` carries when it is undefined for some value
-/// of a parameter: a value symplex gives without a condition can still hold `ln(abs(a))`. It
-/// names the factors that must not vanish and can (see [`super::conditions::holds_only_where`]),
-/// hold a symbol other than the integration variable `name` and hold no name in `bound`. A factor
-/// the integrand `body` shows by itself is left out. The value is not wrapped, so that a larger
-/// expression works on it. A value that is already a `piecewise` states its own cases.
-fn holds_where_warning(
+/// The warning an answer carries when it is undefined for some value of a parameter: a value
+/// symplex gives without a condition can still hold `ln(abs(a))`. It names the factors that
+/// must not vanish and can (see [`super::conditions::holds_only_where`]) and that
+/// `on_parameters` accepts. A factor the expression `shown` displays by itself is left out.
+/// The value is not wrapped, so that a larger expression works on it. A value that is already
+/// a `piecewise` states its own cases.
+pub(crate) fn holds_where_warning(
     value: &Expr,
-    body: &Expr,
-    name: &Name,
-    bound: &[Name],
+    shown: &Expr,
+    on_parameters: &dyn Fn(&Expr) -> bool,
     ctx: &Context,
     settings: &EvalSettings,
 ) -> Option<Text> {
     if matches!(value, Expr::Node(head, _) if super::piecewise::is_piecewise_head(head)) {
         return None;
     }
-    let on_parameters = |factor: &Expr| {
-        let names = free_names(factor);
-        names.iter().any(|n| *n != name.as_str())
-            && !bound.iter().any(|b| names.contains(b.as_str()))
-    };
     let factors = super::conditions::of(value)
         .iter()
         .filter(|condition| condition.kind == super::conditions::Kind::NonZero)
         .flat_map(|condition| super::conditions::nonzero_factors(&condition.argument))
-        .filter(on_parameters)
+        .filter(|factor| on_parameters(factor))
         .filter_map(|factor| to_ex(ctx, &factor).ok())
         .collect();
-    let values = super::conditions::holds_only_where(factors, std::slice::from_ref(body), settings)
-        .iter()
-        .flat_map(super::conditions::nonzero_factors)
-        .filter(on_parameters)
-        .collect();
+    let values =
+        super::conditions::holds_only_where(factors, std::slice::from_ref(shown), settings)
+            .iter()
+            .flat_map(super::conditions::nonzero_factors)
+            .filter(|factor| on_parameters(factor))
+            .collect();
     crate::engine::format_holds_where(values, &BTreeSet::new(), None)
 }
 
