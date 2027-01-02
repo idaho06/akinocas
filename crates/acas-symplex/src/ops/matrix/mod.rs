@@ -5,9 +5,10 @@
 //! factor, the matrix operands multiply left to right in the typed order), `Div` (a scalar over
 //! a matrix is the scalar times the inverse, so `1/M` is `M^(-1)`), `Pow` (a positive
 //! integer exponent is `powi`, `0` the identity of the size, `-1` the inverse, a negative
-//! integer the inverse to a power, a name declared a positive integer the symbolic power)
-//! and the matrix and vector function calls (see [`eval_call`]), plus the transpose ``M` ``
-//! (`Head::Transpose`, the postfix backquote).
+//! integer the inverse to a power, a name declared a positive integer the symbolic power,
+//! `1/2` the square root and the base `e` the exponential of a square matrix — see
+//! [`analysis`]) and the matrix and vector function calls (see [`eval_call`]), plus the
+//! transpose ``M` `` (`Head::Transpose`, the postfix backquote).
 //! Everything else is returned unchanged. A vector is one row by default, but as the right
 //! operand of a matrix product it is a column, and `vector * vector` is the dot product, a
 //! scalar.
@@ -17,10 +18,13 @@
 //! [`super::piecewise::resolve_piecewise`]). A node that still holds a list where a scalar is
 //! expected stays as typed (see [`holds_pending_list`]).
 
+pub(crate) mod analysis;
 mod arithmetic;
 mod calls;
 mod convert;
+pub(crate) mod readable;
 
+pub(crate) use self::analysis::MatrixFunction;
 pub(crate) use self::calls::eigen_error;
 pub(crate) use self::convert::{
     integer_value, known_singular, matrix_arg, shape_name, shape_name_of,
@@ -29,6 +33,8 @@ pub(crate) use self::convert::{
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{self, sym};
 use acas_expr::{Expr, Head, Name};
+use acas_i18n::Text;
+use num_bigint::BigInt;
 use symplex::matrix::Matrix;
 
 use self::arithmetic::{eval_add, eval_div, eval_mul, eval_neg, eval_pow, eval_scaled_down};
@@ -53,9 +59,14 @@ use crate::ops::contains_empty_list;
 /// list where a scalar is expected (see [`holds_pending_list`]) stay unchanged; a shape
 /// mismatch is a math error. A node holding the empty list `[]` anywhere also stays
 /// unchanged: no symplex matrix has zero entries (see [`contains_empty_list`]). The vector and
-/// matrix calls that fit their form are evaluated by [`eval_call`]. A list whose entries have
+/// matrix calls that fit their form are evaluated by [`eval_call`], the matrix functions of a
+/// square matrix by [`analysis`], whose warnings go to `warnings`. A list whose entries have
 /// become rows of one length is the matrix they spell (see [`build::list`]).
-pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+pub(crate) fn eval(
+    expr: Expr,
+    settings: &EvalSettings,
+    warnings: &mut Vec<Text>,
+) -> Result<Expr, EngineError> {
     // The cheap test of the node's own shape comes first: looking for `[]` walks the subtree.
     if !may_evaluate(&expr) || contains_empty_list(&expr) {
         return Ok(expr);
@@ -91,7 +102,16 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
             eval_mul(&expr, children, settings)
         }
         Expr::Node(Head::Pow, children) if children.len() == 2 && is_matrix(&children[0]) => {
-            eval_pow(&children[0], &children[1], settings)
+            eval_pow(&children[0], &children[1], settings, warnings)
+        }
+        // `e^M` is the matrix exponential of `M` (see [`analysis`]); any other scalar base
+        // with a matrix exponent stays as typed.
+        Expr::Node(Head::Pow, children)
+            if children.len() == 2
+                && matches!(&children[0], Expr::Sym(name) if name.as_str() == "e")
+                && is_matrix(&children[1]) =>
+        {
+            eval_pow(&children[0], &children[1], settings, warnings)
         }
         Expr::Node(Head::Div, children)
             if children.len() == 2
@@ -108,7 +128,9 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
         Expr::Node(Head::Transpose, children) if children.len() == 1 && is_matrix(&children[0]) => {
             eval_transpose(&children[0], settings)
         }
-        Expr::Node(Head::Fn(name), children) => eval_call(&expr, name, children, settings),
+        Expr::Node(Head::Fn(name), children) => {
+            eval_call(&expr, name, children, settings, warnings)
+        }
         _ => Ok(expr),
     }
 }
@@ -130,7 +152,8 @@ fn may_evaluate(expr: &Expr) -> bool {
 /// `charpoly` and `trace` take a vector or matrix argument (a symbol: `det(A)` stays). `minor`
 /// and `cofactor` take a matrix and two 1-based indices; `dimension`, `element`,
 /// `identity_matrix` and `cross` are evaluated when their arguments fit their form (see the
-/// evaluators below). Every other call — another name, a wrong arity, a non-list argument such
+/// evaluators below). A matrix function of a square matrix — `exp`, `ln`, `sqrt` — is evaluated
+/// by [`analysis`]. Every other call — another name, a wrong arity, a non-list argument such
 /// as `trace(A)` — stays unchanged. (The transpose has its own head and is dispatched in
 /// [`eval`].)
 fn eval_call(
@@ -138,7 +161,12 @@ fn eval_call(
     name: &Name,
     children: &[Expr],
     settings: &EvalSettings,
+    warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
+    // A matrix function of a square matrix answers before the call-shape rules below.
+    if let Some((function, arg)) = analysis_call(node) {
+        return analysis::eval(function, node, arg, settings, warnings);
+    }
     // A cell such as `element(A, r, 1)` with `r` still free stands for a number that only a
     // later substitution gives, so the function waits for it.
     let ready = |arg: &Expr| is_matrix(arg) && !entries_hold_list(arg);
@@ -172,6 +200,58 @@ fn eval_call(
 /// Whether `expr` is a `Vector` or `Matrix` node.
 pub(crate) fn is_matrix(expr: &Expr) -> bool {
     matches!(expr, Expr::Node(Head::Vector | Head::Matrix, _))
+}
+
+/// Whether `expr` is a square matrix node: a matrix — not a vector — with as many rows as
+/// columns. Only a square matrix has the matrix functions (see [`analysis`]).
+pub(crate) fn square_matrix_node(expr: &Expr) -> bool {
+    matches!(shape_dims(expr), Some((false, nrows, ncols)) if nrows == ncols)
+}
+
+/// The matrix function call `expr` makes of a square matrix whose entries hold no pending
+/// list, if any: the function and its matrix argument — `exp(M)`, `ln(M)`, `sqrt(M)`, `e^M`
+/// and `M^(1/2)` (see [`analysis`]). Any other node — a vector or non-square argument, an
+/// entry still waiting for a substitution — has no matrix function form and stays as typed.
+pub(crate) fn analysis_call(expr: &Expr) -> Option<(MatrixFunction, &Expr)> {
+    let Expr::Node(head, children) = expr else {
+        return None;
+    };
+    match head {
+        Head::Fn(name) => {
+            let [arg] = children.as_slice() else {
+                return None;
+            };
+            let function = match name.as_str() {
+                "exp" => MatrixFunction::Exp,
+                "ln" => MatrixFunction::Ln,
+                "sqrt" => MatrixFunction::Sqrt,
+                _ => return None,
+            };
+            (square_matrix_node(arg) && !entries_hold_list(arg)).then_some((function, arg))
+        }
+        Head::Pow => {
+            let [base, exp] = children.as_slice() else {
+                return None;
+            };
+            if matches!(base, Expr::Sym(name) if name.as_str() == "e")
+                && square_matrix_node(exp)
+                && !entries_hold_list(exp)
+            {
+                return Some((MatrixFunction::Exp, exp));
+            }
+            (is_half_exponent(exp) && square_matrix_node(base) && !entries_hold_list(base))
+                .then_some((MatrixFunction::Sqrt, base))
+        }
+        _ => None,
+    }
+}
+
+/// Whether `exp` is the literal exponent one half: the rational `1/2` or the quotient `1/2`
+/// as typed — the matrix pass runs before any simplification folds the quotient into a
+/// rational.
+pub(crate) fn is_half_exponent(exp: &Expr) -> bool {
+    crate::present::is_half(exp)
+        || matches!(exp, Expr::Node(Head::Div, sides) if matches!(sides.as_slice(), [Expr::Int(n), Expr::Int(d)] if n == &BigInt::from(1) && d == &BigInt::from(2)))
 }
 
 /// Whether `expr` is or contains a vector or matrix node anywhere — a value no symplex tree

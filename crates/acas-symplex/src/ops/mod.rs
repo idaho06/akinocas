@@ -73,7 +73,7 @@ use acas_expr::{Expr, Head, Name};
 use acas_i18n::Text;
 
 /// `expr` with the value of every node the engine's tree cannot hold, children first: the matrix
-/// pass on each node and, with `calculus`, the calculus pass before it, which collects its
+/// pass on each node and, with `calculus`, the calculus pass before it, each collecting its
 /// warnings there. Scalar parts keep their form: nothing is simplified, since cancelling a
 /// factor changes the solutions of an equation. A sum/product whose body holds a generic matrix
 /// call over the index is decided before the walk descends into the body, which would evaluate
@@ -138,7 +138,11 @@ pub(crate) fn evaluate_operands(
             Some(warnings) => calculus::eval(node, bound, settings, warnings)?,
             None => node,
         };
-        matrix::eval(node, settings)
+        // The matrix pass collects its warnings where the calculus pass collects its own;
+        // with no channel (the matrix-only operand pass) they are dropped.
+        let mut unused = Vec::new();
+        let warnings = calculus.as_deref_mut().unwrap_or(&mut unused);
+        matrix::eval(node, settings, warnings)
     }
 
     go(expr, bound, settings, &mut calculus)

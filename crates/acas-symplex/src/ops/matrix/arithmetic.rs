@@ -228,14 +228,23 @@ fn matmul_checked(
 /// is a math error naming the shape (see [`power_needs_square`]) — a vector of one is a 1×1
 /// matrix and keeps its power. A singular matrix has no inverse, so a negative power leaves
 /// the node unchanged. A single name the session declares a positive integer gives the
-/// symbolic power (see [`symbolic_power`]); any other exponent stays as typed.
+/// symbolic power (see [`symbolic_power`]); any other exponent stays as typed — except, for a
+/// square matrix, the exponent `1/2`, the matrix square root, and the base `e`, the matrix
+/// exponential (see [`super::analysis`]), whose warnings go to `warnings`.
 pub(super) fn eval_pow(
     base: &Expr,
     exp: &Expr,
     settings: &EvalSettings,
+    warnings: &mut Vec<Text>,
 ) -> Result<Expr, EngineError> {
     // The node is `Pow[base, exp]` (the caller checked the shape), rebuilt for an echo.
-    let echo = || Ok(pow(base.clone(), exp.clone()));
+    let node = pow(base.clone(), exp.clone());
+    let echo = || Ok(node.clone());
+    // `e^M` and `M^(1/2)` are the matrix functions of a square matrix; any other form keeps
+    // the rules below.
+    if let Some((function, arg)) = super::analysis_call(&node) {
+        return super::analysis::eval(function, &node, arg, settings, warnings);
+    }
     let Some(n) = integer_value(exp) else {
         // No integer literal: a single name the session declares a positive integer gives
         // the symbolic power; any other exponent stays as typed, its base unconverted.

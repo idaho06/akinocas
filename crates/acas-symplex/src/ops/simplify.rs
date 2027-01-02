@@ -217,7 +217,7 @@ fn passes(
     } else {
         node
     };
-    let node = super::matrix::eval(node, settings)?;
+    let node = super::matrix::eval(node, settings, warnings)?;
     Ok(super::integers::eval(&node, settings).unwrap_or(node))
 }
 

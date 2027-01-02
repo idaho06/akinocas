@@ -1,0 +1,84 @@
+//! The matrix functions of a square matrix: `exp`, `ln` and `sqrt`, through symplex's
+//! [`Matrix::matrix_exp`](symplex::matrix::Matrix::matrix_exp),
+//! [`Matrix::matrix_log`](symplex::matrix::Matrix::matrix_log) and
+//! [`Matrix::matrix_sqrt`](symplex::matrix::Matrix::matrix_sqrt).
+//!
+//! The exact evaluation ([`evaluate`]) has no size limit of its own — Approximate values the
+//! exact matrix element by element. The matrix pass calls [`eval`], which answers only a
+//! result that reads (see [`super::readable`]) and leaves the call as typed otherwise; the
+//! warning is found in the result later (see [`crate::ops::student_warnings`]).
+
+use acas_engine::{EngineError, EvalSettings};
+use acas_expr::Expr;
+use acas_i18n::Text;
+
+use super::convert::{from_matrix, matrix_arg};
+use super::readable::readable;
+use crate::context::{declared_context, free_names};
+
+/// The matrix function of a square matrix.
+#[derive(Clone, Copy)]
+pub(crate) enum MatrixFunction {
+    /// `exp(M)` and `e^M`: the matrix exponential.
+    Exp,
+    /// `ln(M)`: the principal matrix logarithm.
+    Ln,
+    /// `sqrt(M)` and `M^(1/2)`: the principal matrix square root.
+    Sqrt,
+}
+
+/// The exact `function` of the square matrix `arg`, in the context with the session's
+/// declarations, each entry simplified: `None` when symplex refuses — a singular matrix has no
+/// logarithm, a nilpotent Jordan block no square root — or the result does not convert back.
+/// No node limit applies here: Approximate values the exact matrix element by element.
+pub(crate) fn evaluate(
+    function: MatrixFunction,
+    arg: &Expr,
+    settings: &EvalSettings,
+) -> Result<Option<Expr>, EngineError> {
+    let (_, m, _) = matrix_arg(arg, settings)?;
+    let result = match function {
+        MatrixFunction::Exp => m.matrix_exp(),
+        MatrixFunction::Ln => m.matrix_log(),
+        MatrixFunction::Sqrt => m.matrix_sqrt(),
+    };
+    let Ok(result) = result else {
+        return Ok(None);
+    };
+    let result = result.map(|entry| entry.simplify());
+    Ok(from_matrix(&result, false).ok())
+}
+
+/// The `function` of the square matrix `arg` as the answer to the call `node`: the exact
+/// result when it reads (see [`readable`]), and the call as typed otherwise — symplex refused
+/// it or the result is too long to read. A result whose entries divide by a value that can
+/// vanish carries the holds-where warning, as a definite integral's value does (see
+/// [`holds_where`]); the values are never wrapped in a `piecewise`.
+pub(super) fn eval(
+    function: MatrixFunction,
+    node: &Expr,
+    arg: &Expr,
+    settings: &EvalSettings,
+    warnings: &mut Vec<Text>,
+) -> Result<Expr, EngineError> {
+    let Some(result) = evaluate(function, arg, settings)? else {
+        return Ok(node.clone());
+    };
+    if !readable(&result) {
+        return Ok(node.clone());
+    }
+    if let Some(warning) = holds_where(&result, arg, settings) {
+        warnings.push(warning);
+    }
+    Ok(result)
+}
+
+/// The warning the answer carries when an entry divides by a parameter that can vanish: the
+/// factors that must not vanish, named as a definite integral's value names them (see
+/// [`crate::ops::calculus::holds_where_warning`]). Every free name of the result is a
+/// parameter of the answer, and a factor the argument shows by itself is left out.
+fn holds_where(result: &Expr, arg: &Expr, settings: &EvalSettings) -> Option<Text> {
+    let ctx = declared_context(result, settings).ok()?;
+    let on_parameters = |factor: &Expr| !free_names(factor).is_empty();
+    crate::ops::calculus::holds_where_warning(result, arg, &on_parameters, &ctx, settings)
+}

@@ -2,12 +2,13 @@
 //! undefined though the expression as asked is neither, a definite integral left
 //! unevaluated over a point where its integrand is not defined, a principal root
 //! where a real one exists, and an argument of the wrong kind — a function of one
-//! number left holding a list or a matrix, a list command left unevaluated whose
-//! bound or count can never work, an inverse left unevaluated that is known not to
-//! exist, a symbolic matrix power left unevaluated whose exponent is not declared a
-//! positive integer, a sum of a vector or matrix and a number, and an eigenvalue left
-//! as a polynomial root. No computation here fails the operation: any error gives no
-//! warning.
+//! number left holding a list or a matrix, a matrix function of a square matrix left
+//! unevaluated (a singular matrix has no logarithm, a refused square root, a result
+//! too long to read), a list command left unevaluated whose bound or count can never
+//! work, an inverse left unevaluated that is known not to exist, a symbolic matrix
+//! power left unevaluated whose exponent is not declared a positive integer, a sum of
+//! a vector or matrix and a number, and an eigenvalue left as a polynomial root. No
+//! computation here fails the operation: any error gives no warning.
 
 use acas_engine::{Domain, EvalSettings, SPECIAL_VALUE_WARNINGS};
 use acas_expr::names::{CONSTANTS, ROOT_OF, is_number_function};
@@ -20,13 +21,13 @@ use symplex::expr::{Ex, SetEx};
 
 use super::declared::positive_integer_for;
 use super::matrix::{
-    holds_list, integer_value, is_matrix, known_singular, matrix_arg, negated_matrix, shape_dims,
-    shape_name_of,
+    holds_list, integer_value, is_half_exponent, is_matrix, known_singular, matrix_arg,
+    negated_matrix, shape_dims, shape_name_of, square_matrix_node,
 };
 use super::shorter_forms::calls;
 use super::simplify::{numeric_root, numeric_value, real_value};
 use crate::context::from_ex;
-use crate::present::{contains_sym, is_half, present};
+use crate::present::{contains_sym, present};
 
 /// The most points a warning names; symplex lists them in ascending order.
 pub(crate) const MAX_POLES: usize = 3;
@@ -123,14 +124,15 @@ pub(crate) fn pole_warning(
 }
 
 /// The wrong-kind warnings for `results`: every result expression is walked, and a
-/// built-in function of one number left holding a list or matrix argument is named,
-/// as is a `vector`, `iterate` or `iterates` call left unevaluated whose bound or
-/// count can never work, an inverse left unevaluated that is known not to exist, a
-/// symbolic matrix power left unevaluated whose exponent is not declared a positive
-/// integer, a sum of a vector or matrix and a number, and an eigenvalue equation left
-/// holding a `RootOf`. Only literal lists, matrices and numbers trigger: a symbolic
-/// bound may still get a value, so it stays silent. The texts are not deduplicated here;
-/// the caller joins them (see [`super::simplify::joined_warnings`]).
+/// built-in function of one number left holding a list or matrix argument is named —
+/// except a matrix function of a square matrix, whose refusal says why (see
+/// [`matrix_function_warning`]) —, as is a `vector`, `iterate` or `iterates` call left
+/// unevaluated whose bound or count can never work, an inverse left unevaluated that is
+/// known not to exist, a symbolic matrix power left unevaluated whose exponent is not
+/// declared a positive integer, a sum of a vector or matrix and a number, and an
+/// eigenvalue equation left holding a `RootOf`. Only literal lists, matrices and numbers
+/// trigger: a symbolic bound may still get a value, so it stays silent. The texts are not
+/// deduplicated here; the caller joins them (see [`super::simplify::joined_warnings`]).
 pub(crate) fn wrong_kind_warnings(results: &[Expr], settings: &EvalSettings) -> Vec<Text> {
     let mut warnings = Vec::new();
     for result in results {
@@ -149,13 +151,19 @@ fn collect_wrong_kind(expr: &Expr, settings: &EvalSettings, warnings: &mut Vec<T
         Head::Fn(name) => match name.as_str() {
             "vector" => vector_warnings(children, warnings),
             name @ ("iterate" | "iterates") => iterate_warnings(name, children, warnings),
+            // A matrix function of a square matrix left unevaluated says why it stayed,
+            // where the wrong-kind warning would mislead (see [`matrix_function_warning`]).
+            name @ ("exp" | "ln" | "sqrt") if matches!(children.as_slice(), [arg] if square_matrix_node(arg)) =>
+            {
+                matrix_function_warning(name, &children[0], settings, warnings);
+            }
             name if is_number_function(name) => number_argument_warnings(name, children, warnings),
             _ => {}
         },
         Head::Factorial => number_argument_warnings("!", children, warnings),
         Head::DoubleFactorial => number_argument_warnings("!!", children, warnings),
         Head::Pow => {
-            sqrt_power_warning(children, warnings);
+            sqrt_power_warning(children, settings, warnings);
             inverse_power_warning(children, settings, warnings);
             symbolic_power_warning(children, settings, warnings);
         }
@@ -212,31 +220,75 @@ fn number_argument_warnings(name: &str, children: &[Expr], warnings: &mut Vec<Te
     }
 }
 
+/// The warning for a matrix function of a square matrix left unevaluated, where the
+/// wrong-kind warning would mislead: `ln` of a matrix known singular has no logarithm,
+/// a `sqrt` of one known singular found no square root, and any other stayed call —
+/// the exact result too long to read, or symplex refusing — points to Approximate.
+/// The matrix is converted as the other matrix refusals convert it (see
+/// [`inverse_warning`]), so a matrix whose entries do not convert keeps the wrong-kind
+/// warning; a determinant that does not decide is not known singular.
+fn matrix_function_warning(
+    name: &str,
+    arg: &Expr,
+    settings: &EvalSettings,
+    warnings: &mut Vec<Text>,
+) {
+    let Ok((_, m, _)) = matrix_arg(arg, settings) else {
+        number_argument_warnings(name, std::slice::from_ref(arg), warnings);
+        return;
+    };
+    if name != "exp" && known_singular(&m) {
+        match name {
+            "ln" => warnings.push(text!(
+                "msg-engine-singular-log",
+                "the matrix is singular, so it has no logarithm"
+            )),
+            _ => warnings.push(text!(
+                "msg-engine-no-square-root",
+                "no square root of this matrix was found"
+            )),
+        }
+        return;
+    }
+    warnings.push(text!(
+        "msg-engine-matrix-too-long",
+        "the exact matrix is too long to read; Approximate gives its numbers"
+    ));
+}
+
 /// The warning for a power that prints as a square root left holding a list or
 /// matrix base: the exponent is the literal `1/2`, or `-1/2`, which prints as
-/// `1 / sqrt(…)` (see [`crate::present`]).
-fn sqrt_power_warning(children: &[Expr], warnings: &mut Vec<Text>) {
+/// `1 / sqrt(…)` (see [`crate::present`]). The literal `1/2` of a square matrix is
+/// the matrix square root, left unevaluated for the reason [`matrix_function_warning`]
+/// names; a vector or non-square base keeps the wrong-kind warning.
+fn sqrt_power_warning(children: &[Expr], settings: &EvalSettings, warnings: &mut Vec<Text>) {
     let [base, exp] = children else {
         return;
     };
-    if let Some(kind) = list_kind(base)
-        && is_sqrt_exponent(exp)
-    {
-        warnings.push(wrong_kind(
-            "msg-engine-takes-number",
-            format!("`sqrt` takes a number, not a {kind}"),
-            "sqrt",
-            kind,
-        ));
+    let Some(kind) = list_kind(base) else {
+        return;
+    };
+    if !is_sqrt_exponent(exp) {
+        return;
     }
+    if is_half_exponent(exp) && square_matrix_node(base) {
+        matrix_function_warning("sqrt", base, settings, warnings);
+        return;
+    }
+    warnings.push(wrong_kind(
+        "msg-engine-takes-number",
+        format!("`sqrt` takes a number, not a {kind}"),
+        "sqrt",
+        kind,
+    ));
 }
 
 /// Whether `exp` is the literal exponent `1/2` or `-1/2`: the forms a power prints
 /// with as `sqrt`.
 fn is_sqrt_exponent(exp: &Expr) -> bool {
     match exp {
-        Expr::Node(Head::Neg, inner) => matches!(inner.as_slice(), [e] if is_half(e)),
-        _ => is_half(exp),
+        Expr::Node(Head::Neg, inner) => matches!(inner.as_slice(), [e] if is_half_exponent(e)),
+        _ => is_half_exponent(exp),
     }
 }
 
