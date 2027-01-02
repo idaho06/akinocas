@@ -1328,3 +1328,15 @@ fn a_plot_is_cut_by_the_last_declared_range() {
     let cut = points(&plot(&mut chat));
     assert!((cut * 4).abs_diff(whole) <= 8, "{cut} of {whole}");
 }
+
+#[test]
+fn a_matrix_function_takes_a_reused_entry() {
+    let mut chat = Chat::new();
+    chat.ok("append", json!({"expr": "[[0,1],[0,0]]"}));
+    let text = chat.ok("simplify", json!({"expr": "exp(#1)"}));
+    assert!(text.contains("[[1, 1], [0, 1]]"), "{text}");
+    let text = chat.ok("approximate", json!({"expr": "2*exp(#1)"}));
+    assert!(text.contains("[[2, 2], [0, 2]]"), "{text}");
+    let text = chat.ok("simplify", json!({"expr": "ln(#2)"}));
+    assert!(text.contains("[[0, 1], [0, 0]]"), "{text}");
+}
