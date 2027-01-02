@@ -176,3 +176,31 @@ fn a_symbolic_power_of_a_matrix_asks_in_spanish() {
         "para obtener una fórmula, declara n :∈ Integer (0, inf)",
     );
 }
+
+#[test]
+fn the_refusals_of_the_matrix_functions_read_in_spanish() {
+    for (input, english, spanish) in [
+        (
+            "ln([[1,2],[2,4]])",
+            "the matrix is singular, so it has no logarithm",
+            "la matriz es singular, así que no tiene logaritmo",
+        ),
+        (
+            "sqrt([[0,1],[0,0]])",
+            "no square root of this matrix was found",
+            "no se ha encontrado una raíz cuadrada de esta matriz",
+        ),
+        (
+            "exp([[a,b],[c,d]])",
+            "the exact matrix is too long to read; Approximate gives its numbers",
+            "la matriz exacta es demasiado larga para leerla; Aproximar da sus números",
+        ),
+    ] {
+        let op = EngineOp::Simplify {
+            expr: typed(input),
+            options: Default::default(),
+        };
+        let output = run(op, EvalSettings::default()).expect("stays");
+        assert_says(&output.warning, english, spanish);
+    }
+}
