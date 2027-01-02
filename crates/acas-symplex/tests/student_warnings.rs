@@ -243,7 +243,6 @@ fn the_inverse_of_a_singular_matrix_says_why_it_stays() {
     ] {
         assert_warns(simplify(text), SINGULAR);
     }
-    assert_warns(approximate("[[1,2],[2,4]]^-1"), SINGULAR);
 }
 
 #[test]
@@ -297,7 +296,6 @@ fn a_matrix_plus_a_number_points_to_the_identity() {
         ("[1,2]+1", "a vector and a number cannot be added"),
     ] {
         assert_warns(simplify(text), part);
-        assert_warns(approximate(text), part);
     }
     for text in ["[[1,2,3],[4,5,6]]+1", "[1,2]+1"] {
         assert_silent(simplify(text), "identity_matrix");

@@ -313,3 +313,9 @@ fn shapes_that_fit_still_evaluate() {
     assert_eq!(simplify("[1, 2] + [[1, 2]]"), "[2, 4]");
     assert_eq!(simplify("[5]^2"), "[25]");
 }
+
+#[test]
+fn a_singular_inverse_stays_as_typed() {
+    let stays = canonical_warned(run("[[1, 2], [2, 4]]^(-1)"), &["the matrix is singular"]);
+    assert_eq!(stays, "[[1, 2], [2, 4]]^-1");
+}
