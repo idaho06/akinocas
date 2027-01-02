@@ -12,9 +12,10 @@
 
 ### Changed
 
-- Matrix operations that cannot be carried out say why: shapes that do not fit, a singular or
+- Simplify says why a matrix operation cannot be carried out: shapes that do not fit, a singular or
   non-square matrix, a matrix plus a number, and eigenvalues left as roots of a polynomial. A
   product, sum or power of the wrong shapes is an error that names them.
+- `M^n` with `n` undeclared asks for the declaration.
 
 - `symplex` is updated to 0.66.0. More definite integrals have a value: `1/(x^2 + a*x + b)` and its
   relatives with `a, b > 0` answer a `piecewise` with a value for each case, and
